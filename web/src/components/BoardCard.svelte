@@ -1,11 +1,12 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine } from 'mica';
   import { setStatus } from '../lib/actions';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
-  import type { Task } from '../lib/types';
-  import { dueLabel } from '../lib/view';
+  import { isNote, type Task } from '../lib/types';
+  import { dueLabel, firstLine } from '../lib/view';
+  import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
@@ -23,7 +24,8 @@
   } = $props();
 
   const name = $derived(titleOf(task));
-  const due = $derived(dueLabel(task, screen.now));
+  const note = $derived(isNote(task));
+  const due = $derived(note ? null : dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** Its topic, or its space with no topic; a topic's own board leaves it out. */
@@ -53,7 +55,7 @@
 </script>
 
 <span class="top" {@attach hook}>
-  {#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}
+  <CardIcon {task} />
   <span class="title">{name}</span>
   <span class="end"><RowArchive {screen} {task} /></span>
 </span>
@@ -62,15 +64,11 @@
     <ParentLine tag="" title={titleOf(parent)} labels={PARENT_WORDS} onclick={() => onopenparent(parent)} />
   </span>
 {/if}
+{#if note && firstLine(task.description)}<span class="about">{firstLine(task.description)}</span>{/if}
 <span class="meta">
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
-  <TimeBadge
-    time={screen.timeOf(task)}
-    running={false}
-    estimate={task.estimate}
-    label="Time on {name}"
-  />
+  {#if !note}<TimeBadge time={screen.timeOf(task)} running={false} estimate={task.estimate} label="Time on {name}" />{/if}
 </span>
 <!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
 {#if home || due}
@@ -122,6 +120,13 @@
     min-width: 0;
     font: var(--mica-type-title-small);
     letter-spacing: var(--mica-tracking-title-small);
+    overflow-wrap: anywhere;
+  }
+
+  .about {
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
     overflow-wrap: anywhere;
   }
 

@@ -3,10 +3,11 @@
   // it, archived ones last, or to run a
   // command. ↵ opens or runs, ⌘↵ (Ctrl+↵ off Apple) marks the task done,
   // ⌥↵ makes a new task from what's typed.
-  import { CommandPalette, Icon, StatusIcon, type Command } from 'mica';
+  import { CommandPalette, type Command } from 'mica';
   import { setStatus } from '../lib/actions';
   import { hasPointer } from '../lib/keyboard.svelte';
   import { commands, searchTasks, taskText } from '../lib/palette';
+  import CardIcon from './CardIcon.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import { taskArchived } from '../lib/archive';
   import { isNote, type Task } from '../lib/types';
@@ -101,6 +102,6 @@
 >
   {#snippet icon(command)}
     {@const task = byId.get(command.id)}
-    {#if task && isNote(task)}<Icon name="note" size="lg" />{:else if task}<StatusIcon status={task.status!} />{/if}
+    {#if task}<CardIcon {task} />{/if}
   {/snippet}
 </CommandPalette>
