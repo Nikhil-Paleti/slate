@@ -56,6 +56,9 @@ describe('board', () => {
     const card = target.querySelector<HTMLElement>('[data-card="i1"]')!;
     expect(card.querySelector('[aria-label="Checklist 1 of 1 done"]')?.parentElement?.textContent?.trim()).toBe('1/1');
     expect(card.classList.contains('mica-reveal-scope')).toBe(true);
+    // The column is its priority, so the card shows its status.
+    expect(card.querySelector('.top .mica-status-icon')).not.toBeNull();
+    expect(card.querySelector('.top .mica-priority-icon')).toBeNull();
     expect(card.querySelector('[aria-label^="Timer"]')).toBeNull();
     card.click();
     expect(ui.open).toBe('i1');
@@ -135,6 +138,9 @@ describe('board', () => {
     expect(target.querySelector('[data-card="k1"]')).toBeNull();
     const card = target.querySelector<HTMLElement>('[data-card="p"]')!;
     const bar = card.querySelector<HTMLButtonElement>('[aria-expanded]')!;
+    // By status, it shows its priority.
+    expect(card.querySelector('.top .mica-priority-icon')).not.toBeNull();
+    expect(card.querySelector('.top .mica-status-icon')).toBeNull();
     expect(bar.getAttribute('aria-label')).toBe('Subtasks of Profile the decoder: 1 of 2 done');
     bar.click();
     flushSync();

@@ -1,6 +1,6 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine } from 'mica';
+  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, PriorityIcon } from 'mica';
   import { setStatus } from '../lib/actions';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
@@ -55,7 +55,8 @@
 </script>
 
 <span class="top" {@attach hook}>
-  <CardIcon {task} />
+  <!-- What its column doesn't say: the priority by status, the status by priority. -->
+  {#if !note && screen.groupBy !== 'priority'}<PriorityIcon priority={task.priority} />{:else}<CardIcon {task} />{/if}
   <span class="title">{name}</span>
   <span class="end"><RowArchive {screen} {task} /></span>
 </span>
