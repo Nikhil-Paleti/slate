@@ -145,6 +145,14 @@ fn put_in(tx: &Transaction<'_>, kind: (&str, &str), id: &str, area: &str) -> any
         None => return put(tx, kind, id, "interest_id", &json!(area)),
     }
     let item = area_item_id(id, area);
+    let there: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM areaitems WHERE id = ?1 AND deleted = 0)",
+        [&item],
+        |r| r.get(0),
+    )?;
+    if there {
+        return Ok(());
+    }
     let now = hlc::wall_ms() as i64;
     tx.execute(
         "INSERT OR IGNORE INTO areaitems (id, created_at, updated_at) VALUES (?1, ?2, ?2)",
