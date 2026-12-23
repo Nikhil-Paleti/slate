@@ -5,7 +5,6 @@
   import type { Screen } from '../lib/screen.svelte';
   import { planFor } from '../lib/actions';
   import type { Habit, Task } from '../lib/types';
-  import { toggleTimer } from '../lib/time';
   import { settingsOf } from '../lib/settings';
   import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
   import { today } from '../lib/view';
@@ -100,8 +99,6 @@
           progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
-          running={screen.timerOn(task.id) !== null}
-          ontimer={() => toggleTimer(screen.session.replica, task.id, screen.session.replica.clock.now())}
           now={screen.now}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}

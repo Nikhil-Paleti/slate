@@ -22,8 +22,8 @@ async function setup() {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
-  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60 });
-  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1' });
+  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60, status: 'todo' });
+  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1', status: 'todo' });
   const end = Date.now() - 2 * HOUR;
   put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
   put('timeentry', 'e2', { task_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });

@@ -55,8 +55,8 @@ describe('IdbStore', () => {
 
   it('clears rows but keeps unsent changes, and wipes everything', async () => {
     const store = new IdbStore('slate-test-2');
-    await store.putRows([{ key: 'interest/w', entity: 'interest', row: blank('interest', 'w'), hlc: {} }], []);
-    await store.putOutbox([{ n: 1, entity: 'interest', id: 'w', field: 'name', value: 'Work', hlc: 'x' }]);
+    await store.putRows([{ key: 'space/w', entity: 'space', row: blank('space', 'w'), hlc: {} }], []);
+    await store.putOutbox([{ n: 1, entity: 'space', id: 'w', field: 'name', value: 'Work', hlc: 'x' }]);
     await store.setMeta('cursor', 3);
     await store.clearRows();
     let snap = await store.load();

@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  // A project's or an interest's canvas: all of its tasks and notes as
+  // A topic's or a space's canvas: all of its tasks and notes as
   // cards on a plane, done ones too, each subtask under its parent. Work
   // with no place yet gets one as the canvas opens or as it's made. Drag a
   // card (or Shift and the arrows) to move it, with its subtasks; resize a
@@ -219,7 +219,7 @@
     });
   });
 
-  /** The name of the project or interest a task lives in, when that's not this canvas's. */
+  /** The name of the topic or space a task lives in, when that's not this canvas's. */
   const livesIn = (task: Task): string | null => (own(task) ? null : (screen.homeOf(task)?.name ?? null));
 
   function open(id: string) {

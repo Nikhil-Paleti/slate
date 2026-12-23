@@ -7,7 +7,7 @@
 import { addDays, scheduledOn, weekday } from './habits';
 import type { WeekDay } from './settings';
 import { isLive, localParts } from './time';
-import type { Habit, Task, TimeEntry } from './types';
+import { isNote, type Habit, type Task, type TimeEntry } from './types';
 import { isClosed } from './view';
 
 export type CalendarView = 'day' | '3day' | 'week' | 'month';
@@ -77,7 +77,7 @@ export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): 
   const shown = new Set(dates);
   const out: Task[] = [];
   for (const i of tasks) {
-    if (i.deleted || i.kind === 'note' || isClosed(i)) continue;
+    if (i.deleted || isNote(i) || isClosed(i)) continue;
     const slot = slotOf(i);
     if (slot && shown.has(slot.date)) out.push(i);
   }

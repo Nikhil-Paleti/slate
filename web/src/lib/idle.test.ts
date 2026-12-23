@@ -39,7 +39,7 @@ describe('the idle nudge', () => {
     const r = new Replica(new MemoryStore(), 'web-test0001');
     expect(newestChange(r)).toBe(0);
     const before = Date.now();
-    r.edit('task', 't1', { title: 'Taxes' });
+    r.edit('task', 't1', { title: 'Taxes', status: 'todo' });
     expect(newestChange(r)).toBeGreaterThanOrEqual(before);
   });
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Settings, over the page he was on, which Back returns to: how tasks
   // open and whether their subtasks show, the view
-  // topics and areas open in, when his evening starts (for Today's
+  // topics and spaces open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), the app's color, how long after closing work is archived for him,
   // whether this device keeps a copy, the sync state, and sign out. Signing
@@ -13,8 +13,8 @@
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, areaViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setAreaView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
-  import type { AreaView, OpenIn, TopicView } from '../lib/types';
+  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, spaceViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import type { SpaceView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
 
@@ -25,7 +25,7 @@
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
     tasks: { title: 'Tasks and notes', icon: 'checklist' },
-    areas: { title: 'Areas and topics', icon: 'compass' },
+    spaces: { title: 'Spaces and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
     theme: { title: 'Theme', icon: 'sun' },
     archive: { title: 'Archive', icon: 'archive' },
@@ -43,13 +43,13 @@
     { value: 'side', label: 'Side bar' },
   ];
   const topicView = $derived(topicViewOf(session.replica));
-  const areaView = $derived(areaViewOf(session.replica));
+  const spaceView = $derived(spaceViewOf(session.replica));
   const TOPIC_VIEWS: { value: TopicView; label: string }[] = [
     { value: 'list', label: 'List' },
     { value: 'board', label: 'Board' },
     { value: 'canvas', label: 'Canvas' },
   ];
-  const AREA_VIEWS: { value: AreaView; label: string }[] = [
+  const SPACE_VIEWS: { value: SpaceView; label: string }[] = [
     { value: 'tasks', label: 'List' },
     { value: 'canvas', label: 'Canvas' },
   ];
@@ -152,7 +152,7 @@
   </ListRow>
 {/snippet}
 
-{#snippet areas()}
+{#snippet spaces()}
   <ListRow>
     Open topics in
     {#snippet description()}A topic you switch keeps its view in this browser. Phones show the list.{/snippet}
@@ -167,15 +167,15 @@
     {/snippet}
   </ListRow>
   <ListRow>
-    Open areas in
-    {#snippet description()}An area you switch keeps its view too.{/snippet}
+    Open spaces in
+    {#snippet description()}A space you switch keeps its view too.{/snippet}
     {#snippet end()}
       <SegmentedControl
         size="sm"
-        label="Open areas in"
-        options={AREA_VIEWS}
-        value={areaView}
-        onchange={(view) => setAreaView(session.replica, view)}
+        label="Open spaces in"
+        options={SPACE_VIEWS}
+        value={spaceView}
+        onchange={(view) => setSpaceView(session.replica, view)}
       />
     {/snippet}
   </ListRow>
@@ -219,7 +219,7 @@
 {#snippet theme()}
   <ListRow>
     Theme color
-    {#snippet description()}One color for the whole app, on every device. An area or a topic with a color of its own changes it while it's open.{/snippet}
+    {#snippet description()}One color for the whole app, on every device. A space or a topic with a color of its own changes it while it's open.{/snippet}
     {#snippet end()}
       <AccentPicker
         label="Theme color"
@@ -325,7 +325,7 @@
     {/if}
     <div class="body" bind:this={body}>
       {@render section('tasks', tasks)}
-      {@render section('areas', areas)}
+      {@render section('spaces', spaces)}
       {@render section('day', day)}
       {@render section('theme', theme)}
       {@render section('archive', archive)}
