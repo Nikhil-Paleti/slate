@@ -82,7 +82,7 @@ describe('topic page', () => {
       return [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
     };
     // Its state and its areas are under the title, so the menu leaves them out.
-    expect(more()).toEqual(['Rename', 'Make it an area', 'Close', 'Delete']);
+    expect(more()).toEqual(['Edit', 'Make it an area', 'Close', 'Delete']);
     [...target.querySelectorAll<HTMLElement>('.topic-areas button')].find((b) => b.textContent?.trim() === 'Home')!.click();
     expect([ui.page, ui.interest]).toEqual(['interest', home]);
     unmount(page);
