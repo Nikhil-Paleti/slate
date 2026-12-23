@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
+import { planning } from './lib/planning.svelte';
 import { Session } from './lib/session.svelte';
 import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
@@ -182,6 +183,31 @@ describe('S, P and M', () => {
     flushSync();
     press('s');
     expect(picker('Status')).toBe(true);
+  });
+
+  it('S asks for an estimate and a day where the status needs them, and P leaves a note alone', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.selected = 'a';
+    flushSync();
+    const pick = (label: string) => {
+      press('s');
+      const rows = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')];
+      rows.find((b) => b.textContent?.includes(label))!.click();
+      flushSync();
+    };
+    pick('In progress');
+    expect(picker('Plan it')).toBe(true);
+    expect(session.replica.tasks.get('a')!.status).toBe('todo');
+    [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent?.trim() === 'Cancel')!.click();
+    await vi.waitFor(() => expect(planning.asked).toBeNull());
+
+    pick('No status');
+    expect(session.replica.tasks.get('a')!.status).toBeNull();
+    press('p');
+    expect(picker('Priority')).toBe(false);
+    // The toast finishes coming in: unmounted midway, its animation rejects.
+    await new Promise((r) => setTimeout(r, 400));
   });
 
   for (const [page, show] of [

@@ -18,6 +18,7 @@
   import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
+  import PlanBox from './components/PlanBox.svelte';
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
@@ -26,13 +27,14 @@
   import Sidebar from './components/Sidebar.svelte';
   import SortPage from './components/SortPage.svelte';
   import TopicDialogs from './components/TopicDialogs.svelte';
-  import { moveCard, setPriority, setStatus } from './lib/actions';
+  import { setPriority } from './lib/actions';
+  import { changeStatus, dropCard, planning } from './lib/planning.svelte';
   import { canvasId, cardsOn } from './lib/canvas';
   import { Chord, isTyping, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
-  import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
+  import { TASK_STATUSES, isNote, type Task, type TaskStatus, type Priority } from './lib/types';
   import { moveTask, topicChoices } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
@@ -276,7 +278,7 @@
       ui.palette = !ui.palette;
       return;
     }
-    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving) return;
+    if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving || planning.asked) return;
     if (ui.palette || ui.adding !== null || ui.editingSpace) return;
     if (ui.settings && e.key === 'Escape') {
       ui.settings = null;
@@ -316,7 +318,7 @@
     else if (e.shiftKey && hasViews() && ui.view === 'board' && !ui.open && key.startsWith('Arrow')) {
       if (!moveSelectedCard(key)) return;
     } else if (key === 's' && target) picking = 'status';
-    else if (key === 'p' && target) picking = 'priority';
+    else if (key === 'p' && target && !isNote(target)) picking = 'priority';
     else if (key === 'm' && target) ui.moving = true;
     else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
@@ -358,16 +360,20 @@
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       const next = cols[c + (key === 'ArrowLeft' ? -1 : 1)];
       if (!next) return true;
-      moveCard(session.replica, next, task, Math.min(at, next.tasks.length));
+      dropCard(screen, next, task, Math.min(at, next.tasks.length));
     } else if (key === 'ArrowUp' || key === 'ArrowDown') {
       const to = at + (key === 'ArrowUp' ? -1 : 1);
       if (to < 0 || to >= col.tasks.length) return true;
-      moveCard(session.replica, col, task, to);
+      dropCard(screen, col, task, to);
     } else return false;
     return true;
   }
 
-  const STATUS_OPTIONS = TASK_STATUSES.map((s) => ({ value: s, label: STATUS_NAMES[s] }));
+  /** No status makes it a note, which a subtask can't be. */
+  const statusOptions = $derived([
+    ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
+    ...(target?.parent_id ? [] : [{ value: null, label: 'No status' }]),
+  ]);
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
@@ -427,12 +433,12 @@
 {#if picking === 'status' && target}
   <Picker
     title="Status"
-    options={STATUS_OPTIONS}
-    current={target.status ?? undefined}
-    onpick={(s: TaskStatus) => setStatus(session.replica, target, s)}
+    options={statusOptions}
+    current={target.status}
+    onpick={(s: TaskStatus | null) => void changeStatus(screen, target, s)}
     onclose={() => (picking = null)}
   >
-    {#snippet icon(s: TaskStatus)}<StatusIcon status={s} />{/snippet}
+    {#snippet icon(s: TaskStatus | null)}{#if s}<StatusIcon status={s} />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
   </Picker>
 {:else if picking === 'priority' && target}
   <Picker
@@ -465,6 +471,11 @@
   <QuickAdd {screen} />
 {:else if ui.ask}
   {#key ui.ask}<TopicDialogs {screen} ask={ui.ask} />{/key}
+{/if}
+
+<!-- The open card asks for its own. -->
+{#if planning.asked && planning.asked.id !== ui.open}
+  {#key planning.asked}<PlanBox {screen} asked={planning.asked} />{/key}
 {/if}
 
 <!-- On a phone, clear of the tab bar. -->
