@@ -85,3 +85,46 @@ fn today_and_what_is_late() {
     let out = s.slate(&["ls", "--on", "today"]).ok();
     assert!(!out.contains("Plan the trip"), "{out}");
 }
+
+#[test]
+fn a_task_over_several_days() {
+    let s = Server::new();
+    let now = jiff::ZonedDateTime::now().date();
+    let day = |n: i64| {
+        now.checked_add(jiff::Span::new().days(n))
+            .unwrap()
+            .to_string()
+    };
+    let days = |t: &serde_json::Value| (t["do_on"].clone(), t["do_until"].clone());
+    let shed = s
+        .slate(&["add", "Paint the shed 6h today-tomorrow", "--json"])
+        .json();
+    assert_eq!(days(&shed), (json!(day(0)), json!(day(1))));
+    let out = s.slate(&["today"]).ok();
+    assert!(
+        out.contains("Paint the shed  ~6h today to tomorrow\n"),
+        "{out}"
+    );
+    assert!(out.contains("3h planned"), "{out}");
+
+    let edit = |args: &[&str]| {
+        let args = [&["edit", "task-001"], args, &["--json"]].concat();
+        days(&s.slate(&args).json())
+    };
+    let (on, until) = (day(3), day(5));
+    // Its first day alone moves the last along.
+    assert_eq!(edit(&["--on", &on]), (json!(on), json!(day(4))));
+    assert_eq!(edit(&["--until", &until]), (json!(on), json!(until)));
+    assert_eq!(edit(&["--until", "none"]), (json!(on), json!(null)));
+    let run = s.slate(&["edit", "task-001", "--until", "today"]);
+    assert_eq!(run.code(), 1);
+    assert!(
+        run.stderr().contains("before the first"),
+        "{}",
+        run.stderr()
+    );
+
+    let add = ["add", "Dig the beds", "-e", "4h", "--on", &on, "--json"];
+    let beds = s.slate(&[&add[..], &["--until", &until]].concat()).json();
+    assert_eq!(days(&beds), (json!(on), json!(until)));
+}

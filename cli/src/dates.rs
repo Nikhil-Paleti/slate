@@ -30,6 +30,20 @@ pub fn flag(text: &str, today: Date) -> Result<Option<Date>, String> {
     })
 }
 
+/// What an `--until` flag means, beside the first day: the last one, or
+/// `None` for "none" / "clear". A weekday is the first one after that.
+pub fn until_flag(text: &str, from: Option<Date>, today: Date) -> Result<Option<Date>, String> {
+    if flag(text, today)?.is_none() {
+        return Ok(None);
+    }
+    let from =
+        from.ok_or("--until is the last of several days; give the first too, like --on wed")?;
+    match slate_core::dates::last(text.trim(), from, today) {
+        Some(day) if day >= from => Ok(Some(day)),
+        _ => Err(format!("the last day, {text:?}, is before the first")),
+    }
+}
+
 /// A time of day as the server takes it, 24-hour HH:MM, from 10:00,
 /// 9:30, 10am, 3pm or 9:30pm (slate_core, shared with the server).
 pub fn clock(text: &str) -> Option<String> {
@@ -131,6 +145,18 @@ mod tests {
         assert_eq!(flag("none", SUN).unwrap(), None);
         assert!(flag("fri please", SUN).is_err());
         assert!(flag("soon", SUN).is_err());
+    }
+
+    #[test]
+    fn the_last_day_comes_after_the_first() {
+        let wed = jiff::civil::date(2026, 12, 16);
+        let until = |s: &str| until_flag(s, Some(wed), SUN).map(|d| d.map(|d| d.to_string()));
+        assert_eq!(until("fri"), Ok(Some("2026-12-18".into())));
+        assert_eq!(until("dec 20"), Ok(Some("2026-12-20".into())));
+        assert_eq!(until("none"), Ok(None));
+        assert!(until("tomorrow").unwrap_err().contains("before the first"));
+        assert!(until("soon").unwrap_err().starts_with("can't read"));
+        assert!(until_flag("fri", None, SUN).unwrap_err().contains("--on"));
     }
 
     #[test]

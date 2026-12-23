@@ -357,6 +357,11 @@ pub struct AddArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
+    /// The last day, for a task that takes several from its day on: fri,
+    /// dec 24. wed-fri in the line says both.
+    #[arg(long, value_name = "DAY")]
+    until: Option<String>,
+
     /// The time to do it: 10:00, 9:30 or 3pm. Without --on it's today.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
@@ -392,7 +397,7 @@ pub struct AddArgs {
 
     /// Save a note instead: something to keep, like a link or an idea. A
     /// note needs no estimate or day, and has no priority or subtasks.
-    #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
+    #[arg(long, conflicts_with_all = ["estimate", "on", "until", "at", "priority", "due", "parent"])]
     note: bool,
 }
 
@@ -497,6 +502,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
             Some((e, d)) => (parsed.estimate, parsed.do_on) = (Some(e), Some(d)),
             None => note = true,
         }
+    }
+    if let Some(d) = a.until.as_ref().filter(|_| !note) {
+        parsed.do_until = dates::until_flag(d, parsed.do_on, today)?;
     }
 
     let mut body = json!({
