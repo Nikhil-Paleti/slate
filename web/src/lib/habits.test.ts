@@ -7,9 +7,6 @@ import {
   dayMark,
   dayName,
   habitDay,
-  habitHue,
-  HABIT_HUES,
-  nextHue,
   habitStats,
   scheduleText,
   stripMarks,
@@ -145,19 +142,18 @@ describe('check-ins', () => {
 
   it("marks each day's ring with the habits due or done that day", () => {
     const { r, h } = setup();
-    const gym: Habit = { ...blank('habit', 'gym'), name: 'Gym', color: 'orange', schedule: { days: [1] } };
-    const later: Habit = { ...blank('habit', 'new'), name: 'New', color: 'pink', starts: d(9) };
+    const gym: Habit = { ...blank('habit', 'gym'), name: 'Gym', schedule: { days: [1] } };
+    const later: Habit = { ...blank('habit', 'new'), name: 'New', starts: d(9) };
     r.habits.set(gym.id, gym);
-    r.edit('habit', 'water', { color: 'teal' });
     const water = r.habits.get('water')!;
     checkIn(r, water, d(7), { count: 3 });
     // Dec 7 is a Monday: water done, gym due; the new habit hasn't started.
     expect(stripMarks(r, [water, gym, later], d(7))).toEqual([
-      { color: 'teal', done: true },
-      { color: 'orange', done: false },
+      { done: true },
+      { done: false },
     ]);
     // Tuesday: gym isn't due.
-    expect(stripMarks(r, [water, gym, later], d(8))).toEqual([{ color: 'teal', done: false }]);
+    expect(stripMarks(r, [water, gym, later], d(8))).toEqual([{ done: false }]);
     expect(h.id).toBe('water');
   });
 
@@ -196,26 +192,5 @@ describe('check-ins', () => {
       { ...blank('habit', 'y'), deleted: true },
     ];
     expect(activeHabits(hs).map((h) => h.id)).toEqual(['a', 'b']);
-  });
-});
-
-describe('habit hues', () => {
-  const habit = (id: string, more: Partial<Habit> = {}): Habit => ({ ...blank('habit', id), ...more });
-
-  it("keeps a habit's own color and works one out from the id otherwise", () => {
-    expect(habitHue(habit('read', { color: 'pink' }))).toBe('pink');
-    expect(habitHue(habit('read', { color: 'gray' }))).toBe('gray');
-    const picked = habitHue(habit('read'));
-    expect(HABIT_HUES).toContain(picked);
-    expect(habitHue(habit('read'))).toBe(picked);
-    expect(habitHue(habit('read', { color: 'chartreuse' }))).toBe(picked);
-  });
-
-  it('gives a new habit the least used hue', () => {
-    expect(nextHue([])).toBe('blue');
-    const hs = [habit('a', { color: 'blue' }), habit('b', { color: 'orange' }), habit('c', { color: 'blue', archived: true })];
-    expect(nextHue(hs)).toBe('teal');
-    const all = HABIT_HUES.map((c, i) => habit(`h${i}`, { color: c }));
-    expect(nextHue([...all, habit('x', { color: 'blue' })])).toBe('orange');
   });
 });
