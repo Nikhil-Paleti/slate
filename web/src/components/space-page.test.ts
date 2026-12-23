@@ -72,7 +72,7 @@ describe('space page', () => {
     expect(target.textContent).toContain('Active');
     expect(target.querySelector('.mica-sparkbars [role="table"]')?.getAttribute('aria-label')).toContain('last 8 weeks');
     expect(target.querySelector('.history figcaption')?.textContent).toBe('Last 8 weeks');
-    // One line up top; the tasks come before the charts and the description.
+    // One line up top; the tasks come before the chart.
     expect(target.querySelector('.summary')?.textContent).toContain('2h logged this week');
     const order = [...target.querySelectorAll('.body > *')].map((el) => el.getAttribute('aria-label'));
     expect(order.indexOf('Tasks')).toBeLessThan(order.indexOf('Time'));
@@ -109,9 +109,16 @@ describe('space page', () => {
     unmount(comp);
   });
 
-  it('shows its description', async () => {
-    const { target, comp } = await spacePage();
-    expect(target.querySelector('.body strong')?.textContent).toBe('kernels');
+  it('has its description under its name, in every view', async () => {
+    const { target, ui, comp } = await spacePage();
+    for (const view of ['list', 'board', 'canvas'] as const) {
+      ui.showAs(view);
+      flushSync();
+      const about = target.querySelector('.mica-page-header .about')!;
+      expect(about.querySelector('strong')?.textContent).toBe('kernels');
+      // Above its state and the views.
+      expect(about.compareDocumentPosition(target.querySelector('.summary')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
     unmount(comp);
   });
 
