@@ -20,7 +20,7 @@ use crate::timer::{LIVE, NOW_MS, duration_sql};
 /// work, so no count of tasks, next step or hour sees them.
 static TASKS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT t.id, t.space_id, t.status, t.short_id, t.old_id, t.title, t.position,
+        "SELECT t.id, t.status, t.short_id, t.old_id, t.title, t.position,
                 t.created_at, t.completed_at, {} AS put_away
          FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
         task_put_away("t"),
@@ -37,33 +37,7 @@ static TIMED: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-/// The spaces of the interest's live tasks and notes: a note alone still
-/// brings its interest into its space.
-static ITEM_SPACES: LazyLock<String> = LazyLock::new(|| {
-    format!(
-        "SELECT t.space_id FROM tasks t WHERE t.deleted = 0 AND {}",
-        areas::task_in("t", "?1")
-    )
-});
-
 const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-
-/// The keys of the live spaces an interest reaches through anything linked,
-/// in the sidebar's order.
-fn reached(c: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
-    c.prepare_cached(&format!(
-        "SELECT s.key FROM spaces s
-         WHERE s.deleted = 0 AND s.id IN (
-             {items}
-             UNION SELECT p.space_id FROM projects p WHERE p.deleted = 0 AND {topics}
-             UNION SELECT space_id FROM habits WHERE interest_id = ?1 AND deleted = 0)
-         ORDER BY s.position, s.key",
-        items = *ITEM_SPACES,
-        topics = areas::topic_in("p", "?1"),
-    ))?
-    .query_map([id], |r| r.get(0))?
-    .collect()
-}
 
 /// One live interest, or None.
 pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
@@ -91,9 +65,6 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     else {
         return Ok(None);
     };
-
-    // The spaces it reaches, as keys (WRK, PER), through anything linked.
-    let spaces = reached(c, id)?;
 
     let (open, done): (i64, i64) = c.query_row(
         &format!(
@@ -181,7 +152,6 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     )?;
 
     let o = out.as_object_mut().expect("an object");
-    o.insert("spaces".into(), json!(spaces));
     o.insert(
         "counts".into(),
         json!({"open_tasks": open, "done_tasks": done, "projects": projects, "habits": habits,
@@ -256,15 +226,4 @@ pub fn named(c: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
         Pick::Many(m) => m.first().map(|i| i.0.clone()),
         Pick::None => None,
     })
-}
-
-/// The names of the interests a task or note is in, its main area first.
-pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<String>> {
-    c.prepare_cached(&format!(
-        "SELECT n.name FROM tasks t JOIN json_each({}) a JOIN interests n ON n.id = a.value
-         WHERE t.id = ?1 ORDER BY a.key",
-        areas::task_all("t")
-    ))?
-    .query_map([task_id], |r| r.get(0))?
-    .collect()
 }

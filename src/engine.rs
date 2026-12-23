@@ -1078,9 +1078,9 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "s1", "name", json!("Work"), WALL, "mac"),
-                change("space", "s1", "key", json!("WRK"), WALL, "mac"),
-                change("space", "s1", "name", json!("Job"), WALL + 1, "mac"),
+                change("interest", "s1", "name", json!("Work"), WALL, "mac"),
+                change("interest", "s1", "why", json!("Pay"), WALL, "mac"),
+                change("interest", "s1", "name", json!("Job"), WALL + 1, "mac"),
             ],
         );
         let order: Vec<String> = c
@@ -1090,7 +1090,7 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(order, ["key", "name"]);
+        assert_eq!(order, ["why", "name"]);
     }
 
     #[test]
@@ -1153,7 +1153,7 @@ mod tests {
     fn state(c: &Connection) -> Vec<String> {
         let mut stmt = c
             .prepare(
-                "SELECT json_array(id, space_id, project_id, parent_id, title, status, priority,
+                "SELECT json_array(id, project_id, parent_id, title, status, priority,
                         labels, interest_id, kind, completed_at, deleted)
                  FROM tasks ORDER BY id",
             )
@@ -1177,14 +1177,13 @@ mod tests {
     #[test]
     fn the_same_changes_in_any_order_end_the_same() {
         let base = [
-            change("space", "w", "name", json!("Work"), WALL, "mac"),
             change("interest", "k", "name", json!("Kernels"), WALL, "mac"),
             change("interest", "k2", "name", json!("RL"), WALL, "mac"),
-            change("project", "p1", "space_id", json!("w"), WALL, "mac"),
+            change("project", "p1", "description", json!(""), WALL, "mac"),
             change("label", "l1", "name", json!("bug"), WALL, "mac"),
-            change("task", "t1", "space_id", json!("w"), WALL, "mac"),
-            change("task", "t2", "space_id", json!("w"), WALL, "mac"),
-            change("task", "t3", "space_id", json!("w"), WALL, "mac"),
+            change("task", "t1", "description", json!(""), WALL, "mac"),
+            change("task", "t2", "description", json!(""), WALL, "mac"),
+            change("task", "t3", "description", json!(""), WALL, "mac"),
         ];
         // Two devices' edits, some to the same fields, some that depend on
         // each other (a task moved into a project while the other device
@@ -1258,9 +1257,8 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("task", "i1", "space_id", json!("s1"), WALL, "mac"),
-                change("space", "s1", "name", json!("Work"), WALL, "mac"),
-                change("task", "i1", "space_id", json!("s1"), WALL + 1, "mac"),
+                change("task", "i1", "description", json!(""), WALL, "mac"),
+                change("task", "i1", "description", json!(""), WALL + 1, "mac"),
                 change("task", "i1", "project_id", json!("p1"), WALL, "mac"),
                 change("task", "i1", "labels", json!(["l1"]), WALL, "mac"),
                 change("label", "l1", "name", json!("bug"), WALL, "mac"),
@@ -1271,7 +1269,6 @@ mod tests {
         assert_eq!(
             codes(out),
             [
-                "missing_reference",
                 "ok",
                 "ok",
                 "missing_reference",
@@ -1290,15 +1287,14 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
                 change("task", "t", "interest_id", json!("rl"), WALL, "mac"),
                 change("interest", "rl", "name", json!("RL"), WALL, "mac"),
                 change("interest", "rl", "state", json!("active"), WALL, "mac"),
-                change("project", "p", "space_id", json!("w"), WALL, "mac"),
+                change("project", "p", "description", json!(""), WALL, "mac"),
                 change("project", "p", "interest_id", json!("rl"), WALL, "mac"),
-                change("habit", "h", "space_id", json!("w"), WALL, "mac"),
+                change("habit", "h", "notes", json!(""), WALL, "mac"),
                 change("habit", "h", "interest_id", json!("rl"), WALL, "mac"),
-                change("task", "t", "space_id", json!("w"), WALL, "mac"),
+                change("task", "t", "description", json!(""), WALL, "mac"),
                 change("task", "t", "interest_id", json!("rl"), WALL + 1, "mac"),
                 change("task", "t", "interest_id", json!(null), WALL + 2, "mac"),
             ],
@@ -1306,7 +1302,6 @@ mod tests {
         assert_eq!(
             codes(out),
             [
-                "ok",
                 "missing_reference",
                 "ok",
                 "ok",
@@ -1801,8 +1796,7 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("habit", "h", "space_id", json!("p"), WALL, "mac"),
+                change("habit", "h", "notes", json!(""), WALL, "mac"),
                 change("checkin", "h_20261206", "habit_id", json!("h"), WALL, "mac"),
                 change(
                     "checkin",
@@ -1895,8 +1889,7 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "i", "space_id", json!("p"), WALL, "mac"),
+                change("task", "i", "description", json!(""), WALL, "mac"),
                 change("checkitem", "k", "task_id", json!("i"), WALL, "mac"),
                 change("checkitem", "k", "text", json!("Eggs"), WALL, "mac"),
                 change("checkitem", "k", "done", json!(true), WALL, "mac"),
@@ -1934,10 +1927,9 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("task", "a", "space_id", json!("p"), WALL, "mac"),
-                change("task", "b", "space_id", json!("p"), WALL, "mac"),
-                change("task", "c", "space_id", json!("p"), WALL, "mac"),
+                change("task", "a", "description", json!(""), WALL, "mac"),
+                change("task", "b", "description", json!(""), WALL, "mac"),
+                change("task", "c", "description", json!(""), WALL, "mac"),
                 change("link", "l", "from_id", json!("a"), WALL, "mac"),
                 change("link", "l", "to_id", json!("b"), WALL, "mac"),
                 change("link", "l", "kind", json!("blocks"), WALL, "mac"),
@@ -1988,11 +1980,10 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
                 change("interest", "a", "name", json!("Home"), WALL, "mac"),
                 change("interest", "b", "name", json!("Garden"), WALL, "mac"),
-                change("project", "t", "space_id", json!("p"), WALL, "mac"),
-                change("task", "i", "space_id", json!("p"), WALL, "mac"),
+                change("project", "t", "description", json!(""), WALL, "mac"),
+                change("task", "i", "description", json!(""), WALL, "mac"),
                 change("areaitem", &topic, "interest_id", json!("a"), WALL, "mac"),
                 change("areaitem", &topic, "project_id", json!("t"), WALL, "mac"),
                 change("areaitem", &task, "task_id", json!("i"), WALL, "mac"),
@@ -2077,9 +2068,8 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("project", "k", "space_id", json!("p"), WALL, "mac"),
-                change("task", "a", "space_id", json!("p"), WALL, "mac"),
+                change("project", "k", "description", json!(""), WALL, "mac"),
+                change("task", "a", "description", json!(""), WALL, "mac"),
                 change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
                 change(
                     "placement",
@@ -2137,8 +2127,7 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("project", "k", "space_id", json!("p"), WALL, "mac"),
+                change("project", "k", "description", json!(""), WALL, "mac"),
                 change("canvas", "canvas_k", "project_id", json!("k"), WALL, "mac"),
                 change("frame", "f", "canvas_id", json!("canvas_k"), WALL, "mac"),
                 change("frame", "f", "name", json!("Done"), WALL, "mac"),
@@ -2171,57 +2160,11 @@ mod tests {
             &mut c,
             "mac",
             &[
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
                 change("note", "n", "text", json!("Donut tutorial"), WALL, "mac"),
-                change("space", "p", "name", json!("Personal"), WALL, "mac"),
+                change("task", "i", "title", json!("Kept"), WALL, "mac"),
             ],
         );
-        assert_eq!(codes(out), ["ok", "unknown_entity", "ok"]);
-    }
-
-    #[test]
-    fn two_live_spaces_cannot_share_a_key() {
-        let mut c = conn();
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "w", "key", json!("WRK"), WALL, "mac"),
-                change("space", "p", "key", json!("PER"), WALL, "mac"),
-                change("space", "p", "key", json!("WRK"), WALL + 1, "mac"),
-                change("space", "w", "deleted", json!(true), WALL + 2, "mac"),
-                change("space", "p", "key", json!("WRK"), WALL + 3, "mac"),
-                change("space", "w", "deleted", json!(false), WALL + 4, "mac"),
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            ["ok", "ok", "key_taken", "ok", "ok", "key_taken"],
-            "a deleted space frees its key, and can't come back while it's taken"
-        );
-    }
-
-    #[test]
-    fn a_space_keeps_its_key_once_it_has_tasks() {
-        let mut c = conn();
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                change("space", "g", "key", json!("GAR"), WALL, "mac"),
-                change("space", "g", "key", json!("GDN"), WALL + 1, "mac"),
-                change("task", "t", "space_id", json!("g"), WALL + 2, "mac"),
-                change("space", "g", "key", json!("YRD"), WALL + 3, "mac"),
-                change("space", "g", "key", json!("GDN"), WALL + 4, "mac"),
-                change("task", "t", "deleted", json!(true), WALL + 5, "mac"),
-                change("space", "g", "key", json!("YRD"), WALL + 6, "mac"),
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            ["ok", "ok", "ok", "key_locked", "ok", "ok", "ok"],
-            "free to change with no tasks, the same key again is fine, and deleting the tasks frees it"
-        );
+        assert_eq!(codes(out), ["unknown_entity", "ok"]);
     }
 
     #[test]

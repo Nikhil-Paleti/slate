@@ -1,4 +1,4 @@
-//! `update_settings`: the owner's settings that every space shares.
+//! `update_settings`: the owner's settings.
 
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ pub fn update_settings_schema() -> Value {
                 "type": ["integer", "null"],
                 "minimum": 1,
                 "maximum": MAX_ARCHIVE_DAYS,
-                "description": "Archive done or canceled tasks, notes and topics once they've been closed this many days. One setting for every space; null turns it off."
+                "description": "Archive done or canceled tasks, notes and topics once they've been closed this many days. One setting for everything; null turns it off."
             },
             "evening_at": { "type": ["string", "null"], "description": "24-hour HH:MM: from then on Today offers to move what's left to tomorrow. null turns that off." },
             "week_start": { "type": ["integer", "null"], "minimum": 0, "maximum": 6, "description": "The day calendar weeks start on: 0 Sunday, 1 Monday, up to 6 Saturday. null is Monday." },
@@ -42,7 +42,7 @@ pub async fn update_settings(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     in_write(ctx, move |w, names| {
         if names.limited {
             return Err(ToolError(
-                "settings cover every space, and you may only change your own spaces".into(),
+                "settings cover everything, and you may only work in your own areas".into(),
             ));
         }
         for (field, value) in fields {

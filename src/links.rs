@@ -79,7 +79,7 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
             "title": r.get::<_, String>(7)?,
             "status": r.get::<_, String>(8)?,
             "kind": r.get::<_, String>(9)?,
-            "space_id": r.get::<_, Option<String>>(10)?,
+            "areas": serde_json::from_str::<Value>(&r.get::<_, String>(10)?).unwrap_or_default(),
         },
     }))
 }
@@ -87,14 +87,15 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
 /// A task's links, oldest first, each with the task at its other end.
 /// Links to a deleted task are left out.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
-    let mut stmt = c.prepare_cached(
+    let mut stmt = c.prepare_cached(&format!(
         "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, o.short_id, o.old_id, o.title, o.status, o.kind,
-                o.space_id
+                {}
          FROM links l
          JOIN tasks o ON o.id = CASE WHEN l.from_id = ?1 THEN l.to_id ELSE l.from_id END
          WHERE l.deleted = 0 AND o.deleted = 0 AND (l.from_id = ?1 OR l.to_id = ?1)
          ORDER BY l.created_at, l.id",
-    )?;
+        crate::areas::task_all("o")
+    ))?;
     stmt.query_map([task_id], |r| link_json(r, task_id))?
         .collect()
 }
