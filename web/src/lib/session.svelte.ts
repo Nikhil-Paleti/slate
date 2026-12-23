@@ -4,6 +4,8 @@
 import { Api, type AgentChanges } from './api';
 import { forgetOffline } from './offline';
 import { IdbStore, MemoryStore, DB_NAME, type Store } from './persist';
+import { fileApi, type FileApi } from './file-api';
+import { MemoryFiles, Pictures, type FileStore } from './pictures.svelte';
 import { Replica } from './replica.svelte';
 import { Sync, type StreamOpener } from './sync.svelte';
 import { deleteDB } from 'idb';
@@ -28,6 +30,9 @@ export interface SessionDeps {
   storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   api?: Api;
   store?: Store;
+  /** Where pictures are kept, and how they reach the server. */
+  files?: FileStore;
+  fileApi?: FileApi;
   openStream?: StreamOpener | null;
   /** What happens after the copy is wiped: reload, or go to the sign-out page. */
   navigate?: (url: string | null) => void;
@@ -36,6 +41,7 @@ export interface SessionDeps {
 export class Session {
   readonly replica: Replica;
   readonly sync: Sync;
+  readonly pictures: Pictures;
   /** Messages for the person, newest last. */
   problems = $state<string[]>([]);
   /** True once the device copy is loaded; screens can render. */
@@ -65,6 +71,7 @@ export class Session {
     this.signOutUrl = this.storage.getItem(SIGN_OUT_KEY);
     const store = deps.store ?? (onlineOnly(this.storage) ? new MemoryStore(false) : new IdbStore());
     this.replica = new Replica(store, clientId(this.storage));
+    this.pictures = new Pictures(deps.files ?? new MemoryFiles(), deps.fileApi ?? fileApi(), (m) => this.say(m));
     this.sync = new Sync(
       this.replica,
       this.api,
@@ -72,6 +79,10 @@ export class Session {
         signedOut: () => void this.signedOut(),
         problem: (m) => {
           this.problems = [...this.problems.slice(-4), m];
+        },
+        synced: () => {
+          void this.sendPictures();
+          this.pictures.lookAgain();
         },
         outdated: (m) => (this.reload = m),
       },
@@ -181,9 +192,14 @@ export class Session {
     return true;
   }
 
-  /** Changes made here that the server hasn't taken yet. */
+  /** Changes and pictures made here that the server hasn't taken yet. */
   get unsynced(): number {
-    return this.replica.outbox.length;
+    return this.replica.outbox.length + this.pictures.waiting;
+  }
+
+  /** Never throws: if it's signed out, the next sync finds that out too, and says so. */
+  private sendPictures(): Promise<void> {
+    return this.pictures.send().catch(() => {});
   }
 
   /**
@@ -202,6 +218,10 @@ export class Session {
       await this.sync.cycle();
       if (this.unsynced) await new Promise((r) => setTimeout(r, 100));
     }
+    // A picture is slower than an edit: it gets up to ten seconds more.
+    if (this.pictures.waiting && this.sync.connection === 'online') {
+      await Promise.race([this.sendPictures(), new Promise((r) => setTimeout(r, 10_000))]);
+    }
   }
 
   /**
@@ -210,10 +230,12 @@ export class Session {
    * they're stamped with, so they go up once it lets the browser in again.
    */
   private async signedOut(): Promise<void> {
+    await this.pictures.ready;
     if (!this.unsynced) return this.wipe(null);
     this.sync.stop();
     await this.replica.flush();
     await this.replica.store.clearRows().catch(() => {});
+    await this.pictures.keepWaiting();
     await forgetOffline().catch(() => {});
     this.navigate(null);
   }

@@ -38,6 +38,7 @@
   import { Levels, type Past } from './lib/past';
   import { toggleArchive } from './lib/put-away';
   import { showProblems, showReload } from './lib/problems.svelte';
+  import { providePictures } from './lib/show-pictures.svelte';
   import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
   import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES } from './lib/view';
@@ -50,6 +51,7 @@
   const ui = untrack(() => props.ui) ?? new Ui();
   const levels = new Levels(untrack(() => props.past) ?? window.history);
   const screen = new Screen(session, ui);
+  providePictures(session.pictures);
   void session.open();
   showProblems(session);
   showReload(session);
