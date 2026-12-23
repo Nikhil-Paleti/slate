@@ -39,8 +39,9 @@ describe('Screen', () => {
     const { screen } = await setup();
     expect(screen.space).toBe('w');
     expect(screen.spaceName).toBe('Work');
-    expect(screen.groups.map((g) => g.name)).toEqual(['In progress']);
-    expect(screen.order).toEqual(['i1', 'i2']);
+    // The done one is in Done, under a copy of its parent.
+    expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
     expect(screen.key(screen.tasks[0]!)).toBe('WRK-41');
     expect(screen.progressOf(screen.tasks[0]!)).toEqual({ done: 1, total: 1 });
     expect(screen.projectProgress.get('perf')).toEqual({ done: 1, total: 2 });
@@ -49,11 +50,11 @@ describe('Screen', () => {
   it('follows the space and topic choices', async () => {
     const { screen, ui } = await setup();
     ui.showSpace('all');
-    expect(screen.order).toEqual(['i1', 'i2', 'i3']);
+    expect(screen.order).toEqual(['i1', 'i3', 'i1:done', 'i2']);
     ui.showSpace('w');
     ui.showProject('perf');
     expect(screen.title).toBe('Perf dashboard');
-    expect(screen.order).toEqual(['i1', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
   });
 
   it('narrows each page by its own filters', async () => {
@@ -70,12 +71,12 @@ describe('Screen', () => {
     ui.showSpace('w');
     expect(screen.order).toEqual(['i1']);
     ui.showProject('perf');
-    expect(screen.order).toEqual(['i1', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
     expect(screen.filterKinds('list')).not.toContain('area');
     screen.filter({ priority: ['1'] });
     expect([screen.order, screen.empty]).toEqual([[], 'filtered']);
     screen.filter({});
-    expect(screen.order).toEqual(['i1', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
   });
 
   it('lets go of a selected row its filters hide', async () => {
@@ -113,16 +114,36 @@ describe('Screen', () => {
     ui.selected = 'i2';
     expect(screen.foldSelected('ArrowRight')).toBe(false);
     expect(screen.foldSelected('ArrowLeft')).toBe(true);
-    expect(ui.selected).toBe('i1');
+    // Its parent's copy in Done, which folds apart from the parent's own row.
+    expect([ui.selected, screen.selectedRow]).toEqual(['i1', 'i1:done']);
     expect(screen.foldSelected('ArrowRight')).toBe(false);
     expect(screen.foldSelected('ArrowLeft')).toBe(true);
-    expect(screen.order).toEqual(['i1']);
+    expect(screen.order).toEqual(['i1', 'i1:done']);
     expect(screen.foldSelected('ArrowRight')).toBe(true);
-    expect(screen.order).toEqual(['i1', 'i2']);
+    expect(screen.order).toEqual(['i1', 'i1:done', 'i2']);
 
     ui.subtasks = 'separate';
     expect(screen.groups.map((g) => g.name)).toEqual(['In progress', 'Done']);
     expect(screen.parentOf(screen.groups[1]!.rows[0]!.task)?.id).toBe('i1');
+  });
+
+  it('goes through a task and its copy one at a time', async () => {
+    const { screen, ui } = await setup();
+    const at = () => [ui.selected, screen.selectedRow];
+    screen.move(1);
+    expect(at()).toEqual(['i1', 'i1']);
+    screen.move(1);
+    expect(at()).toEqual(['i1', 'i1:done']);
+    // Following along in the side bar keeps its place.
+    ui.step('i1');
+    expect(at()).toEqual(['i1', 'i1:done']);
+    screen.move(1);
+    expect(at()).toEqual(['i2', 'i2']);
+    screen.move(-1);
+    expect(at()).toEqual(['i1', 'i1:done']);
+    // Picked anywhere else, it's the task's own row.
+    ui.selected = 'i1';
+    expect(at()).toEqual(['i1', 'i1']);
   });
 
   it('saves the subtask choice', () => {
