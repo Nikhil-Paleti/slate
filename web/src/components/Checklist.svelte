@@ -6,6 +6,7 @@
   import { addItem, moveItem, removeItem, renameItem, restoreItem, toggleItem } from '../lib/checklist';
   import type { Screen } from '../lib/screen.svelte';
   import type { CheckItem, Task } from '../lib/types';
+  import { titleOf } from '../lib/names';
   import { oneLine } from '../lib/view';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
@@ -90,7 +91,7 @@
   <ListGroup title="Checklist" collapsible={false}>
     {#snippet actions()}
       {#if progress}
-        <ProgressCount format="long" value={progress.done} max={progress.total} label="Checklist of {screen.key(task)}" />
+        <ProgressCount format="long" value={progress.done} max={progress.total} label="Checklist of {titleOf(task)}" />
       {/if}
     {/snippet}
     {#each items as k (k.id)}

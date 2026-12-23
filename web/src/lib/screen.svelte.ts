@@ -17,7 +17,9 @@ import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './settings';
+import { needsPlan } from './plan';
 import { readShortId } from './short-id';
+import { dayPlan, plannedMinutes, type Section } from './today';
 import { entriesOf, taskTimes, topicTimes, runningEntries, type TaskTime } from './time';
 import { type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
@@ -33,6 +35,7 @@ import {
   taskKey,
   topicProgress,
   subProgress,
+  today,
   visible,
   type Column,
   type FrameKeys,
@@ -126,6 +129,15 @@ export class Screen {
     this.allTasks.filter((t) => !taskArchived(t, this.session.replica)),
   );
 
+  /** Today's plan: what's late, what's planned, what's due with no day, what's under way and what's next. */
+  readonly todayPlan = $derived.by<Section[]>(() => dayPlan(this.liveTasks, today(this.now), this.now));
+
+  /** The minutes today adds up to, what's late included. */
+  readonly todayMinutes = $derived.by<number>(() => plannedMinutes(this.todayPlan));
+
+  /** Open tasks with no estimate or no day. */
+  readonly unplanned = $derived.by<Task[]>(() => this.liveTasks.filter(needsPlan));
+
   /** The page the filters are on: a topic's or a space's id, or the Inbox. */
   private readonly filterPage = $derived.by(() =>
     this.ui.topic ?? (this.ui.page === 'space' && this.ui.space ? this.ui.space : 'inbox'),
@@ -147,7 +159,7 @@ export class Screen {
    */
   filterKinds(view: View): FilterKind[] {
     if (view === 'notes') return ['label'];
-    const kinds: FilterKind[] = ['status', 'priority', 'due', 'label'];
+    const kinds: FilterKind[] = ['status', 'priority', 'day', 'due', 'label'];
     if (this.topic || view === 'canvas') return kinds;
     return [...kinds, this.space ? 'topic' : 'space'];
   }
