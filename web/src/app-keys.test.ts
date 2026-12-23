@@ -29,9 +29,9 @@ async function setup() {
   await session.open();
   const r = session.replica;
   r.edit('topic', 'p', { name: 'Sweep', position: 'a' });
-  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a' });
-  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b' });
-  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c' });
+  r.edit('task', 'a', { title: 'First', old_id: 'WRK-1', topic_id: 'p', position: 'a', status: 'todo' });
+  r.edit('task', 'b', { title: 'Second', old_id: 'WRK-2', topic_id: 'p', position: 'b', status: 'todo' });
+  r.edit('task', 'c', { title: 'Third', old_id: 'WRK-3', topic_id: 'p', position: 'c', status: 'todo' });
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);

@@ -19,8 +19,8 @@ async function screen() {
   const put = (entity: 'task' | 'timeentry', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('task', 'i1', { title: 'Fix flaky test', old_id: 'WRK-45', position: 'a' });
-  put('task', 'i2', { title: 'Write docs', old_id: 'WRK-46', position: 'b' });
+  put('task', 'i1', { title: 'Fix flaky test', old_id: 'WRK-45', position: 'a', status: 'todo' });
+  put('task', 'i2', { title: 'Write docs', old_id: 'WRK-46', position: 'b', status: 'todo' });
   const end = Date.now() - HOUR;
   put('timeentry', 'e1', { task_id: 'i1', ended_at: end, started_at: end - 90 * 60_000 });
   const session = new Session({

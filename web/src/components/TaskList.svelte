@@ -182,8 +182,7 @@
       {#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}
       <NoteList
         {screen}
-        groups={[{ topic: null, notes: screen.topicNotes.open }]}
-        done={screen.topicNotes.done}
+        groups={[{ topic: null, notes: screen.topicNotes }]}
         name={screen.topic.name}
         onnew={newNote}
       />

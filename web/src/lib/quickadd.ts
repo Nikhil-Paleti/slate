@@ -16,7 +16,7 @@
 
 import { tidyMarks, type TextMark } from 'mica';
 import type { Replica } from './replica.svelte';
-import type { TaskStatus, TaskKind, Space, Label, Priority, Topic, Schedule } from './types';
+import type { TaskStatus, Space, Label, Priority, Topic, Schedule } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'topic' | 'due' | 'at' | 'repeat';
@@ -298,14 +298,13 @@ export function labelColor(name: string): string {
 }
 
 export interface NewTask {
-  status: TaskStatus;
+  /** Null makes a note, which keeps no priority or due day. */
+  status: TaskStatus | null;
   /** Set from the priority chip; wins over a !word. */
   priority?: Priority | null;
   notes: string;
   /** The topic being looked at; a @topic in the text wins. */
   topicId?: string | null;
-  /** A note keeps no priority or due day. */
-  kind?: TaskKind;
   /** The space being looked at: a task with no topic goes under it. A task in a topic takes its topic's. */
   spaceId?: string | null;
   /** Minutes; a note takes none. */
@@ -323,15 +322,14 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
   for (const name of parsed.newLabels) {
     labels.push(r.create('label', { name, color: labelColor(name) }));
   }
-  const note = opts.kind === 'note';
+  const note = opts.status === null;
   const topicId = parsed.topic?.id ?? opts.topicId ?? null;
   return r.create('task', {
-    kind: opts.kind ?? 'task',
     topic_id: topicId,
     space_id: topicId ? null : (opts.spaceId ?? null),
     title,
     description: opts.notes.trim(),
-    status: note ? 'todo' : opts.status,
+    status: opts.status,
     priority: note ? 0 : (opts.priority ?? parsed.priority ?? 0),
     labels,
     due: note ? null : parsed.due,

@@ -57,7 +57,7 @@
   }}
 >
   {#snippet header()}
-    <StatusIcon status={task.status} />
+    <StatusIcon status={task.status!} />
     <span class="id mono">{key}</span>
     {#if topic}<span class="where">· {topic.name}</span>{/if}
     {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}

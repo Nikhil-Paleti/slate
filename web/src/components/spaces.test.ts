@@ -244,7 +244,7 @@ describe('space pickers', () => {
 
   it('keeps a note with no topic in at least one space', async () => {
     const { r, field, open, box, dialog, close } = await details('n', (r) =>
-      r.edit('task', 'n', { space_id: 'k', title: 'A link', kind: 'note', status: 'todo' }),
+      r.edit('task', 'n', { space_id: 'k', title: 'A link', status: null }),
     );
     field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
     flushSync();

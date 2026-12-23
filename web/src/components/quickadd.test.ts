@@ -20,8 +20,8 @@ async function setup(component: typeof QuickAdd | typeof CommandPalette, prep?: 
   };
   put('label', 'errand', { name: 'errand', color: '#0b7f8f' });
   put('topic', 'home', { name: 'Home', position: 'a' });
-  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-41' });
-  put('task', 'i2', { title: 'Renew passport', old_id: 'PER-3' });
+  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-41', status: 'todo' });
+  put('task', 'i2', { title: 'Renew passport', old_id: 'PER-3', status: 'todo' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -219,7 +219,7 @@ describe('quick-add', () => {
     type(title, 'Call notes fri !important #errand');
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title.startsWith('Call notes'))!;
-    expect(made).toMatchObject({ kind: 'note', title: 'Call notes fri !important', topic_id: 'home', priority: 0, due: null, status: 'todo' });
+    expect(made).toMatchObject({ status: null, title: 'Call notes fri !important', topic_id: 'home', priority: 0, due: null, });
     expect(made.labels).toHaveLength(1);
     expect(lastToast()?.text).toBe('Created note “Call notes fri !important”');
     unmount(comp);
@@ -258,7 +258,7 @@ describe('quick-add', () => {
     type(title, 'Paint colours @home');
     expect(hint()).toBe('# label · @ topic or space');
     key(title, 'Enter');
-    expect([...session.replica.tasks.values()].find((i) => i.title === 'Paint colours')).toMatchObject({ kind: 'note', topic_id: 'home' });
+    expect([...session.replica.tasks.values()].find((i) => i.title === 'Paint colours')).toMatchObject({ status: null, topic_id: 'home' });
     unmount(comp);
   });
 
@@ -276,7 +276,7 @@ describe('quick-add', () => {
     type(title, 'Fix the gate fri');
     key(title, 'Enter');
     const made = [...session.replica.tasks.values()].find((i) => i.title === 'Fix the gate')!;
-    expect(made.kind).toBe('task');
+    expect(made.status).not.toBeNull();
     expect(made.due).not.toBeNull();
     unmount(comp);
   });
@@ -340,7 +340,7 @@ describe('command palette', () => {
 
   it('shows a note as a note, with nothing to mark done', async () => {
     const { session, comp } = await setup(CommandPalette, (ui) => (ui.palette = true));
-    const n1 = session.replica.create('task', { title: 'Passport office hours', kind: 'note', topic_id: 'home', position: 'z' });
+    const n1 = session.replica.create('task', { title: 'Passport office hours', status: null, topic_id: 'home', position: 'z' });
     flushSync();
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'office hours');

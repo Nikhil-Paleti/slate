@@ -37,7 +37,7 @@ function setup() {
     status: 'done',
     position: 'b',
   });
-  const task = (id: string, fields: object) => r.tasks.set(id, { ...blank('task', id), ...fields });
+  const task = (id: string, fields: object) => r.tasks.set(id, { ...blank('task', id), status: 'todo', ...fields });
   // In a topic: follows the topic's space even with its own set.
   task('t1', { topic_id: 'gemm', space_id: 'rl', status: 'todo', position: 'b', title: 'Tile' });
   task('t2', { topic_id: 'gemm', status: 'in_progress', position: 'c', title: 'Layouts' });
@@ -93,7 +93,7 @@ describe('spaces', () => {
 
   it('counts no note as work', () => {
     const r = setup();
-    r.tasks.set('n1', { ...blank('task', 'n1'), space_id: 'k', kind: 'note', title: 'Paper list' });
+    r.tasks.set('n1', { ...blank('task', 'n1'), space_id: 'k', status: null, title: 'Paper list' });
     const k = facts(r).get('k')!;
     expect(k.openTasks).toBe(3);
     expect(k.loose.map((t) => t.id)).toEqual(['t3']);

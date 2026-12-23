@@ -31,8 +31,8 @@ async function setup(width = 1600, path = '/') {
   });
   await session.open();
   const r = session.replica;
-  r.edit('task', 'a', { title: 'Profile the sweep', short_id: '7k3m9x2q', old_id: 'WRK-41' });
-  r.edit('task', 'b', { title: 'Water the plants', short_id: 'c0ffee11', old_id: 'PER-7' });
+  r.edit('task', 'a', { title: 'Profile the sweep', short_id: '7k3m9x2q', old_id: 'WRK-41', status: 'todo' });
+  r.edit('task', 'b', { title: 'Water the plants', short_id: 'c0ffee11', old_id: 'PER-7', status: 'todo' });
   const ui = new Ui(localStorage);
   const target = document.createElement('div');
   document.body.append(target);
@@ -67,7 +67,7 @@ describe('the theme', () => {
     r.edit('space', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
     r.edit('space', 'music', { name: 'Music', state: 'active', position: 'b' });
     r.edit('topic', 'beds', { name: 'Beds', space_id: 'garden', status: 'active', position: 'a' });
-    r.edit('task', 'soil', { title: 'Bring in the soil', topic_id: 'beds', old_id: 'PER-8' });
+    r.edit('task', 'soil', { title: 'Bring in the soil', topic_id: 'beds', old_id: 'PER-8', status: 'todo' });
   };
 
   it("is a space's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
@@ -207,7 +207,7 @@ describe('the open task', () => {
 
   it('Esc goes back a task at a time, and focus returns to the row', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     flushSync();
     const row = document.querySelector<HTMLElement>('.main [data-task="a"] .open')!;
     row.focus();
@@ -306,7 +306,7 @@ describe('the open task', () => {
 
   it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     session.replica.edit('task', 'a', { archived_at: 5 });
     ui.open = 'a';
     flushSync();
@@ -327,7 +327,7 @@ describe('the open task', () => {
 
   it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
     const { ui, session, past } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a' });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
     ui.open = 'a';
     flushSync();
     ui.open = 'k';

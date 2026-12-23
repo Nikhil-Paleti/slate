@@ -43,7 +43,7 @@
       {#each links as l (l.link.id)}
         <ListRow onclick={() => open(l)}>
           {#snippet leading()}
-            {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status} />{/if}
+            {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status!} />{/if}
           {/snippet}
           {l.other.title || 'Untitled'}
           <!-- How it's linked goes under the title, which needs the width. -->
@@ -70,7 +70,7 @@
     >
       {#snippet icon(option)}
         {@const t = replica.tasks.get(option.value)}
-        {#if t && isNote(t)}<Icon name="note" size="lg" />{:else if t}<StatusIcon status={t.status} />{/if}
+        {#if t && isNote(t)}<Icon name="note" size="lg" />{:else if t}<StatusIcon status={t.status!} />{/if}
       {/snippet}
     </Combobox>
   </div>

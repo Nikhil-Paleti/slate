@@ -14,7 +14,7 @@
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
-  import { isNote, TASK_STATUSES, type Space, type Task, type TaskKind } from '../lib/types';
+  import { isNote, TASK_STATUSES, type Space, type Task } from '../lib/types';
   import {
     PRIORITY_NAMES,
     PRIORITY_ORDER,
@@ -95,7 +95,7 @@
     })),
   );
   let kindRefusals = $state(0);
-  const kindOptions: { value: TaskKind; label: string }[] = [
+  const kindOptions: { value: 'task' | 'note'; label: string }[] = [
     { value: 'task', label: 'Task' },
     { value: 'note', label: 'Note' },
   ];
@@ -189,7 +189,7 @@
     size="sm"
     label="Status"
     options={statusOptions}
-    value={task.status}
+    value={task.status!}
     onchange={(v) => act.setStatus(replica, task, v)}
   >
     {#snippet icon(o)}<StatusIcon status={o.value} />{/snippet}
@@ -385,9 +385,10 @@
             size="sm"
             label="Task or note"
             options={kindOptions}
-            value={(note ? 'note' : 'task') as TaskKind}
+            value={(note ? 'note' : 'task') as 'task' | 'note'}
             onchange={(v) => {
-              const why = act.setKind(replica, task, v);
+              const why = v === 'note' ? act.makeNote(replica, task) : null;
+              if (v === 'task' && note) act.setStatus(replica, task, 'todo');
               if (why) {
                 ui.say(why);
                 kindRefusals++;
@@ -406,7 +407,7 @@
       size="sm"
       value={task.estimate ?? undefined}
       dayMinutes={0}
-      description={wantsEstimate ? `${STATUS_NAMES[task.status]} wants an estimate.` : undefined}
+      description={wantsEstimate ? `${STATUS_NAMES[task.status!]} wants an estimate.` : undefined}
       error={estimateError || undefined}
       onchange={(v) => {
         estimateError = act.setEstimate(replica, task, v ?? null) ? '' : 'An estimate can be up to 31 days.';

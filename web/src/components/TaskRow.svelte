@@ -174,11 +174,11 @@
 
 {#snippet lead()}
   {#if day}
-    <StatusIcon status={task.status} priority={task.priority} />
+    <StatusIcon status={task.status!} priority={task.priority} />
   {:else}
     <PriorityIcon priority={task.priority} />
     <span class="key">{key}</span>
-    <StatusIcon status={task.status} />
+    <StatusIcon status={task.status!} />
   {/if}
 {/snippet}
 
@@ -227,7 +227,7 @@
 {#snippet cell(column: ListColumn)}
   {#if column.id === 'priority'}<PriorityIcon priority={task.priority} />
   {:else if column.id === 'key'}<span class="key">{key}</span>
-  {:else if column.id === 'status'}<StatusIcon status={task.status} />
+  {:else if column.id === 'status'}<StatusIcon status={task.status!} />
   {:else if column.id === 'title'}{task.title || 'Untitled'}
   {:else if column.id === 'subtasks'}{#if progress}<ProgressCount
         value={progress.done}

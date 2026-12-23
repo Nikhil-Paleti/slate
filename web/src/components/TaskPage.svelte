@@ -75,7 +75,7 @@
     back={() => ui.back()}
     title={named ? task.title : topic ? `${key} · ${topic.name}` : key}
   >
-    {#snippet icon()}<StatusIcon status={task.status} />{/snippet}
+    {#snippet icon()}<StatusIcon status={task.status!} />{/snippet}
     {#snippet actions()}
       {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
       <ArchiveButton {screen} {task} size="md" />

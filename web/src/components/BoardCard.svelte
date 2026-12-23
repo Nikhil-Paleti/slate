@@ -53,7 +53,7 @@
 </script>
 
 <span class="top" {@attach hook}>
-  <StatusIcon status={task.status} />
+  <StatusIcon status={task.status!} />
   <span class="key">{key}</span>
   <span class="end">
     <TimerToggle
