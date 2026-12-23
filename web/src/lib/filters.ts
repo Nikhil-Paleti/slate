@@ -4,7 +4,7 @@
 // today". Plain functions, so every page filters the same way.
 
 import { inNothing, taskAreas, type AreaRows } from './areas';
-import type { Label, Project, Task } from './types';
+import { isNote, type Label, type Project, type Task } from './types';
 import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
 export const FILTER_KINDS = ['status', 'priority', 'due', 'label', 'area', 'topic'] as const;
@@ -36,8 +36,12 @@ export interface FilterRows extends AreaRows {
   readonly labels: ReadonlyMap<string, Label>;
 }
 
+/** What only work to do has. A note has none of them, so one of these filters leaves it out. */
+const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'due'];
+
 /** Whether a task has this value of a kind. */
 function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date): boolean {
+  if (isNote(t) && TASK_KINDS.includes(kind)) return false;
   switch (kind) {
     case 'status':
       return t.status === value;

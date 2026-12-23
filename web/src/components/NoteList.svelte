@@ -8,6 +8,7 @@
   import { Button, EmptyState, Icon, ListDrag, ListGroup, ListRow, type ListMove } from 'mica';
   import type { Snippet } from 'svelte';
   import { dropNote, noteGroupKey } from '../lib/actions';
+  import { withPicked } from '../lib/filters';
   import { dayLabel, isClosed, type NoteGroup } from '../lib/view';
   import type { Screen } from '../lib/screen.svelte';
   import type { Project, Task } from '../lib/types';
@@ -88,7 +89,11 @@
     </ListGroup>
   {/if}
 </ListDrag>
-{#if !groups.length && !done.length}
+{#if !groups.length && !done.length && screen.pageNotes.length}
+  <EmptyState title="No notes match" description="The filter that is on hides every note here.">
+    {#snippet action()}<Button onclick={() => screen.filter(withPicked(screen.filters, 'label', []))}>Clear filter</Button>{/snippet}
+  </EmptyState>
+{:else if !groups.length && !done.length}
   <EmptyState title="No notes yet" description={`Notes about ${name}, like a link or an idea, show up here.`}>
     {#snippet action()}<Button variant="primary" shortcut={keyHint('C')} onclick={onnew}>New note</Button>{/snippet}
   </EmptyState>

@@ -66,6 +66,31 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
+  it('fades the cards the filters leave out, and moves none', async () => {
+    const { target, comp, r, screen } = await setup();
+    r.edit('label', 'l', { space_id: 'w', name: 'gpu', color: '#4b4acf' });
+    r.edit('task', 'a', { labels: ['l'] });
+    r.edit('task', 'c', { space_id: 'w', project_id: 'p', title: 'Shipped it', status: 'done' });
+    flushSync();
+    const at = () => cardsOn(r, canvasId('p')).map((c) => [c.task.id, c.rect.x, c.rect.y]);
+    const was = at();
+    const faded = () => cardsOn(r, canvasId('p')).map((c) => c.task.title).filter((t) => [...target.querySelectorAll('.mica-card.muted')].some((c) => c.textContent?.includes(t)));
+    expect(faded()).toEqual(['Shipped it']);
+    // Done work that fits isn't faded any more, and a note has no status.
+    screen.filter({ status: ['done'] });
+    flushSync();
+    expect(faded().sort()).toEqual(['Read the CUTLASS docs', 'Write a GEMM']);
+    screen.filter({ label: ['l'] });
+    flushSync();
+    expect(faded().sort()).toEqual(['Shipped it', 'Write a GEMM']);
+    expect(screen.filterOptions('label', 'canvas').map((o) => [o.name, o.count])).toEqual([['gpu', 1], ['No label', 2]]);
+    expect(at()).toEqual(was);
+    screen.filter({});
+    flushSync();
+    expect(faded()).toEqual(['Shipped it']);
+    unmount(comp);
+  });
+
   it('shows a note’s first lines on its card', async () => {
     const { target, comp } = await setup(true);
     const card = target.querySelector('.mica-canvas-item')!;

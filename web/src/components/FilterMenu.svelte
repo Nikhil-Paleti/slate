@@ -8,11 +8,12 @@
   import { THEME } from '../lib/color';
   import { FILTER_NAMES, NONE, toggled, withPicked, type FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
+  import type { View } from '../lib/ui.svelte';
 
-  let { screen, kind, phone = false }: { screen: Screen; kind: FilterKind; phone?: boolean } = $props();
+  let { screen, kind, view, phone = false }: { screen: Screen; kind: FilterKind; view: View; phone?: boolean } = $props();
   let open = $state(false);
   const name = $derived(FILTER_NAMES[kind]);
-  const options = $derived(screen.filterOptions(kind));
+  const options = $derived(screen.filterOptions(kind, view));
   const picked = $derived(options.filter((o) => o.picked).map((o) => o.name));
   /** Two names fit; past that, how many. */
   const value = $derived(picked.length > 2 ? `${name}: ${picked.length}` : picked.join(', '));
@@ -45,40 +46,38 @@
   </Button>
 {/snippet}
 
-{#if options.length}
-  <span class="filter" data-filter={kind}>
-    {#if phone}
-      {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = true) })}
-      <Sheet bottom bind:open title={name}>
-        <ul class="values">
-          {#each options as o (o.value)}
-            {@const chip = tile(o.value)}
-            <li>
-              <Checkbox checked={o.picked} onchange={() => toggle(o.value)}>
-                {#if chip}<IconChip icon={chip.icon} color={chip.color} size="xs" />{/if}
-                {o.name}
-              </Checkbox>
-              <span class="count">{o.count}</span>
-            </li>
-          {/each}
-        </ul>
-        {#snippet footer()}
-          <Button variant="ghost" disabled={!picked.length} onclick={clear}>Clear</Button>
-          <Button variant="primary" onclick={() => (open = false)}>Done</Button>
-        {/snippet}
-      </Sheet>
-    {:else}
-      <Menu label={name} {items}>
-        {#snippet trigger(props)}{@render button(props as object)}{/snippet}
-      </Menu>
-    {/if}
-    {#if picked.length}
-      <Button size="sm" variant="ghost" label="Clear {name}" onclick={clear}>
-        {#snippet icon()}<Icon name="close" />{/snippet}
-      </Button>
-    {/if}
-  </span>
-{/if}
+<span class="filter" data-filter={kind}>
+  {#if phone}
+    {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = true) })}
+    <Sheet bottom bind:open title={name}>
+      <ul class="values">
+        {#each options as o (o.value)}
+          {@const chip = tile(o.value)}
+          <li>
+            <Checkbox checked={o.picked} onchange={() => toggle(o.value)}>
+              {#if chip}<IconChip icon={chip.icon} color={chip.color} size="xs" />{/if}
+              {o.name}
+            </Checkbox>
+            <span class="count">{o.count}</span>
+          </li>
+        {/each}
+      </ul>
+      {#snippet footer()}
+        <Button variant="ghost" disabled={!picked.length} onclick={clear}>Clear</Button>
+        <Button variant="primary" onclick={() => (open = false)}>Done</Button>
+      {/snippet}
+    </Sheet>
+  {:else}
+    <Menu label={name} {items}>
+      {#snippet trigger(props)}{@render button(props as object)}{/snippet}
+    </Menu>
+  {/if}
+  {#if picked.length}
+    <Button size="sm" variant="ghost" label="Clear {name}" onclick={clear}>
+      {#snippet icon()}<Icon name="close" />{/snippet}
+    </Button>
+  {/if}
+</span>
 
 <style>
   .filter {
