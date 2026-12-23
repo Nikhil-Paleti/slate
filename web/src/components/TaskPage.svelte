@@ -40,8 +40,8 @@
   const ui = $derived(screen.ui);
   /** A new card, while it's being written. */
   const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
-  /** There's nothing to archive, copy or delete in a new card until something is in it. */
-  const made = $derived(!fresh || fresh.made);
+  /** There's nothing to archive, copy or delete in a new card until something is in it, or in one that will be a habit. */
+  const made = $derived(!fresh || (fresh.made && fresh.kind !== 'habit'));
   /** What it is, where a screen reader or the bar names it. */
   const kind = $derived(fresh ? `New ${fresh.kind}` : isNote(task) ? 'Note' : 'Task');
   /** Where it is, beside that: its topic, or for a new card the space it goes right in. */
