@@ -24,10 +24,9 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (own, children, running, archived, areas) = (
+    let (own, children, archived, areas) = (
         crate::timer::own_sql("i.id"),
         crate::timer::children_sql("i.id"),
-        crate::timer::running_sql("i.id"),
         crate::archive::task_sql("i"),
         crate::areas::task_all("i"),
     );
@@ -45,7 +44,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
              AS checklist_total,
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
-           {own} AS own_ms, {children} AS children_ms, {running} AS running,
+           {own} AS own_ms, {children} AS children_ms,
            i.interest_id, i.estimate, i.do_on, i.kind, i.do_at,
            i.archived_at, i.closed_at, {archived} AS archived, {areas} AS areas
     FROM tasks i
@@ -92,7 +91,6 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "time": {
             "own_ms": own_ms,
             "total_ms": own_ms + r.get::<_, i64>("children_ms")?,
-            "running": r.get::<_, bool>("running")?,
         },
         "interest_id": r.get::<_, Option<String>>("interest_id")?,
         "areas": super::json_text(r, "areas")?,

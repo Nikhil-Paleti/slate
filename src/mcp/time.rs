@@ -212,7 +212,7 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         })
         .await??;
 
-    // Time by task, most first, with the part agents' timers ran.
+    // Time by task, most first, with the part agents logged.
     let mut by: Vec<(Value, Value, i64, i64)> = Vec::new();
     for e in &entries {
         let key = e["task"].clone();

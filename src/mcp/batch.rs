@@ -519,11 +519,10 @@ mod tests {
         assert_eq!(again["already_done"], true);
         assert_eq!(
             again["items"].as_array().unwrap().len(),
-            2,
-            "the task, once, and the one whose timer it started"
+            1,
+            "the task, once"
         );
         assert_eq!(again["items"][0]["id"], "WRK-3");
-        assert_eq!(again["items"][1]["id"], "WRK-1");
         assert_eq!(again["items"][0]["checklist"][0]["text"], "nsight");
         let ctx = tool(&app, "get_context", json!({})).await;
         assert_eq!(ctx["spaces"][0]["open_tasks"], 2);
