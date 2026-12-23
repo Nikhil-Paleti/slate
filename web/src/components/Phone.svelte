@@ -101,7 +101,7 @@
             <ReviewPage {screen} phone />
           </div>
         {:else if ui.tab === 'today'}
-          <TodayPage {screen} />
+          <TodayPage {screen} phone />
         {:else if ui.tab === 'calendar'}
           <CalendarPage {screen} phone />
         {:else if ui.tab === 'spaces' && ui.topic}

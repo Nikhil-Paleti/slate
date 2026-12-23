@@ -1,25 +1,35 @@
 <script lang="ts">
-  // The iPhone's first screen: the day's date, what's late or due, what's under way, and what comes next.
-  import { Button, DayStrip, EmptyState, Icon, ListGroup, PageHeader, ProgressRing, Subhead } from 'mica';
+  // The day: its date and what it adds up to, what's late, what's planned, and
+  // what's due with no day. In columns on wide screens, as the lists are. A
+  // phone also shows what's under way and what comes next.
+  import { Button, DayStrip, EmptyState, Icon, ListColumns, ListGroup, PageHeader, ProgressRing, Subhead, formatDuration, media } from 'mica';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { keyHint } from '../lib/keyboard.svelte';
+  import { askPlan } from '../lib/planning.svelte';
   import { checkIn, tap } from '../lib/habits';
   import type { Screen } from '../lib/screen.svelte';
   import { planFor } from '../lib/actions';
   import type { Habit, Task } from '../lib/types';
   import { settingsOf } from '../lib/settings';
-  import { dayMarks, dayPlan, isEvening, longDate, nextDay } from '../lib/today';
+  import { dayMarks, dayPlan, isEvening, longDate, nextDay, plannedMinutes } from '../lib/today';
   import { today } from '../lib/view';
   import RowArchive from './RowArchive.svelte';
-  import TaskRow from './TaskRow.svelte';
-  import { quoted } from '../lib/names';
+  import PlanTip from './PlanTip.svelte';
+  import TaskRow, { rowColumns } from './TaskRow.svelte';
+  import { quoted, titleOf } from '../lib/names';
 
-  let { screen }: { screen: Screen } = $props();
+  let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
+  const wide = new MediaQuery(media('xl'));
+  const columns = $derived(wide.current && !phone);
   const ui = $derived(screen.ui);
   const now = $derived(today(screen.now));
   /** The day showing; null follows today, so it moves on at midnight. */
   let picked = $state<string | null>(null);
   const day = $derived(picked ?? now);
   const isToday = $derived(day === now);
-  const sections = $derived(dayPlan(screen.liveTasks, day, screen.now));
+  const plan = $derived(isToday ? screen.todayPlan : dayPlan(screen.liveTasks, day, screen.now));
+  /** Off a phone, a task with no day waits in the Inbox until it has one. */
+  const sections = $derived(phone ? plan : plan.filter((s) => s.key !== 'progress' && s.key !== 'next'));
   const marks = $derived(dayMarks(screen.liveTasks));
   /** From his evening on, today's open tasks can move to tomorrow. */
   const evening = $derived(isToday && isEvening(screen.now, settingsOf(screen.session.replica).evening_at));
@@ -46,36 +56,19 @@
     ui.say(tasks.length === 1 ? `Moved ${quoted(tasks[0]!)} to ${name}` : `Moved ${tasks.length} tasks to ${name}`, undo);
   }
 
-  // Each section shows its own count, so the header keeps to one short line that fits a phone.
-  const planned = $derived(sections.find((s) => s.key === 'day')?.tasks.length ?? 0);
+  /** What the day's estimates add up to, what's late included. */
+  const minutes = $derived(isToday ? screen.todayMinutes : plannedMinutes(plan));
+  const planned = $derived(minutes ? `${formatDuration(minutes)} planned` : '');
+
+  /** The Inbox, with only the tasks that need a plan. */
+  function showUnplanned() {
+    ui.showInbox();
+    ui.showAs('list');
+    screen.filter({ day: ['unplanned'] });
+  }
 </script>
 
-<main class="today">
-  <PageHeader
-    size="lg"
-    title={isToday ? 'Today' : longDate(dayDate)}
-    description={!screen.session.loaded
-      ? screen.session.reload
-        ? 'Reload to open slate.'
-        : 'Loading your cards…'
-      : isToday
-        ? longDate(screen.now)
-        : planned
-          ? `${planned} planned`
-          : 'Nothing planned'}
-  />
-
-  <DayStrip
-    class="strip"
-    label="Day"
-    weekStart={screen.weekStart}
-    value={day}
-    today={now}
-    max=""
-    marks={(d) => marks.get(d) ?? []}
-    onchange={(d) => (picked = d === now ? null : d)}
-  />
-
+{#snippet groups()}
   {#each sections as section (section.key)}
     <ListGroup title={section.key === 'today' && evening ? 'Still on your plate' : section.name} count={section.tasks.length} collapsible={false}>
       {#snippet actions()}
@@ -90,6 +83,7 @@
         {/if}
       {/snippet}
       {#each section.tasks as task (task.id)}
+        {@const parent = phone ? undefined : screen.parentOf(task)}
         <TaskRow
           {task}
           child={false}
@@ -99,26 +93,74 @@
           progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
+          onplan={() => askPlan(task)}
           now={screen.now}
+          parent={parent ? titleOf(parent) : null}
+          onopenparent={() => parent && (ui.open = parent.id)}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief
           day
+          {columns}
           at={(section.key === 'today' || section.key === 'day') && task.do_on ? task.do_at : null}
         >
           {#snippet putAway()}<RowArchive {screen} {task} />{/snippet}
         </TaskRow>
       {/each}
     </ListGroup>
-  {:else}
-    {#if screen.session.loaded}
-      {#if isToday}
-        <EmptyState title="Nothing left for today" description="You're all caught up." />
-      {:else}
-        <EmptyState title="Nothing planned" description="Set a task's Do on day to plan it here." />
-      {/if}
-    {/if}
   {/each}
+{/snippet}
+
+<main class="today">
+  <PageHeader
+    size="lg"
+    title={isToday ? 'Today' : longDate(dayDate)}
+    description={!screen.session.loaded
+      ? screen.session.reload
+        ? 'Reload to open slate.'
+        : 'Loading your cards…'
+      : isToday
+        ? [longDate(screen.now), planned].filter(Boolean).join(' · ')
+        : planned || (plan.length ? '' : 'Nothing planned')}
+  >
+    {#snippet actions()}
+      {#if !phone}
+        <Button size="sm" shortcut={keyHint('C')} onclick={() => (ui.adding = '')}>New card</Button>
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  <DayStrip
+    class="strip"
+    label="Day"
+    weekStart={screen.weekStart}
+    value={day}
+    today={now}
+    max=""
+    marks={(d) => marks.get(d) ?? []}
+    onchange={(d) => (picked = d === now ? null : d)}
+  />
+
+  {#if columns && sections.length}
+    <ListColumns columns={rowColumns(screen, sections.flatMap((s) => s.tasks.map((task) => ({ task }))), true)}>{@render groups()}</ListColumns>
+  {:else}
+    {@render groups()}
+  {/if}
+
+  {#if !sections.length && screen.session.loaded}
+    {#if isToday}
+      <EmptyState title="Nothing left for today" description="You're all caught up." />
+    {:else}
+      <EmptyState title="Nothing planned" description="Give a task this day to see it here." />
+    {/if}
+  {/if}
+
+  {#if isToday && !phone && screen.unplanned.length}
+    <PlanTip
+      text="{screen.unplanned.length === 1 ? '1 task has' : `${screen.unplanned.length} tasks have`} no estimate or day yet. A task shows here on its day."
+      onshow={showUnplanned}
+    />
+  {/if}
 
   {#if isToday && habits.length}
     <section class="habits">
@@ -173,6 +215,8 @@
 
   .today > :global(.strip),
   .today > :global(.mica-list-group),
+  .today > :global(.mica-list-columns),
+  .today > :global(.tip),
   .habits,
   .today > :global(.mica-button) {
     margin: 0 var(--mica-space-4);
