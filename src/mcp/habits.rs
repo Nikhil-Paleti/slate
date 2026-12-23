@@ -381,6 +381,7 @@ pub fn create_habit_in(
         body.insert("space_id".into(), json!(home.id));
     }
     body.extend(other_fields(names, args)?);
+    super::files::check_shown(w, names, body.get("notes"), &Value::Null)?;
     let defaults = [
         ("notes", json!("")),
         ("target", json!(1)),
@@ -415,6 +416,7 @@ pub fn update_habit_in(
     let habit = find(w.tx(), names, given, habits::server_today())?;
     let id = habit["id"].as_str().unwrap_or_default().to_owned();
     let mut f = other_fields(names, args)?;
+    super::files::check_shown(w, names, f.get("notes"), &habit["notes"])?;
     match &args["name"] {
         Value::Null => {}
         Value::String(n) if !n.trim().is_empty() => {

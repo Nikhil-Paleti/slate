@@ -379,6 +379,7 @@ pub fn create_task_in(
         v => super::checklist::texts(v, "checklist")?,
     };
     let mut f = fields(w.tx(), names, args, vec![])?;
+    super::files::check_shown(w, names, f.get("description"), &Value::Null)?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, vec![], made);
     // An agent limited to some spaces works in the first of them unless it
@@ -482,6 +483,7 @@ pub fn update_task_in(
         .filter_map(|l| l.as_str().map(str::to_owned))
         .collect();
     let mut f = fields(w.tx(), names, args, labels.clone())?;
+    super::files::check_shown(w, names, f.get("description"), &task["description"])?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, labels, made);
     if names.limited && f.contains_key("spaces") {
