@@ -296,6 +296,11 @@ export class Screen {
 
   readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks, this.filters.status));
 
+  /** Whether the board gives a task a card of its own. */
+  hasCard(id: string): boolean {
+    return this.columns.some((c) => c.tasks.some((i) => i.id === id));
+  }
+
   /** The list's rows, top to bottom. */
   private readonly rows = $derived.by<ListRow[]>(() => this.groups.flatMap((g) => g.rows));
 

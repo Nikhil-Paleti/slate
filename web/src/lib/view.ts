@@ -481,13 +481,17 @@ const BOARD_ORDER: readonly TaskStatus[] = [...BOARD_STATUSES, 'done', 'canceled
  * Columns for the board, by status or priority: open tasks only (done and canceled stay on the
  * list, unless a status filter picks them), every column shown even when empty so it can take a drop. Cards
  * follow the person's own order, then the list's. Nested: a subtask
- * whose parent has a card rides inside that card, not in a column too.
+ * whose parent has a card rides inside that card, not in a column too,
+ * unless it's done or canceled and the board has a column for that.
  */
 export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'nested', statuses?: readonly string[]): Column[] {
   let open = statuses?.length ? tasks : tasks.filter((i) => !isClosed(i));
   if (mode === 'nested') {
-    const carded = new Set(open.map((i) => i.id));
-    open = open.filter((i) => !i.parent_id || !carded.has(i.parent_id));
+    const carded = new Map(open.map((i) => [i.id, i]));
+    open = open.filter((i) => {
+      const parent = i.parent_id ? carded.get(i.parent_id) : undefined;
+      return !parent || (by !== 'priority' && leaves(i, parent));
+    });
   }
   const sort = (xs: Task[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareTasks(a, b));
   // The board has no frame columns: by frame, it shows status.
