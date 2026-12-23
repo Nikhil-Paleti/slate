@@ -19,7 +19,7 @@ async function open() {
   const put = (entity: 'habit', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('habit', 'gym', { space_id: 'p', name: 'Gym', schedule: { every: 'day' }, target: 1, position: 'a' });
+  put('habit', 'gym', { name: 'Gym', schedule: { every: 'day' }, target: 1, position: 'a' });
   localStorage.clear();
   const session = new Session({ storage: localStorage, store: new MemoryStore(), api: new Api('', server.fetch), openStream: null, navigate: () => {} });
   await session.open();

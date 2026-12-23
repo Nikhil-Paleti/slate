@@ -22,8 +22,8 @@ async function setup() {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const today = habitDay();
-  put('habit', 'read', { space_id: 'p', name: 'Read', schedule: { every: 'day' }, target: 1, starts: addDays(today, -3), position: 'a' });
-  put('habit', 'water', { space_id: 'p', name: 'Water', schedule: { every: 'day' }, target: 8, starts: today, position: 'b' });
+  put('habit', 'read', { name: 'Read', schedule: { every: 'day' }, target: 1, starts: addDays(today, -3), position: 'a' });
+  put('habit', 'water', { name: 'Water', schedule: { every: 'day' }, target: 8, starts: today, position: 'b' });
   put('habit', 'old', { name: 'Old one', archived: true, position: 'c' });
   for (const n of [1, 2, 3]) {
     const d = addDays(today, -n);

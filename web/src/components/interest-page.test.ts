@@ -289,7 +289,7 @@ describe('area page', () => {
 
   it('lists its habits under the header, each opening its habit', async () => {
     const { target, ui, comp } = await interestPage((put) => {
-      put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+      put('habit', 'h1', { name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
     });
     const habit = [...target.querySelectorAll<HTMLButtonElement>('.habits button')];
     expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);

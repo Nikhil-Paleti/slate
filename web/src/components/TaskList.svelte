@@ -106,7 +106,7 @@
       });
       return;
     }
-    const others = group.rows.map((row) => row.task).filter((t) => t.id !== id);
+    const others = group.rows.filter((row) => !row.copy).map((row) => row.task).filter((t) => t.id !== id);
     moveCard(r, { key: group.key, name: group.name, status: group.status, priority: group.priority, tasks: others }, task, index ?? others.length);
   }
 
