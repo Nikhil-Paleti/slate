@@ -192,7 +192,7 @@ describe('the open task', () => {
     ui.open = 'a';
     flushSync();
     const open = () => document.querySelector<HTMLElement>('.task-page');
-    expect(open()?.getAttribute('aria-label')).toBe('WRK-41 Profile the sweep');
+    expect(open()?.getAttribute('aria-label')).toBe('Task: Profile the sweep');
     expect(document.querySelector('.task-panel')).toBeNull();
     // The list is still there under it, out of reach.
     expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
@@ -216,9 +216,9 @@ describe('the open task', () => {
     expect(ui.open).toBe('a');
     ui.open = 'k';
     flushSync();
-    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    expect(document.querySelector('.task-page')!.getAttribute('aria-label')).toBe('Task: Read the trace');
     // Each one takes focus on its text, so the keys scroll it.
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('WRK-42 Read the trace');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Read the trace');
     press('Escape');
     expect(ui.open).toBe('a');
     press('Escape');
@@ -290,7 +290,7 @@ describe('the open task', () => {
     const [first, second] = rows() as [string, string];
     document.querySelector<HTMLElement>(`.main [data-task="${first}"] .open`)!.click();
     flushSync();
-    document.querySelector<HTMLButtonElement>('.task-page [aria-label="Archive"]')!.click();
+    [...document.querySelectorAll<HTMLButtonElement>('.task-page .bar button')].find((b) => b.textContent?.trim() === 'Archive')!.click();
     flushSync();
     expect(session.replica.tasks.get(first)!.archived_at).not.toBeNull();
     expect(ui.open).toBeNull();
@@ -329,11 +329,12 @@ describe('the open task', () => {
     ui.open = 'a';
     flushSync();
     const bar = () => document.querySelector('.task-page .bar')!;
-    const unarchive = () => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Unarchive');
+    const button = (name: string) => [...bar().querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+    const unarchive = () => button('Unarchive');
     ui.open = 'k';
     flushSync();
     expect(unarchive()).toBeUndefined();
-    expect(bar().querySelector('[aria-label="Archive"]')).toBeNull();
+    expect(button('Archive')).toBeUndefined();
     ui.back();
     flushSync();
     unarchive()!.click();

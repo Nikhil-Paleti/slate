@@ -4,6 +4,7 @@
   // fixed or removed in place. An agent's entries say which agent, and the
   // total says how much of it was theirs.
   import { Badge, Button, DateField, EstimateBar, Icon, ListRow, Subhead, TextField, TimeField, formatDuration } from 'mica';
+  import { titleOf } from '../lib/names';
   import type { Screen } from '../lib/screen.svelte';
   import {
     addEntry,
@@ -126,7 +127,7 @@
     <EstimateBar
       value={Math.floor((own + fromKids) / 60_000)}
       limit={task.estimate}
-      label="Time on {screen.key(task)} against its estimate"
+      label="Time on {titleOf(task)} against its estimate"
       format={(m) => formatDuration(m)}
     />
   {/if}
