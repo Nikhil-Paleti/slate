@@ -12,7 +12,8 @@
     type ListMove,
     type Option,
   } from 'mica';
-  import { moveCard, setStatus } from '../lib/actions';
+  import { setStatus } from '../lib/actions';
+  import { changeStatus, dropCard } from '../lib/planning.svelte';
   import { topicSpaces } from '../lib/space-items';
   import { canvasId, ensureCanvas, moveToFrame } from '../lib/canvas';
   import { isTyping, plain } from '../lib/keys';
@@ -28,6 +29,7 @@
   import CanvasView from './CanvasView.svelte';
   import GroupMenu, { type Grouping } from './GroupMenu.svelte';
   import ViewBar from './ViewBar.svelte';
+  import { isNote } from '../lib/types';
   import { quoted } from '../lib/names';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
@@ -87,20 +89,23 @@
     ui.selected = id;
     if (group.frame !== undefined) {
       if (!screen.topic) return;
+      const { frame, name } = group;
       const canvas = ensureCanvas(r, { kind: 'topic', id: screen.topic.id });
-      const back = moveToFrame(r, canvas, id, group.frame);
-      const lane = group.frame ? r.frames.get(group.frame)?.lane : null;
       const was = task.status;
-      if (lane && was !== lane) setStatus(r, task, lane);
-      ui.say(`${quoted(task)} moved to ${group.name}`, () => {
-        if (lane && was !== lane) setStatus(r, r.tasks.get(id)!, was);
-        back();
+      // A note keeps no status, as on the canvas.
+      const status = (!isNote(task) && frame && r.frames.get(frame)?.lane) || was;
+      changeStatus(screen, task, status, () => {
+        const back = moveToFrame(r, canvas, id, frame);
+        setStatus(r, r.tasks.get(id)!, status);
+        ui.say(`${quoted(task)} moved to ${name}`, () => {
+          setStatus(r, r.tasks.get(id)!, was);
+          back();
+        });
       });
       return;
     }
     const others = group.rows.filter((row) => !row.copy).map((row) => row.task).filter((t) => t.id !== id);
-    const why = moveCard(r, { ...group, tasks: others }, task, index ?? others.length);
-    if (why) ui.say(why);
+    dropCard(screen, { ...group, tasks: others }, task, index ?? others.length);
   }
 
   /** ? shows or hides the keyboard hints. */

@@ -63,6 +63,7 @@
     type Home,
   } from '../lib/canvas';
   import { setStatus } from '../lib/actions';
+  import { asksForPlan, changeStatus } from '../lib/planning.svelte';
   import { isTyping, plain } from '../lib/keys';
   import { archive } from '../lib/put-away';
   import { addLink } from '../lib/links';
@@ -316,16 +317,20 @@
     });
   }
 
-  /** Tasks moved into a lane take its status, with Undo; notes keep theirs. */
+  /**
+   * Tasks moved into a lane take its status, with Undo; notes stay notes. One
+   * with no plan asks for it first; among several, those keep the status they had.
+   */
   function intoLane(lane: TaskStatus, ids: string[]) {
-    const moved = ids
-      .map((id) => r.tasks.get(id))
-      .filter((t): t is Task => !!t && !isNote(t) && t.status !== lane)
-      .map((t) => ({ task: t, was: t.status }));
-    if (!moved.length) return;
+    const into = ids.map((id) => r.tasks.get(id)).filter((t): t is Task => !!t && !isNote(t) && t.status !== lane);
+    if (into.length === 1 && asksForPlan(into[0]!, lane)) return void changeStatus(screen, into[0]!, lane);
+    const moved = into.filter((t) => !asksForPlan(t, lane)).map((t) => ({ task: t, was: t.status }));
+    const left = into.length - moved.length;
+    const plan = left ? `${left === 1 ? '1 task needs' : `${left} tasks need`} an estimate and a day first` : '';
+    if (!moved.length) return plan ? ui.say(plan) : undefined;
     for (const m of moved) setStatus(r, m.task, lane);
     const what = moved.length === 1 ? quoted(moved[0]!.task) : `${moved.length} tasks`;
-    ui.say(`${what} set to ${STATUS_NAMES[lane]}`, () => {
+    ui.say(`${what} set to ${STATUS_NAMES[lane]}${plan && `. ${plan}`}`, () => {
       for (const m of moved) setStatus(r, r.tasks.get(m.task.id)!, m.was);
     });
   }

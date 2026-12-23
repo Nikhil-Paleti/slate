@@ -3,7 +3,7 @@
   // mica's Board does the dragging and Shift with the arrow keys; this
   // turns a move into the task's new priority or status and place.
   import { Board, Button, EmptyState, Icon, PriorityIcon, StatusIcon, type BoardColumn } from 'mica';
-  import { moveCard } from '../lib/actions';
+  import { dropCard } from '../lib/planning.svelte';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
   import type { Column } from '../lib/view';
@@ -20,8 +20,7 @@
   function move(task: Task, to: string, index: number) {
     const col = columnOf(to);
     if (!col) return;
-    const why = moveCard(screen.session.replica, col, task, index);
-    if (why) ui.say(why);
+    dropCard(screen, col, task, index);
     ui.selected = task.id;
   }
 
