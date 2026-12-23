@@ -10,14 +10,13 @@
 //!
 //! The rows are written as changes from slate itself, so devices pull them
 //! like any other write. The notes table stays until migration 21 drops it.
-//! This code reads only SQL and task fields, so it keeps working after the
-//! notes code is gone.
+//! This code reads only SQL and writes through src/old_writes.rs, so it
+//! keeps working as the rest of the code changes.
 
 use rusqlite::{OptionalExtension, Transaction};
 use serde_json::{Value, json};
 
-use crate::engine::{self, LocalWriter};
-use crate::model::Entity;
+use crate::old_writes::Writer;
 
 struct Note {
     id: String,
@@ -54,25 +53,28 @@ pub fn notes_to_tasks(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>> {
     if notes.is_empty() {
         return Ok(Vec::new());
     }
-    engine::write_in_migration(tx, |w| {
-        let mut said = Vec::with_capacity(notes.len());
-        let mut parent: Option<(Option<String>, Option<String>)> = None;
-        let mut position = String::new();
-        for note in &notes {
-            let this = (note.project_id.clone(), note.interest_id.clone());
-            if parent.as_ref() != Some(&this) {
-                parent = Some(this);
-                position.clear();
-            }
-            position = crate::order::after(&position).unwrap_or_default();
-            said.push(move_one(w, note, &position)?);
+    let mut w = Writer::new(tx)?;
+    let mut said = Vec::with_capacity(notes.len());
+    let mut parent: Option<(Option<String>, Option<String>)> = None;
+    let mut position = String::new();
+    for note in &notes {
+        let this = (note.project_id.clone(), note.interest_id.clone());
+        if parent.as_ref() != Some(&this) {
+            parent = Some(this);
+            position.clear();
         }
-        Ok(said)
-    })
+        position = crate::order::after(&position).unwrap_or_default();
+        said.push(move_one(tx, &mut w, note, &position)?);
+    }
+    Ok(said)
 }
 
-fn move_one(w: &mut LocalWriter<'_>, note: &Note, position: &str) -> anyhow::Result<String> {
-    let tx = w.tx();
+fn move_one(
+    tx: &Transaction<'_>,
+    w: &mut Writer<'_>,
+    note: &Note,
+    position: &str,
+) -> anyhow::Result<String> {
     let (space, home) = if let Some(project) = &note.project_id {
         let (space, name): (String, String) = tx.query_row(
             "SELECT space_id, name FROM projects WHERE id = ?1",
@@ -122,10 +124,12 @@ fn move_one(w: &mut LocalWriter<'_>, note: &Note, position: &str) -> anyhow::Res
         ("position", json!(position)),
     ];
     for (field, value) in fields {
-        w.set(Entity::Task, &id, field, value)?;
+        w.set(&id, field, &value)?;
+        if field == "space_id" {
+            w.number(&id)?;
+        }
     }
-    w.set(Entity::Task, &id, "deleted", json!(false))?;
-    let tx = w.tx();
+    w.set(&id, "deleted", &json!(false))?;
     tx.execute(
         "UPDATE tasks SET created_at = ?1 WHERE id = ?2",
         rusqlite::params![note.created_at, id],

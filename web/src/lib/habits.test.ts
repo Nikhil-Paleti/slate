@@ -121,7 +121,7 @@ describe('streaks', () => {
 describe('check-ins', () => {
   const setup = () => {
     const r = new Replica(new MemoryStore(), 'test');
-    const h: Habit = { ...blank('habit', 'water'), space_id: 'p', name: 'Water', target: 3 };
+    const h: Habit = { ...blank('habit', 'water'), name: 'Water', target: 3 };
     r.habits.set(h.id, h);
     return { r, h };
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentEdit } from './persist';
-import { blank, type Project, type Space, type Task } from './types';
+import { blank, type Project, type Task } from './types';
 import {
   agentEditText,
   agentMarks,
@@ -15,8 +15,7 @@ import {
   dueLabel,
   groupTasks,
   taskKey,
-  deletedSpaces,
-  tasksIn,
+  tasksOnly,
   projectProgress,
   subProgress,
 } from './view';
@@ -24,7 +23,7 @@ import {
 const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
 
 function task(id: string, fields: Partial<Task> = {}): Task {
-  return { ...blank('task', id), space_id: 'w', title: id, created: 1, ...fields };
+  return { ...blank('task', id), title: id, created: 1, ...fields };
 }
 
 describe('view', () => {
@@ -46,10 +45,10 @@ describe('view', () => {
     expect(dayLabel(new Date(2025, 11, 20).getTime(), NOW)).toBe('Dec 20, 2025');
   });
 
-  it('names tasks by space key and number', () => {
-    const spaces = new Map<string, Space>([['w', { ...blank('space', 'w'), key: 'WRK' }]]);
-    expect(taskKey(task('a', { number: 41 }), spaces)).toBe('WRK-41');
-    expect(taskKey(task('a'), spaces)).toBe('WRK-…');
+  it('names a task by its old id if it had one, else its short id', () => {
+    expect(taskKey(task('a', { old_id: 'WRK-41', short_id: '7k3m9x2q' }))).toBe('WRK-41');
+    expect(taskKey(task('a', { short_id: '7k3m9x2q' }))).toBe('7k3m9x2q');
+    expect(taskKey(task('a'))).toBe('…');
   });
 
   it('says how long ago in short form', () => {
@@ -61,10 +60,10 @@ describe('view', () => {
     expect(ago(now - 3 * 3_600_000, now)).toBe('3h');
   });
 
-  it('picks the live tasks of a space', () => {
+  it('picks the live tasks, and no notes', () => {
     const all = [
       task('a', { status: 'in_progress' }),
-      task('b', { space_id: 'p' }),
+      task('b', {}),
       task('c', { due: '2026-12-10' }),
       task('d', { due: '2026-12-30' }),
       task('e', { due: '2026-12-01', status: 'done' }),
@@ -72,8 +71,7 @@ describe('view', () => {
       task('g', { kind: 'note' }),
     ];
     const ids = (xs: Task[]) => xs.map((i) => i.id);
-    expect(ids(tasksIn(all, 'w'))).toEqual(['a', 'c', 'd', 'e']);
-    expect(ids(tasksIn(all, 'all'))).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(ids(tasksOnly(all))).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
   it('says once that an agent made a task, and lists what it changed later', () => {
@@ -106,13 +104,6 @@ describe('view', () => {
     expect(text('archived_at', null, 5)).toBe('Unarchived');
   });
 
-  it("leaves a deleted space's tasks out of the All view", () => {
-    const all = [task('a'), task('b', { space_id: 'old' })];
-    const spaces: Space[] = [blank('space', 'w'), { ...blank('space', 'old'), deleted: true }];
-    const gone = deletedSpaces(spaces);
-    expect(tasksIn(all, 'all', gone).map((i) => i.id)).toEqual(['a']);
-  });
-
   it('groups by status, urgent first, subtasks under their parent', () => {
     const groups = groupTasks(
       [
@@ -130,10 +121,10 @@ describe('view', () => {
       ['In progress', 1],
       ['Todo', 3],
       ['Backlog', 1],
+      ['Done', 1],
     ]);
     expect(groups[0]!.rows.map((r) => [r.task.id, r.child, r.kids, r.away])).toEqual([
-      ['parent', false, 2, false],
-      ['kid1', true, 0, false],
+      ['parent', false, 1, false],
       ['kid2', true, 0, false],
     ]);
     expect(groups[1]!.rows.map((r) => r.task.id)).toEqual(['urgent', 'low', 'none']);
@@ -151,7 +142,7 @@ describe('view', () => {
     ];
     const at: Record<string, string> = { read: 'f1', kid: 'f2', ship: 'f2', stale: 'gone' };
     const frames = { frames: [{ id: 'f1', name: 'Reading' }, { id: 'f2', name: '' }, { id: 'f3', name: 'Empty' }], of: (t: Task) => at[t.id] ?? null };
-    const groups = groupTasks(tasks, 'frame', 'nested', new Set(), frames);
+    const groups = groupTasks(tasks, 'frame', 'nested', undefined, frames);
     expect(groups.map((g) => [g.key, g.name, g.frame, g.count])).toEqual([
       ['f1', 'Reading', 'f1', 1],
       ['f2', 'Untitled frame', 'f2', 1],
@@ -165,10 +156,48 @@ describe('view', () => {
     expect(groupTasks(tasks, 'frame').map((g) => g.name)).toEqual(['Todo', 'Done']);
   });
 
+  it('moves a closed subtask to its own group, under a copy of its parent', () => {
+    const tasks = [
+      task('parent', { status: 'in_progress', priority: 3 }),
+      task('open', { parent_id: 'parent', status: 'todo' }),
+      task('done1', { parent_id: 'parent', status: 'done', created: 1 }),
+      task('done2', { parent_id: 'parent', status: 'done', created: 2 }),
+      task('dropped', { parent_id: 'parent', status: 'canceled' }),
+      task('shipped', { status: 'done', priority: 1 }),
+      task('step', { parent_id: 'shipped', status: 'done' }),
+    ];
+    const groups = groupTasks(tasks, 'status');
+    // The copy sorts with the rest there, and only the closed work counts.
+    expect(groups.map((g) => [g.name, g.count, g.rows.map((r) => [r.key, r.task.id, r.copy, r.under ?? null, r.kids])])).toEqual([
+      ['In progress', 1, [['parent', 'parent', false, null, 1], ['open', 'open', false, 'parent', 0]]],
+      [
+        'Done',
+        3,
+        [
+          ['shipped', 'shipped', false, null, 1],
+          ['step', 'step', false, 'shipped', 0],
+          ['parent:done', 'parent', true, null, 2],
+          ['done1', 'done1', false, 'parent:done', 0],
+          ['done2', 'done2', false, 'parent:done', 0],
+        ],
+      ],
+      ['Canceled', 1, [['parent:canceled', 'parent', true, null, 1], ['dropped', 'dropped', false, 'parent:canceled', 0]]],
+    ]);
+    // The parent and its copy fold on their own.
+    const folded = groupTasks(tasks, 'status', 'nested', (key) => key !== 'parent:done');
+    expect(folded[0]!.rows).toHaveLength(2);
+    expect(folded[1]!.rows.map((r) => r.key)).toEqual(['shipped', 'step', 'parent:done']);
+    expect(folded[1]!.count).toBe(3);
+    // Grouped by anything else there's no group to move to, so they stay with their parent.
+    const medium = groupTasks(tasks, 'priority').find((g) => g.name === 'Medium')!;
+    expect(medium.rows.map((r) => r.task.id)).toEqual(['parent', 'done1', 'dropped', 'open', 'done2']);
+    expect(medium.count).toBe(1);
+  });
+
   it('shows each subtask once, and folds them away under their parent', () => {
     const tasks = [
       task('parent', { status: 'in_progress' }),
-      task('kid1', { parent_id: 'parent', status: 'done', created: 2 }),
+      task('kid1', { parent_id: 'parent', status: 'todo', created: 2 }),
       task('kid2', { parent_id: 'parent', status: 'in_progress', created: 3 }),
       task('other', { status: 'todo' }),
     ];
@@ -180,7 +209,7 @@ describe('view', () => {
       ['Todo', 1],
     ]);
 
-    const folded = groupTasks(tasks, 'status', 'nested', new Set(['parent']));
+    const folded = groupTasks(tasks, 'status', 'nested', (key) => key !== 'parent');
     expect(ids(folded)).toEqual(['parent', 'other']);
     expect(folded[0]!.rows[0]!.kids).toBe(2);
 
@@ -193,8 +222,13 @@ describe('view', () => {
           ['kid2', false, true],
         ],
       ],
-      ['Todo', [['other', false, false]]],
-      ['Done', [['kid1', false, true]]],
+      [
+        'Todo',
+        [
+          ['other', false, false],
+          ['kid1', false, true],
+        ],
+      ],
     ]);
     expect(separate[0]!.count).toBe(2);
   });
@@ -253,6 +287,11 @@ describe('view', () => {
     const ids = (cols: ReturnType<typeof boardColumns>) => cols.map((c) => c.tasks.map((i) => i.id));
     expect(ids(boardColumns(tasks, 'status'))).toEqual([[], ['parent', 'stray'], []]);
     expect(ids(boardColumns(tasks, 'status', 'separate'))).toEqual([[], ['parent', 'stray'], ['kid']]);
+    // With a Done column, a done subtask goes there and not in its parent's card.
+    const more = [...tasks, task('ticked', { parent_id: 'parent', status: 'done' }), task('step', { parent_id: 'done', status: 'done' })];
+    expect(ids(boardColumns(more, 'status'))).toEqual([[], ['parent', 'stray'], []]);
+    expect(ids(boardColumns(more, 'status', 'nested', ['todo', 'done']))).toEqual([['parent'], ['done', 'ticked']]);
+    expect(boardColumns(more, 'priority', 'nested', ['todo', 'done']).flatMap((c) => c.tasks.map((i) => i.id))).toEqual(['done', 'parent']);
   });
 });
 
@@ -274,8 +313,8 @@ describe('topic notes', () => {
 
 describe('area notes', () => {
   const area = (id: string) => ({ ...blank('interest', id), name: id });
-  const topic = (id: string, fields: Partial<Project> = {}) => ({ ...blank('project', id), space_id: 'w', ...fields });
-  const note = (id: string, fields: Partial<Task>) => task(id, { kind: 'note', space_id: 'w', ...fields });
+  const topic = (id: string, fields: Partial<Project> = {}) => ({ ...blank('project', id), ...fields });
+  const note = (id: string, fields: Partial<Task>) => task(id, { kind: 'note', ...fields });
   // Shed is in Home and Garden; Attic, in Home, is archived.
   const shed = topic('shed', { interest_id: 'home' });
   const attic = topic('attic', { interest_id: 'home', archived_at: 5 });
@@ -293,23 +332,16 @@ describe('area notes', () => {
     note('own', { interest_id: 'home' }),
     note('both', { interest_id: 'home' }),
     note('old', { project_id: 'attic' }),
-    note('elsewhere', { interest_id: 'home', space_id: 'other' }),
-    task('work', { project_id: 'shed', space_id: 'w' }),
+    task('work', { project_id: 'shed' }),
   ];
-  const inArea = (id: string, space = 'w') => {
-    const { groups, done } = interestNotesIn(notes, id, [shed], space, new Set(), rows);
+  const inArea = (id: string) => {
+    const { groups, done } = interestNotesIn(notes, id, [shed], rows);
     return { groups: groups.map((g) => [g.project?.id ?? null, g.notes.map((t) => t.id)]), done: done.map((t) => t.id) };
   };
 
   it("brings a shared topic's notes to each of its areas, beside the area's own", () => {
     expect(inArea('home')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both', 'own']]], done: ['done-shed'] });
     expect(inArea('garden')).toEqual({ groups: [['shed', ['in-shed']], [null, ['both']]], done: ['done-shed'] });
-  });
-
-  it('keeps to the space showing, and leaves out a deleted one', () => {
-    expect(inArea('home', 'all').groups[1]).toEqual([null, ['both', 'elsewhere', 'own']]);
-    const { groups } = interestNotesIn(notes, 'home', [shed], 'all', new Set(['other']), rows);
-    expect(groups.flatMap((g) => g.notes.map((t) => t.id))).not.toContain('elsewhere');
   });
 });
 

@@ -3,14 +3,14 @@
 //! drops the stale value so every device and agent sees one answer.
 //!
 //! The clears are written as changes from slate itself, so devices pull
-//! them like any other write. This code reads only SQL and task fields, so
-//! it keeps working as the rest of the code changes.
+//! them like any other write. This code reads only SQL and
+//! writes through src/old_writes.rs, so it keeps working as the rest of the
+//! code changes.
 
 use rusqlite::Transaction;
 use serde_json::Value;
 
-use crate::engine;
-use crate::model::Entity;
+use crate::old_writes::Writer;
 
 /// Clears the own interest of each task in a live project, returning one
 /// line per task for `slate migrate`.
@@ -29,14 +29,13 @@ pub fn tasks_follow_projects(tx: &Transaction<'_>) -> anyhow::Result<Vec<String>
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    engine::write_in_migration(tx, |w| {
-        let mut said = Vec::with_capacity(rows.len());
-        for (id, short, title, project) in rows {
-            w.set(Entity::Task, &id, "interest_id", Value::Null)?;
-            said.push(format!(
-                "{short} {title:?} follows its project {project:?}'s interest now"
-            ));
-        }
-        Ok(said)
-    })
+    let mut w = Writer::new(tx)?;
+    let mut said = Vec::with_capacity(rows.len());
+    for (id, short, title, project) in rows {
+        w.set(&id, "interest_id", &Value::Null)?;
+        said.push(format!(
+            "{short} {title:?} follows its project {project:?}'s interest now"
+        ));
+    }
+    Ok(said)
 }

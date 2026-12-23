@@ -189,7 +189,7 @@ mod tests {
             .unwrap()
             .iter()
             .filter(|c| c["entity"] == "task" && c["hlc"].as_str().unwrap().ends_with("-server"))
-            .filter(|c| c["field"] != "number")
+            .filter(|c| c["field"] != "short_id")
             .count();
         assert_eq!(by_server, 5);
     }

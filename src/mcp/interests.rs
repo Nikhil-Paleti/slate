@@ -38,7 +38,7 @@ fn fields_schema(required: &[&str], with_interest: bool) -> Value {
         "name": { "type": "string" },
         "why": { "type": "string", "description": "One line on why it matters to the owner." },
         "notes": { "type": "string", "description": "Markdown." },
-        "state": { "type": "string", "enum": AREA_STATES, "description": "active (any number; its budget counts in each space's week, which get_context shows), someday (parked) or closed (finished with: it leaves lists with what's in no other open area, all of it as it was when the area is active again)." },
+        "state": { "type": "string", "enum": AREA_STATES, "description": "active (any number), someday (parked) or closed (finished with: it leaves lists with what's in no other open area, all of it as it was when the area is active again)." },
         "color": { "type": "string", "enum": HABIT_COLORS },
         "icon": { "type": "string", "description": "A mica icon name, like cpu or camera." }
     });
@@ -71,7 +71,7 @@ fn short(i: &Value, now: i64) -> Value {
         "why": i["why"],
         "state": if i["state"] == "archived" { json!("closed") } else { i["state"].clone() },
         "spaces": i["spaces"],
-        "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
+        "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
             (None, Some(t)) => json!(t),
             _ => Value::Null,
@@ -80,7 +80,6 @@ fn short(i: &Value, now: i64) -> Value {
         "open_notes": i["counts"]["open_notes"],
         "topics": i["counts"]["projects"],
         "habits": i["counts"]["habits"],
-        "budget": i["budget_by_key"],
         "minutes_this_week": i["time"]["week_ms"].as_i64().unwrap_or(0) / 60_000,
         "minutes_total": i["time"]["total_ms"].as_i64().unwrap_or(0) / 60_000,
         "days_since_active": i["last_active_at"].as_i64().map(|t| (now - t).max(0) / DAY_MS),
@@ -366,7 +365,7 @@ mod tests {
         .await;
         assert_eq!(rl["state"], "active");
         assert_eq!(rl["spaces"], json!(["WRK"]));
-        assert_eq!(rl["next_step"], "WRK-1 Fix login bug");
+        assert_eq!(rl["next_step"], "00000001 Fix login bug");
         assert_eq!(rl["open_tasks"], 1);
 
         for name in ["Rust", "Kernels", "Bazel"] {
@@ -377,7 +376,7 @@ mod tests {
             )
             .await;
         }
-        // A fifth active one is fine: his hours, not a count, are the limit.
+        // A fifth active one is fine: nothing caps them.
         let pb = tool(
             &app,
             "create_area",
@@ -473,14 +472,17 @@ mod tests {
         let edit = async |set: Value| tool(&app, "update_task", set).await["areas"].clone();
         // One more, one off, and none.
         assert_eq!(
-            edit(json!({"id": "PER-2", "add_areas": ["Cooking"]})).await,
+            edit(json!({"id": "00000004", "add_areas": ["Cooking"]})).await,
             json!(["Rust", "Cooking"])
         );
         assert_eq!(
-            edit(json!({"id": "PER-2", "remove_areas": ["Rust"]})).await,
+            edit(json!({"id": "00000004", "remove_areas": ["Rust"]})).await,
             json!(["Cooking"])
         );
-        assert_eq!(edit(json!({"id": "PER-2", "areas": []})).await, json!([]));
+        assert_eq!(
+            edit(json!({"id": "00000004", "areas": []})).await,
+            json!([])
+        );
 
         let p = tool(
             &app,
@@ -491,14 +493,14 @@ mod tests {
         assert_eq!(p["areas"], json!(["Rust"]));
         // A task in the topic is in its areas, and in any put on by hand.
         assert_eq!(
-            edit(json!({"id": "WRK-1", "areas": ["Cooking"]})).await,
+            edit(json!({"id": "00000001", "areas": ["Cooking"]})).await,
             json!(["Rust", "Cooking"])
         );
         let both = tool(&app, "list_tasks", json!({"area": "Cooking"})).await;
-        assert_eq!(flat(&both, "tasks")[0]["id"], "WRK-1");
+        assert_eq!(flat(&both, "tasks")[0]["id"], "00000001");
         // The topic's own stays on; only the other comes off.
         assert_eq!(
-            edit(json!({"id": "WRK-1", "remove_areas": ["Rust", "Cooking"]})).await,
+            edit(json!({"id": "00000001", "remove_areas": ["Rust", "Cooking"]})).await,
             json!(["Rust"])
         );
         let e = tool_error(

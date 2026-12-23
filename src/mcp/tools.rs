@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, habits, history, interests,
-    links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, bulk, canvas, changes, checklist, context, delete, habits, history,
+    interests, links, projects, read, renamed, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -35,9 +35,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Call this first. Returns each space on its own (like Personal, key PER), \
         so spaces never mix: its topics (status, done/total \
         tasks, and the areas each is in), labels, habits with today's state, active areas, tasks in progress, open \
-        task count, open note count and no_area (open tasks in no topic and no area), the timers running on its tasks, and this_week: the owner's hours for the \
-        space (if set), minutes planned and tracked, what's left or over, and the owner's \
-        estimate accuracy factor. Check left_minutes before adding work to a week. `shared` holds labels every \
+        task count, open note count and no_area (open tasks in no topic and no area). `shared` holds labels every \
         space can use and active areas not yet tied to a space. Other tools take these \
         keys and names.",
         schema: context::get_context_schema,
@@ -70,12 +68,31 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "get_task",
         title: "Show a task",
-        description: "Shows one task in full by its short id (e.g. PER-12): description (markdown), \
+        description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
         labels, topic, areas (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
         to other tasks (blocks, blocked_by, relates, source_of, came_from), and the canvases \
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "get_task_history",
+        title: "Show what agents changed",
+        description: "What agents changed on a task or note, newest first: the field, the value before and after, \
+        which agent, when, and its state: stands, undone, or changed once something newer was \
+        written over it. The owner's own changes aren't listed.",
+        schema: changes::task_history_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "undo_change",
+        title: "Undo an agent's change",
+        description: "Puts one change from get_task_history back to the value before it, if it still stands. \
+        Use it when the owner wants a change by an agent undone. Returns the task in full.",
+        schema: changes::undo_change_schema,
+        writes: true,
         destructive: false,
     },
     Tool {
@@ -104,15 +121,24 @@ pub const TOOLS: &[Tool] = &[
         status, priority, estimate, due date, do_on (the day to work on it) and do_at (its time \
         that day), topic, areas (replace with areas, or add_areas / remove_areas), parent, labels (replace with labels, or add_labels / \
         remove_labels; new_labels makes missing ones), space, and its checklist \
-        (checklist_edits, add_checklist), all in one call. Send only what changes; null clears \
+        (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
         estimate, due, do_on, do_at, topic, areas or parent. Mark work \
-        finished with status done, dropped with canceled. Moving a task to in_progress starts its \
-        timer, and done or canceled stops it. Moving to todo or in_progress needs an estimate, \
+        finished with status done, dropped with canceled. Moving to todo or in_progress needs an estimate, \
         already on the task or sent in the same call. archived true archives it (it leaves lists \
         but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",
         schema: write::update_task_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_task",
+        title: "Delete or restore a task",
+        description: "Deletes a task or note by its short id; restore true brings a deleted one \
+        back as it was. Only when the owner asks to delete it: work that's finished is done, \
+        work that's dropped is canceled, and archived true on update_task only hides it.",
+        schema: delete::delete_task_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "update_tasks",
@@ -133,8 +159,8 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
-        update_topic, create_label, create_habit, check_in, create_area, \
-        update_area, start_timer, stop_timer, log_time, each with its own arguments. Name a step with `as` and use @name in \
+        update_topic, create_label, create_habit, update_habit, check_in, create_area, \
+        update_area, log_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then its subtasks. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
@@ -155,7 +181,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_checklist_item",
         title: "Tick a checklist item",
-        description: "Ticks or unticks, renames or removes one item on a task's checklist, \
+        description: "Ticks or unticks, renames, moves or removes one item on a task's checklist, \
         named by its number (1 is the first) or its text. Returns the task in full.",
         schema: checklist::update_checklist_item_schema,
         writes: true,
@@ -183,7 +209,7 @@ pub const TOOLS: &[Tool] = &[
         topic's or area's by default (where it already is), or any topic's or \
         area's, where it shows that it lives elsewhere. It goes to a free place, or beside the card named in near (and into that \
         card's frame), or into the frame named in frame. A card already on the canvas stays \
-        put unless near or frame moves it. Use it to lay out related notes and tasks, like a \
+        put unless near or frame moves it, or out_of_frame takes it out of the one it's in. Use it to lay out related notes and tasks, like a \
         paper's notes beside each other. Returns the canvas outline.",
         schema: canvas::place_on_canvas_schema,
         writes: true,
@@ -222,6 +248,15 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "delete_frame",
+        title: "Remove a frame",
+        description: "Takes a frame off a canvas by name; restore true draws it again. The cards in it stay where \
+        they are, in no frame. Returns the canvas.",
+        schema: delete::delete_frame_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "link_tasks",
         title: "Link two tasks",
         description: "Links two tasks or notes by short id: blocks (from blocks to), relates, \
@@ -241,34 +276,6 @@ pub const TOOLS: &[Tool] = &[
         destructive: true,
     },
     Tool {
-        name: "get_timer",
-        title: "See the running timers",
-        description: "Shows every running timer: which task, when it started and minutes so far. \
-        Several tasks can be timed at once.",
-        schema: time::no_args_schema,
-        writes: false,
-        destructive: false,
-    },
-    Tool {
-        name: "start_timer",
-        title: "Start a timer",
-        description: "Starts timing work on a task (short id, e.g. PER-12), beside any timers \
-        already running; each task gets its full time. A task already timed keeps its timer. \
-        With switch, stops the others first and says which.",
-        schema: time::start_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "stop_timer",
-        title: "Stop timers",
-        description: "Stops one task's timer (id), or every running timer, and says how long \
-        each ran.",
-        schema: time::stop_timer_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
         name: "log_time",
         title: "Log time",
         description: "Adds time spent on a task after the fact: minutes, ending now or at a \
@@ -282,11 +289,21 @@ pub const TOOLS: &[Tool] = &[
         title: "Where time went",
         description: "Time spent over some days (today by default), in minutes: the total, by \
         space with each space's tasks, and each entry. Days end \
-        at 4 AM. Can be limited to one task. When timers ran at the same time, each task \
+        at 4 AM. Can be limited to one task. When entries overlap, each task \
         counts in full and clock_minutes gives the hours that passed. your_minutes is the \
-        owner's own time and agent_minutes the time on timers agents started or logged; an \
+        owner's own time and agent_minutes the time agents logged; an \
         agent's entry names the agent.",
         schema: time::time_report_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "list_topics",
+        title: "List topics",
+        description: "Every topic in full, by space and in the owner's order: description, status, areas, color and \
+        done/total tasks. get_context names the open ones more briefly; use this for their \
+        descriptions, or with closed true for the finished ones.",
+        schema: projects::list_projects_schema,
         writes: false,
         destructive: false,
     },
@@ -302,11 +319,21 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_topic",
         title: "Update a topic",
-        description: "Renames a topic or changes its description, areas or status, found by name \
+        description: "Renames a topic or changes its description, areas, color, status or place in the owner's order (before or after another), found by name \
         or id, or closes it (closed true) with everything in it when it's finished, or reopens it. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_topic",
+        title: "Delete or restore a topic",
+        description: "Deletes a topic by name; restore true brings a deleted one back. Its tasks and notes stay, in no \
+        topic while it's gone. Only when the owner asks to delete it: a topic that's finished \
+        is closed with update_topic.",
+        schema: delete::delete_topic_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "search",
@@ -332,9 +359,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_settings",
         title: "Update settings",
-        description: "Sets the owner's auto-archive delay: done or canceled work is archived \
-        once it has been closed that many days, in every space. null turns it off. get_context \
-        shows the current settings. Change it only when the owner asks.",
+        description: "Changes the owner's settings: when finished work is archived, when the \
+        evening starts, the day weeks start on, how tasks and topics open, and the app's color. \
+        Send only what changes; null goes back to the app's own choice. get_context shows them \
+        as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
         writes: true,
         destructive: false,
@@ -408,6 +436,25 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
     },
     Tool {
+        name: "update_habit",
+        title: "Update a habit",
+        description: "Changes a habit, found by name or id: its name, days, daily target, notes, icon, color, \
+        area or the day it counts from, or pauses it (archived true). Send only what changes.",
+        schema: habits::update_habit_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_habit",
+        title: "Delete or restore a habit",
+        description: "Deletes a habit with its check-ins; restore true brings a deleted one back. Only when \
+        the owner asks to delete it: update_habit with archived true pauses one and keeps \
+        its history.",
+        schema: delete::delete_habit_schema,
+        writes: true,
+        destructive: true,
+    },
+    Tool {
         name: "list_areas",
         title: "List areas",
         description: "Lists the owner's areas: the things they keep coming back to (like \
@@ -433,18 +480,6 @@ pub const TOOLS: &[Tool] = &[
         description: "Changes an area found by name or id: name, why, notes, color, \
         icon, or state (active, someday to park it, closed when it's finished with). Send only what changes.",
         schema: interests::update_interest_schema,
-        writes: true,
-        destructive: false,
-    },
-    Tool {
-        name: "set_budget",
-        title: "Set a time budget",
-        description: "Sets the owner's time budgets, which are theirs to choose: never set \
-        one they didn't give. One target per call: a space's hours a week (week) and day length (day, \
-        which lets estimates use days), a habit's minutes a session, or an area's time a \
-        week per space (per_week, by space key). Lengths are like 40h, 1h30 or 45m; null \
-        clears one. get_context shows what is set.",
-        schema: budget::set_budget_schema,
         writes: true,
         destructive: false,
     },
@@ -552,6 +587,9 @@ pub async fn call(
     params: &Value,
 ) -> Result<Value, (i64, String)> {
     let name = renamed::tool(params["name"].as_str().unwrap_or_default());
+    if let Some(why) = renamed::gone(name) {
+        return Ok(failed(why));
+    }
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
         return Err((INVALID_PARAMS, format!("slate has no tool {name:?}")));
     };
@@ -582,10 +620,15 @@ pub async fn call(
             "content": [{ "type": "text", "text": value.to_string() }],
             "isError": false,
         }),
-        Err(ToolError(message)) => json!({
-            "content": [{ "type": "text", "text": message }],
-            "isError": true,
-        }),
+        Err(ToolError(message)) => failed(&message),
+    })
+}
+
+/// A failed call's answer, with words the model can act on.
+fn failed(message: &str) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": message }],
+        "isError": true,
     })
 }
 
@@ -616,8 +659,11 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_spaces" => read::list_spaces(ctx).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
+        "get_task_history" => changes::task_history(ctx, args).await,
+        "undo_change" => changes::undo_change(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
+        "delete_task" => delete::delete_task(ctx, args).await,
         "update_tasks" => bulk::update_tasks(ctx, args).await,
         "add_checklist_items" => checklist::add_checklist_items(ctx, args).await,
         "update_checklist_item" => checklist::update_checklist_item(ctx, args).await,
@@ -626,15 +672,15 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "remove_from_canvas" => canvas::remove_from_canvas(ctx, args).await,
         "create_frame" => canvas::create_frame(ctx, args).await,
         "update_frame" => canvas::update_frame(ctx, args).await,
+        "delete_frame" => delete::delete_frame(ctx, args).await,
         "link_tasks" => links::link_tasks(ctx, args).await,
         "unlink_tasks" => links::unlink_tasks(ctx, args).await,
-        "get_timer" => time::get_timer(ctx).await,
-        "start_timer" => time::start_timer(ctx, args).await,
-        "stop_timer" => time::stop_timer(ctx, args).await,
         "log_time" => time::log_time(ctx, args).await,
         "time_report" => time::time_report(ctx, args).await,
+        "list_topics" => projects::list_projects(ctx, args).await,
         "create_topic" => projects::create_project(ctx, args).await,
         "update_topic" => projects::update_project(ctx, args).await,
+        "delete_topic" => delete::delete_topic(ctx, args).await,
         "update_settings" => settings::update_settings(ctx, args).await,
         "search" => history::search(ctx, args).await,
         "review" => history::review(ctx, args).await,
@@ -645,10 +691,11 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
+        "update_habit" => habits::update_habit(ctx, args).await,
+        "delete_habit" => delete::delete_habit(ctx, args).await,
         "list_areas" => interests::list_interests(ctx, args).await,
         "create_area" => interests::create_interest(ctx, args).await,
         "update_area" => interests::update_interest(ctx, args).await,
-        "set_budget" => budget::set_budget(ctx, args).await,
         _ => Err(ToolError(format!("{name} isn't built yet"))),
     }
 }
@@ -679,15 +726,15 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "priority": "low", "titel": "Fix the login bug"}),
+            json!({"id": "00000001", "priority": "low", "titel": "Fix the login bug"}),
         )
         .await;
         assert!(msg.contains("\"titel\""), "{msg}");
         assert!(msg.contains("title") && msg.contains("add_labels"), "{msg}");
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(task["title"], "Fix login bug", "nothing changed");
         assert_eq!(task["priority"], "urgent", "nothing changed");
-        let msg = tool_error(&app, "get_timer", json!({"id": "WRK-1"})).await;
+        let msg = tool_error(&app, "get_context", json!({"id": "00000001"})).await;
         assert!(msg.ends_with("it takes none"), "{msg}");
     }
 
@@ -705,12 +752,16 @@ mod tests {
         assert_eq!(
             destructive,
             [
+                "delete_task",
                 "update_tasks",
                 "batch",
                 "update_checklist_item",
                 "remove_from_canvas",
+                "delete_frame",
                 "unlink_tasks",
-                "delete_space"
+                "delete_topic",
+                "delete_space",
+                "delete_habit"
             ]
         );
     }

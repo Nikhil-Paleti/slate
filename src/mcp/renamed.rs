@@ -18,6 +18,19 @@ pub fn tool(name: &str) -> &str {
     }
 }
 
+/// Why a tool that's gone can't be called, for a client that remembers it.
+pub fn gone(name: &str) -> Option<&'static str> {
+    match name {
+        "start_timer" | "stop_timer" | "get_timer" => {
+            Some("slate has no timers. When the work is done, add it with log_time.")
+        }
+        "set_budget" => Some(
+            "slate has no weekly hours or budgets. Plan a task with its estimate and do_on instead.",
+        ),
+        _ => None,
+    }
+}
+
 /// `args` for `tool` (today's name) with today's names in it. An argument
 /// sent under both names keeps today's.
 pub fn args(tool: &str, args: &mut Value) {
@@ -157,7 +170,7 @@ mod tests {
         let t = tool(&app, "list_tasks", json!({"interest": "Rust"})).await;
         assert_eq!(crate::mcp::test::flat(&t, "tasks").len(), 2, "{t}");
         let t = tool(&app, "list_tasks", json!({"inbox": true})).await;
-        assert_eq!(crate::mcp::test::flat(&t, "tasks")[0]["id"], "PER-1");
+        assert_eq!(crate::mcp::test::flat(&t, "tasks")[0]["id"], "00000003");
         let p = tool(
             &app,
             "update_project",
@@ -171,11 +184,11 @@ mod tests {
             json!({"where": {"project": "Parser"}, "expect": 1, "set": {"project": null}}),
         )
         .await;
-        assert!(t.to_string().contains("PER-2"), "{t}");
+        assert!(t.to_string().contains("00000004"), "{t}");
         let t = tool(
             &app,
             "update_task",
-            json!({"id": "PER-3", "interest": null}),
+            json!({"id": "00000005", "interest": null}),
         )
         .await;
         assert_eq!(t["areas"], json!([]));

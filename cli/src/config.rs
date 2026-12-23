@@ -6,7 +6,6 @@
 //! | ------- | --------------- | ---------------------------------- |
 //! | url     | `SLATE_URL`     | none: run `slate login --url …`    |
 //! | token   | `SLATE_TOKEN`   | none: run `slate login`            |
-//! | space   | `SLATE_SPACE`   | none: pass `--space`               |
 //!
 //! The folder is `$SLATE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/slate`, else
 //! `~/.config/slate` (`%APPDATA%\slate` on Windows). The file holds a secret,
@@ -23,7 +22,6 @@ use serde_json::{Map, Value};
 pub struct Saved {
     pub url: Option<String>,
     pub token: Option<String>,
-    pub space: Option<String>,
 }
 
 impl Saved {
@@ -32,17 +30,12 @@ impl Saved {
         Saved {
             url: get("url"),
             token: get("token"),
-            space: get("space"),
         }
     }
 
     fn to_json(&self) -> Value {
         let mut m = Map::new();
-        for (k, v) in [
-            ("url", &self.url),
-            ("token", &self.token),
-            ("space", &self.space),
-        ] {
+        for (k, v) in [("url", &self.url), ("token", &self.token)] {
             if let Some(v) = v {
                 m.insert(k.into(), Value::String(v.clone()));
             }
@@ -59,7 +52,6 @@ pub struct Config {
     /// The server, if one is set. There's no built-in one.
     pub url: Option<String>,
     pub token: Option<String>,
-    pub space: Option<String>,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -98,7 +90,6 @@ impl Config {
         let url = env("SLATE_URL").or_else(|| saved.url.clone());
         Ok(Config {
             token: env("SLATE_TOKEN").or_else(|| saved.token.clone()),
-            space: env("SLATE_SPACE").or_else(|| saved.space.clone()),
             url: url.map(|u| u.trim_end_matches('/').to_owned()),
             dir,
             saved,
@@ -149,12 +140,11 @@ mod tests {
         let s = Saved {
             url: Some("https://x".into()),
             token: None,
-            space: Some("PER".into()),
         };
-        assert_eq!(
-            s.to_json(),
-            serde_json::json!({"url": "https://x", "space": "PER"})
-        );
+        assert_eq!(s.to_json(), serde_json::json!({"url": "https://x"}));
+        // The default space from before is dropped.
+        let old = serde_json::json!({"url": "https://x", "space": "PER"});
+        assert_eq!(Saved::from_json(&old), s);
         assert_eq!(Saved::from_json(&s.to_json()), s);
     }
 }

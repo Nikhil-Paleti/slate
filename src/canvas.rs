@@ -418,6 +418,8 @@ pub struct Spot {
     pub near: Option<String>,
     /// Inside this frame.
     pub frame: Option<String>,
+    /// Out of any frame: one already in none stays where it is.
+    pub loose: bool,
 }
 
 /// Puts a task on a canvas, or moves it there when `spot` asks for a place,
@@ -431,13 +433,16 @@ pub fn place_in(
 ) -> anyhow::Result<Rect> {
     let cards = placed(w.tx(), canvas)?;
     let mine = cards.iter().find(|(t, _)| t == task).map(|(_, r)| *r);
-    if let (Some(r), None, None) = (mine, &spot.near, &spot.frame) {
+    let frames = frames(w.tx(), canvas)?;
+    if let (Some(r), None, None) = (mine, &spot.near, &spot.frame)
+        && !(spot.loose && frame_holding(&frames, &r).is_some())
+    {
         return Ok(r);
     }
     // A subtask with no place asked for goes under its parent's card, when
     // that's on this canvas.
     let parent = match (&spot.near, &spot.frame) {
-        (None, None) => {
+        (None, None) if !spot.loose => {
             let p: Option<String> = w
                 .tx()
                 .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
@@ -449,7 +454,6 @@ pub fn place_in(
         }
         _ => None,
     };
-    let frames = frames(w.tx(), canvas)?;
     let size = mine.map_or(CARD, |r| (r.w, r.h));
     let near = match &spot.near {
         Some(n) => Some(
@@ -549,8 +553,9 @@ pub fn unplace_in(w: &mut LocalWriter<'_>, canvas: &str, task: &str) -> anyhow::
 
 /// A task as a card in an outline.
 struct Card {
+    /// Its short id.
     key: Option<String>,
-    /// The parent's key, for a subtask.
+    /// The parent's short id, for a subtask.
     parent: Option<String>,
     /// Done and all of its subtasks, leaving out canceled ones, when it has any.
     subtasks: Option<(i64, i64)>,
@@ -563,34 +568,27 @@ struct Card {
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(
-        "SELECT t.id, s.key, t.number, t.title, t.kind, t.status, t.space_id, ps.key,
-                p.number,
+        "SELECT t.id, t.short_id, t.title, t.kind, t.status, t.space_id, p.short_id,
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status != 'canceled'),
                 (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
                    AND k.status = 'done')
-         FROM tasks t LEFT JOIN spaces s ON s.id = t.space_id
-           LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
-           LEFT JOIN spaces ps ON ps.id = p.space_id
+         FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
          WHERE t.id = ?1 AND t.deleted = 0",
     )?;
     let mut out = HashMap::new();
     for id in ids {
         let card = stmt
             .query_row([id], |r| {
-                let key: Option<String> = r.get(1)?;
-                let number: Option<i64> = r.get(2)?;
-                let pkey: Option<String> = r.get(7)?;
-                let pnumber: Option<i64> = r.get(8)?;
-                let (all, done): (i64, i64) = (r.get(9)?, r.get(10)?);
+                let (all, done): (i64, i64) = (r.get(7)?, r.get(8)?);
                 Ok(Card {
-                    key: key.zip(number).map(|(k, n)| format!("{k}-{n}")),
-                    parent: pkey.zip(pnumber).map(|(k, n)| format!("{k}-{n}")),
+                    key: r.get(1)?,
+                    parent: r.get(6)?,
                     subtasks: (all > 0).then_some((done, all)),
-                    title: r.get(3)?,
-                    kind: r.get(4)?,
-                    status: r.get(5)?,
-                    space_id: r.get(6)?,
+                    title: r.get(2)?,
+                    kind: r.get(3)?,
+                    status: r.get(4)?,
+                    space_id: r.get(5)?,
                     homes: Vec::new(),
                 })
             })
@@ -745,9 +743,9 @@ pub fn outline(
             }
             let outgoing = l["role"] != "blocked_by" && l["role"] != "came_from";
             let (from, to) = if outgoing {
-                (json!(cards[task].key), l["task"]["identifier"].clone())
+                (json!(cards[task].key), l["task"]["short_id"].clone())
             } else {
-                (l["task"]["identifier"].clone(), json!(cards[task].key))
+                (l["task"]["short_id"].clone(), json!(cards[task].key))
             };
             let mut v = json!({ "from": from, "kind": l["kind"], "to": to });
             // Work waiting for a place shows here too.

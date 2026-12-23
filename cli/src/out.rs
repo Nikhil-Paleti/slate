@@ -55,10 +55,12 @@ impl From<api::Error> for Fail {
                 exit: EXIT_AUTH,
             },
             api::Error::Api { code, .. } => Fail {
-                code: if code == "not_found" {
-                    "not_found"
-                } else {
-                    "api_error"
+                code: match code.as_str() {
+                    "not_found" => "not_found",
+                    "needs_plan" => "needs_plan",
+                    "old_client" => "old_client",
+                    "old_server" => "old_server",
+                    _ => "api_error",
                 },
                 message,
                 exit: EXIT_FAILED,
@@ -194,6 +196,29 @@ pub fn visible_len(s: &str) -> usize {
         }
     }
     n
+}
+
+/// Asks before `command` deletes something. Where nobody can answer it
+/// fails and says to pass --yes.
+pub fn confirm(command: &str, question: &str) -> Done {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !std::io::stdin().is_terminal() {
+        return Err(Fail::new(format!(
+            "{command} asks first; pass --yes to delete without asking"
+        )));
+    }
+    eprint!("{question} [y/N] ");
+    let _ = std::io::stderr().flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut answer);
+    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        return Ok(());
+    }
+    Err(Fail {
+        code: "cancelled",
+        message: "nothing deleted".into(),
+        exit: EXIT_FAILED,
+    })
 }
 
 #[cfg(test)]

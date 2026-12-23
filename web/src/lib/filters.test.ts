@@ -4,7 +4,7 @@ import { blank, type Interest, type Label, type Project, type Task } from './typ
 
 const NOW = new Date(2026, 11, 6, 12, 0); // Sun Dec 6, 2026, local time
 
-const task = (id: string, fields: Partial<Task> = {}): Task => ({ ...blank('task', id), space_id: 'w', title: id, status: 'todo', ...fields });
+const task = (id: string, fields: Partial<Task> = {}): Task => ({ ...blank('task', id), title: id, status: 'todo', ...fields });
 const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((r) => [r.id, r]));
 
 /** Home and Garden, a shed in both, a bed in Garden alone. */

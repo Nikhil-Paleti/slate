@@ -2,7 +2,6 @@
 // match the server's columns so a pulled change maps straight onto a row.
 
 export type Entity =
-  | 'space'
   | 'label'
   | 'interest'
   | 'project'
@@ -18,7 +17,6 @@ export type Entity =
   | 'frame'
   | 'areaitem';
 export const ENTITIES: readonly Entity[] = [
-  'space',
   'label',
   'interest',
   'project',
@@ -60,25 +58,14 @@ interface Base {
   updated: number;
 }
 
-export interface Space extends Base {
-  name: string;
-  key: string;
-  position: string;
-  /** Minutes he has for the space in a week; null until he sets them. */
-  weekly_min: number | null;
-  /** Minutes in his working day here, so an estimate can be in days; null until set. */
-  day_min: number | null;
-}
-
 export interface Label extends Base {
-  space_id: string | null;
   name: string;
   color: string;
 }
 
 /**
- * Something he keeps getting better at, like Rust or pickleball. It has no
- * space: its projects, tasks and habits carry interest_id and their own space.
+ * Something he keeps getting better at, like Rust or pickleball. Its
+ * projects, tasks and habits carry interest_id.
  */
 export interface Interest extends Base {
   name: string;
@@ -91,12 +78,9 @@ export interface Interest extends Base {
   /** A mica icon name, or '' for a plain dot. */
   icon: string;
   position: string;
-  /** Minutes a week for it, per space id, like { "<space id>": 240 }; null for none. */
-  budget: Record<string, number> | null;
 }
 
 export interface Project extends Base {
-  space_id: string | null;
   interest_id: string | null;
   name: string;
   description: string;
@@ -111,7 +95,6 @@ export interface Project extends Base {
 }
 
 export interface Task extends Base {
-  space_id: string | null;
   project_id: string | null;
   parent_id: string | null;
   /** Its own interest; a task in a project takes the project's instead. */
@@ -123,8 +106,10 @@ export interface Task extends Base {
   labels: string[];
   due: string | null;
   position: string;
-  /** Set by the server: the 12 in WRK-12. */
-  number: number | null;
+  /** Its id for people and agents: 8 random characters, made with it (see short-id.ts). Set once. */
+  short_id: string | null;
+  /** The id it had before random ones, like PER-12, which still finds it. Only the server writes it. */
+  old_id: string | null;
   /** When status last became done, from that change's clock. */
   completed: number | null;
   /** When status first became done or canceled, from that change's clock. */
@@ -149,7 +134,6 @@ export function isNote(t: Pick<Task, 'kind'>): boolean {
 export type Schedule = { every: 'day' } | { days: number[] } | { per_week: number };
 
 export interface Habit extends Base {
-  space_id: string | null;
   interest_id: string | null;
   name: string;
   notes: string;
@@ -164,8 +148,6 @@ export interface Habit extends Base {
   color: string;
   /** A mica icon name like 'book', or '' for a plain dot. */
   icon: string;
-  /** How long one session takes, in minutes; null until he sets it. */
-  minutes: number | null;
 }
 
 /** One habit on one day. Its id is `<habit id>_<yyyymmdd>`. */
@@ -268,7 +250,6 @@ export interface AreaItem extends Base {
 export const SETTINGS_ID = 'me';
 
 export interface Rows {
-  space: Space;
   label: Label;
   interest: Interest;
   project: Project;
@@ -308,8 +289,7 @@ export interface LoggedChange extends Change {
 export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const base = { id, deleted: false, created: 0, updated: 0 };
   const rows: Rows = {
-    space: { ...base, name: '', key: '', position: '', weekly_min: null, day_min: null },
-    label: { ...base, space_id: null, name: '', color: '' },
+    label: { ...base, name: '', color: '' },
     interest: {
       ...base,
       name: '',
@@ -319,11 +299,9 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       color: '',
       icon: '',
       position: '',
-      budget: null,
     },
     project: {
       ...base,
-      space_id: null,
       interest_id: null,
       name: '',
       description: '',
@@ -335,7 +313,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     task: {
       ...base,
-      space_id: null,
       project_id: null,
       parent_id: null,
       interest_id: null,
@@ -346,7 +323,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       labels: [],
       due: null,
       position: '',
-      number: null,
+      short_id: null,
+      old_id: null,
       completed: null,
       closed: null,
       archived_at: null,
@@ -357,7 +335,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     habit: {
       ...base,
-      space_id: null,
       interest_id: null,
       name: '',
       notes: '',
@@ -368,7 +345,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
       color: '',
       icon: '',
-      minutes: null,
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },

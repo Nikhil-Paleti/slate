@@ -11,7 +11,6 @@
   import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
-  import { moveTask } from '../lib/move';
   import { addedAreas, removeArea, topicAreas } from '../lib/areas';
   import type { Screen } from '../lib/screen.svelte';
   import { copyTaskLink } from '../lib/share';
@@ -82,7 +81,7 @@
   const marks = $derived(
     agentHistory(task, agentList?.task === task.id ? agentList.list : null, screen.marks.get(task.id) ?? [], replica),
   );
-  const labels = $derived(screen.labelsFor(task));
+  const labels = $derived(screen.labels);
   const unusedLabels = $derived(
     labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
   );
@@ -101,11 +100,8 @@
     { value: 'note', label: 'Note' },
   ];
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
-  const spaceOptions = $derived(screen.spaces.map((s) => ({ value: s.id, label: s.name })));
-  /** His day in the task's space, so "2d" means two of them; days are off until he sets it. */
-  const dayMinutes = $derived((task.space_id ? replica.spaces.get(task.space_id)?.day_min : null) ?? 0);
   let estimateError = $state('');
-  /** Todo and In progress count toward the week only with an estimate: say so, never stop it. */
+  /** Todo and In progress want an estimate: say so, never stop it. */
   const wantsEstimate = $derived(task.estimate === null && (task.status === 'todo' || task.status === 'in_progress'));
   /** The areas it's in through its topic, which only the topic changes, then the ones added by hand. */
   const theirs = $derived(project ? topicAreas(project, replica) : []);
@@ -139,7 +135,8 @@
   }
 
   async function copyLink() {
-    await copyTaskLink(key);
+    if (!task.short_id) return;
+    await copyTaskLink(task.short_id);
     copied = true;
     setTimeout(() => (copied = false), 1500);
   }
@@ -347,22 +344,6 @@
     </Field>
     {/if}
 
-    <Field label="Space" inline id="p-space">
-      {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Space"
-          options={spaceOptions}
-          value={task.space_id ?? undefined}
-          onchange={(v) => {
-            const note = moveTask(replica, task, { space: v, project: null });
-            if (note) ui.say(note);
-          }}
-        />
-      {/snippet}
-    </Field>
-
     <Field label="Topic" inline id="p-project">
       {#snippet children({ id })}
         <Select
@@ -424,8 +405,8 @@
       label="Estimate"
       size="sm"
       value={task.estimate ?? undefined}
-      {dayMinutes}
-      description={wantsEstimate ? `${STATUS_NAMES[task.status]} without an estimate isn't counted in the week.` : undefined}
+      dayMinutes={0}
+      description={wantsEstimate ? `${STATUS_NAMES[task.status]} wants an estimate.` : undefined}
       error={estimateError || undefined}
       onchange={(v) => {
         estimateError = act.setEstimate(replica, task, v ?? null) ? '' : 'An estimate can be up to 31 days.';

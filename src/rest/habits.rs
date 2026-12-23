@@ -110,7 +110,6 @@ async fn post(
         ("position", json!("")),
         ("color", json!("")),
         ("icon", json!("")),
-        ("minutes", Value::Null),
         ("starts", json!(today.to_string())),
         ("deleted", json!(false)),
     ];
