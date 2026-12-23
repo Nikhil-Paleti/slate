@@ -12,6 +12,7 @@ mod gone;
 mod habits;
 mod labels;
 mod links;
+mod look;
 mod notes;
 mod order;
 mod out;
@@ -83,6 +84,9 @@ enum Command {
         /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
     },
+    /// Put a task before or after another in your order:
+    /// slate move 7k3m --before q4vn
+    Move(edit::MoveArgs),
     /// Change a task: slate edit 7k3m --status done -p high --due fri
     Edit(edit::EditArgs),
     /// Mark tasks done.
@@ -282,6 +286,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Search(a) => search::search(&ctx, a),
         Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
+        Command::Move(a) => edit::place(&ctx, a),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
