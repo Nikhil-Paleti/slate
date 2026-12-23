@@ -60,9 +60,12 @@ const full = (e: unknown): boolean => e instanceof DOMException && e.name === QU
 export class Pictures {
   /** What's known of each picture asked for; none yet while it loads. */
   readonly shown = new SvelteMap<string, Shown>();
+  /** How many wait to be sent: signing out would lose them. */
+  waiting = $state(0);
+  /** Once what the device holds is read. */
+  readonly ready: Promise<void>;
   private kept = new Map<string, KeptFile>();
   private asked = new Set<string>();
-  private ready: Promise<void>;
   private sending: Promise<void> | null = null;
   /** Pictures on their way into the store. */
   private adding = new Set<Promise<void>>();
@@ -85,12 +88,17 @@ export class Pictures {
     } catch (e) {
       console.warn('slate: reading the pictures on this device failed', e);
     }
+    this.count();
   }
 
-  /** How many wait to be sent: signing out would lose them. */
-  async waiting(): Promise<number> {
+  private count(): void {
+    this.waiting = [...this.kept.values()].filter((f) => f.state === 'waiting').length;
+  }
+
+  /** Lets go of all but what the server doesn't have yet. */
+  async keepWaiting(): Promise<void> {
     await this.ready;
-    return [...this.kept.values()].filter((f) => f.state === 'waiting').length;
+    for (const f of this.kept.values()) if (f.state !== 'waiting') await this.store.dropFile(f.id).catch(() => {});
   }
 
   /**
@@ -205,6 +213,7 @@ export class Pictures {
   /** A new state for a picture here. It counts for this page even if saving it fails. */
   private async mark(f: KeptFile): Promise<void> {
     this.kept.set(f.id, f);
+    this.count();
     await this.put(f).catch((e: unknown) => console.warn('slate: saving a picture\'s state failed', e));
   }
 

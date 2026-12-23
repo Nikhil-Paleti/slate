@@ -35,12 +35,12 @@ describe('pictures', () => {
     expect(api.send).not.toHaveBeenCalled();
     expect(await p.saved('no picture')).toBe(false);
     expect(await p.saved(pictureText(id, 'Gate'))).toBe(true);
-    expect(await p.waiting()).toBe(1);
+    expect(p.waiting).toBe(1);
     await Promise.all([p.send(), p.send()]);
     expect(api.send).toHaveBeenCalledTimes(1);
     expect(api.send.mock.calls[0]!.slice(0, 2)).toEqual([id, 'gate.png']);
     expect(store.files.get(id)!.state).toBe('sent');
-    expect(await p.waiting()).toBe(0);
+    expect(p.waiting).toBe(0);
   });
 
   it('keeps what it could not send, over a reload too', async () => {
@@ -52,7 +52,7 @@ describe('pictures', () => {
     for (const e of [new TypeError('offline'), new HttpError(503, 'busy'), new HttpError(404, 'old server')]) {
       api.fail = e;
       await p.send();
-      expect(await p.waiting()).toBe(1);
+      expect(p.waiting).toBe(1);
     }
     api.fail = new SignedOut();
     await expect(p.send()).rejects.toBeInstanceOf(SignedOut);
@@ -138,7 +138,7 @@ describe('pictures', () => {
   it('forgets a draft no text ever showed', async () => {
     const store = new MemoryFiles();
     store.files.set('d', { id: 'd', state: 'draft', seen_at: Date.now() - 25 * 3600_000, blob: png(), name: '' });
-    await new Pictures(store, server()).waiting();
+    await new Pictures(store, server()).ready;
     expect(store.files.size).toBe(0);
   });
 });
