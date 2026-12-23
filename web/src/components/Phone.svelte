@@ -3,7 +3,7 @@
   // bottom (topics open from Spaces) with the same New menu as the sidebar, and search and
   // Settings at the top. No board: dragging cards on a phone is fiddly, and the list
   // does the same work. An open task covers the whole screen, and so does Settings.
-  import { Button, Icon, Menu, Panel, TabBar, keepToastsClear, type IconName, type Tab as BarTab } from 'mica';
+  import { Button, Icon, Menu, Panel, TabBar, type IconName, type Tab as BarTab } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
@@ -19,7 +19,6 @@
   import TaskPage, { type Place } from './TaskPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
   import ReviewPage from './ReviewPage.svelte';
-  import RunningTimer from './RunningTimer.svelte';
   import Settings from './Settings.svelte';
   import TodayPage from './TodayPage.svelte';
 
@@ -122,10 +121,6 @@
           <HabitPanel {screen} {habit} />
         {/if}
       </div>
-
-      {#if screen.timers.length}
-        <div class="timing" {@attach keepToastsClear}><RunningTimer {screen} /></div>
-      {/if}
     </div>
   </Panel>
 
@@ -158,7 +153,7 @@
 
 <style>
   /* mica's frame stacks the page over the tab bar, which sits on the frame
-     clear of the home indicator, with the running timer just above it. */
+     clear of the home indicator. */
   .phone {
     position: fixed;
     inset: 0;
@@ -193,11 +188,6 @@
     align-items: center;
     gap: var(--mica-space-2);
     padding: var(--mica-space-2) var(--mica-space-3);
-  }
-
-  /* The page fades out over its last stretch above the tab bar, so the timer sits clear of it. */
-  .timing {
-    padding: var(--mica-space-2) var(--mica-space-3) var(--mica-frame-fade);
   }
 
   /* A back link above its page: the body lays pages out in a row. */

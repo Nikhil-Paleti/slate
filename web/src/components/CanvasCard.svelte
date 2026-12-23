@@ -105,7 +105,7 @@
             <TimeBadge
               compact
               time={screen.timeOf(task)}
-              running={screen.timerOn(task.id) !== null}
+              running={false}
               estimate={task.estimate}
               label="Time on {key}"
             />

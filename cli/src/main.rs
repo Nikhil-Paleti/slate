@@ -3,13 +3,16 @@
 mod agent;
 mod api;
 mod auth;
+mod canvas;
 mod checklist;
 mod config;
 mod dates;
 mod edit;
 mod estimate;
+mod file;
 mod gone;
 mod habits;
+mod history;
 mod labels;
 mod links;
 mod look;
@@ -83,6 +86,18 @@ enum Command {
     Show {
         /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
+    },
+    /// Show what agents changed on a task, numbered, newest first.
+    History {
+        /// Its id, like 7k3m9x2q, or the start of it.
+        task: String,
+    },
+    /// Put back one change an agent made: slate undo 7k3m 3
+    Undo {
+        /// Its id, like 7k3m9x2q, or the start of it.
+        task: String,
+        /// The change's number in slate history.
+        change: i64,
     },
     /// Put a task before or after another in your order:
     /// slate move 7k3m --before q4vn
@@ -192,6 +207,12 @@ enum Command {
     /// Make or change a topic.
     #[command(subcommand, alias = "project")]
     Topic(topics::Command),
+    /// Show a topic's or a space's canvas, or arrange its cards and frames.
+    #[command(subcommand)]
+    Canvas(canvas::Command),
+    /// Add a picture to a description, or save one.
+    #[command(subcommand, alias = "files")]
+    File(file::Command),
     /// List labels.
     Labels,
     /// Make a label.
@@ -286,6 +307,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Search(a) => search::search(&ctx, a),
         Command::Review(a) => review::review(&ctx, a),
         Command::Show { task } => tasks::show(&ctx, &task),
+        Command::History { task } => history::show(&ctx, &task),
+        Command::Undo { task, change } => history::undo(&ctx, &task, change),
         Command::Move(a) => edit::place(&ctx, a),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
@@ -307,6 +330,8 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Note(c) => notes::run(&ctx, c),
         Command::Topics(a) => topics::list(&ctx, a),
         Command::Topic(c) => topics::run(&ctx, c),
+        Command::Canvas(c) => canvas::run(&ctx, c),
+        Command::File(c) => file::run(&ctx, c),
         Command::Labels => labels::list(&ctx),
         Command::Label(c) => labels::run(&ctx, c),
         Command::Habits(a) => habits::list(&ctx, a),

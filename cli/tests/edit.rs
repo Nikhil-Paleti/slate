@@ -251,3 +251,25 @@ fn moves_a_task_among_others() {
     assert!(order("task-001", "task-002"));
     assert_eq!(s.slate(&["move", "task-002"]).code(), 2, "says where");
 }
+
+#[test]
+fn history_shows_what_agents_changed_and_undo_puts_it_back() {
+    // The command's token is an agent of its own.
+    let s = seed();
+    // Long after it was made, so the change isn't part of making it.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.slate(&["edit", "task-001", "-p", "high", "--unlabel", "errand"])
+        .ok();
+    let out = s.slate(&["history", "task-001"]).ok();
+    assert!(out.contains("test-cli  priority none → high"), "{out}");
+    assert!(out.contains("labels errand → none"), "{out}");
+    assert!(out.contains("made it"), "{out}");
+    let log = s.slate(&["history", "task-001", "--json"]).json();
+    let all = log["changes"].as_array().unwrap();
+    let priority = all.iter().find(|c| c["field"] == "priority").unwrap();
+    let n = priority["change"].to_string();
+    s.slate(&["undo", "task-001", &n]).ok();
+    assert_eq!(s.api("GET", "/api/v2/tasks/task-001", None)["priority"], 0);
+    let run = s.slate(&["undo", "task-001", &n]);
+    assert!(run.stderr().contains("undone already"), "{}", run.stderr());
+}

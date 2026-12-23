@@ -14,7 +14,6 @@
     { id: 'key', label: 'ID', width: '64px', hideBelow: 560 },
     { id: 'status', width: '20px' },
     { id: 'title', label: 'Title' },
-    { id: 'timer', width: '32px' },
     { id: 'labels', label: 'Labels', width: '180px', hideBelow: 1240 },
     { id: 'topic', label: 'Topic or space', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
@@ -52,7 +51,7 @@
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.progressOf(task)) filled.add('subtasks');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
-      if (task.estimate !== null || screen.timeOf(task) || screen.timerOn(task.id) !== null) filled.add('time');
+      if (task.estimate !== null || screen.timeOf(task)) filled.add('time');
     }
     return taskColumns(filled);
   }
@@ -67,7 +66,6 @@
     PriorityIcon,
     ProgressCount,
     StatusIcon,
-    TimerToggle,
     TreeRow,
   } from 'mica';
   import type { TaskTime } from '../lib/time';
@@ -89,8 +87,6 @@
     progress,
     checklist,
     time = null,
-    running = false,
-    ontimer,
     now,
     tree = false,
     expanded,
@@ -124,10 +120,6 @@
     checklist: Progress | null;
     /** Tracked time, with subtasks added. */
     time?: TaskTime | null;
-    /** Whether its timer runs. */
-    running?: boolean;
-    /** Starts (true) or stops (false) its timer; draws a play button when given. */
-    ontimer?: (start: boolean) => void;
     now: Date;
     /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
     tree?: boolean;
@@ -198,22 +190,17 @@
   </span>
 {/snippet}
 
-{#snippet timer()}
-  {#if ontimer && !copy}<TimerToggle reveal {running} label="Timer for {key}" onchange={ontimer} />{/if}
-{/snippet}
-
 {#snippet tail()}
   {#if brief}
-    <!-- No time here: a running timer has its own bar above the tab bar, and the meter would squeeze the title out. -->
+    <!-- No time here: it would squeeze the title out. -->
     <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {@render timer()}
   {#if progress}<span class="extra"><ProgressCount value={progress.done} max={progress.total} label="Subtasks of {key}" /></span>{/if}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
-  <span class="tracked"><TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" /></span>
+  <span class="tracked"><TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {key}" /></span>
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
     {#if home}<span class="topic">{home}</span>{/if}
@@ -236,10 +223,9 @@
       />{/if}
   {:else if copy}
     <!-- The parent's own row has the rest. -->
-  {:else if column.id === 'timer'}{@render timer()}
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
-  {:else if column.id === 'time'}<TimeBadge compact {time} {running} estimate={task.estimate} label="Time on {key}" />
+  {:else if column.id === 'time'}<TimeBadge compact {time} running={false} estimate={task.estimate} label="Time on {key}" />
   {:else if child}
     <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}

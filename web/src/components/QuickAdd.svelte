@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The quick-add box (C): one line that reads "!high #errand fri @home" as
+  // The quick-add box (C): one line that reads "45m fri !high #errand @home" as
   // it's typed, colouring each word it understood, with the task's status,
   // priority, labels, due date and topic under it. Enter creates it;
   // ⌘↵ creates it and keeps the box open for the next one. The Task / Note
@@ -8,7 +8,7 @@
   // reopens it, a note doesn't. As in the API, a task starts in Todo with an estimate and in Backlog
   // without one, and Todo or In progress need an estimate.
   import { keyHint } from '../lib/keyboard.svelte';
-  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, parseDuration, type Option } from 'mica';
+  import { Badge, Button, Combobox, DateField, Dialog, PriorityIcon, SegmentedControl, StatusIcon, TextField, formatDuration, parseDuration, type Option } from 'mica';
   import { MAX_ESTIMATE, createHabit } from '../lib/actions';
   import { reopenHome, topicClosed } from '../lib/closing';
   import { scheduleText } from '../lib/habits';
@@ -66,11 +66,10 @@
     return i && !i.deleted ? i : null;
   });
   /** Minutes, or null when blank or unreadable. Days ("2d") aren't read. */
-  const estimate = $derived(parseDuration(estimateText, { dayMinutes: 0 }));
+  const typedEstimate = $derived(parseDuration(estimateText, { dayMinutes: 0 }));
   const estimateBad = $derived(
-    estimateText.trim() !== '' && (estimate === null || estimate < 1 || estimate > MAX_ESTIMATE),
+    estimateText.trim() !== '' && (typedEstimate === null || typedEstimate < 1 || typedEstimate > MAX_ESTIMATE),
   );
-  const status = $derived<TaskStatus>(pickedStatus ?? (estimate ? 'todo' : 'backlog'));
   const labels = $derived(
     [...replica.labels.values()].filter((l) => !l.deleted),
   );
@@ -84,6 +83,8 @@
     const open = read(openTopics, openSpaces);
     return open.topic || open.space ? open : read(topics, spaces);
   });
+  const estimate = $derived(estimateText.trim() ? typedEstimate : parsed.estimate);
+  const status = $derived<TaskStatus>(pickedStatus ?? (estimate ? 'todo' : 'backlog'));
   /** A repeat in the line makes a habit instead of a task. */
   const habit = $derived(!note && parsed.repeat !== null);
   /** Todo and In progress count toward the week, so they need an estimate. */
@@ -252,7 +253,8 @@
             {PRIORITY_NAMES[shownPriority]}
           </Button>
         {/if}
-        {#if !note && parsed.doOn && parsed.doAt}<Badge variant="outline">Do {dayName(parsed.doOn)}, {clockLabel(parsed.doAt)}</Badge>{/if}
+        {#if !note && parsed.doOn}<Badge variant="outline">Do {dayName(parsed.doOn)}{parsed.doAt ? `, ${clockLabel(parsed.doAt)}` : ''}</Badge>{/if}
+        {#if !note && !estimateText.trim() && parsed.estimate}<Badge variant="outline">{formatDuration(parsed.estimate)}</Badge>{/if}
         {#each parsed.labels as label (label.id)}<Badge color={label.color || 'gray'}>{label.name}</Badge>{/each}
         {#each parsed.newLabels as name (name)}<Badge variant="outline" color={labelColor(name)}>+ {name}</Badge>{/each}
         {#if !note}
@@ -296,7 +298,7 @@
             ? '# label · @ topic or space'
             : habit
               ? 'Makes a habit on this schedule'
-              : '!high · #label · @topic or @space · fri · 3pm · daily'}
+              : '45m · fri · due fri · 3pm · !high · #label · @topic or @space · daily'}
       </small>
       <span class="actions">
         <Button onclick={close}>Cancel</Button>

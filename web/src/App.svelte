@@ -33,12 +33,10 @@
   import { Session } from './lib/session.svelte';
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, type Task, type TaskStatus, type Priority } from './lib/types';
-  import { Activity, IdleNudge } from './lib/idle';
   import { moveTask, topicChoices } from './lib/move';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
   import { toggleArchive } from './lib/put-away';
-  import { toggleTimer } from './lib/time';
   import { showProblems, showReload } from './lib/problems.svelte';
   import { keepTheme, showTheme } from './lib/theme';
   import { Ui } from './lib/ui.svelte';
@@ -58,22 +56,6 @@
   if (import.meta.env.PROD) void setUpOffline(session.onlineOnly).catch(() => {});
 
   $effect(() => screen.tick());
-
-  // A timer left running for an hour with nothing happening gets a nudge:
-  // checked each minute, and on coming back to the app.
-  const activity = new Activity(localStorage);
-  const idle = new IdleNudge(session.replica, activity, (id) => {
-    const task = session.replica.tasks.get(id);
-    return task ? screen.key(task) : 'that task';
-  });
-  $effect(() => {
-    void screen.now;
-    void screen.timers;
-    untrack(() => idle.check(Date.now()));
-  });
-  function onvisibilitychange() {
-    if (document.visibilityState === 'visible') idle.check(Date.now());
-  }
 
   /** Phone-sized screens (below mica's sm) get the Today tabs instead of the sidebar window. */
   const phone = new MediaQuery(`(width < ${breakpoints.sm}px)`);
@@ -197,7 +179,7 @@
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M, T and E act on: the open one, else the row selected on this page; none under Settings. */
+  /** The task S, P, M and E act on: the open one, else the row selected on this page; none under Settings. */
   const target = $derived(
     ui.settings ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
   );
@@ -293,7 +275,6 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    activity.touch(Date.now());
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -344,7 +325,6 @@
     } else if (key === 's' && target) picking = 'status';
     else if (key === 'p' && target) picking = 'priority';
     else if (key === 'm' && target) ui.moving = true;
-    else if ((key === 't' || key === 'T') && target) toggleTimer(session.replica, target.id, session.replica.clock.now(), e.shiftKey);
     else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
     else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.topic || screen.space)))) {
@@ -399,8 +379,7 @@
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} {onpopstate} onpointerdowncapture={() => activity.touch(Date.now())} />
-<svelte:document {onvisibilitychange} />
+<svelte:window {onkeydown} {onpopstate} />
 
 {#if phone.current}
   <Phone {screen} open={openTask} {place} onstep={step} />
@@ -496,7 +475,7 @@
   {#key ui.ask}<TopicDialogs {screen} ask={ui.ask} />{/key}
 {/if}
 
-<!-- On a phone, clear of the tab bar and the running timer above it. -->
+<!-- On a phone, clear of the tab bar. -->
 <Toaster />
 
 <style>

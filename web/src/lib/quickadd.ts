@@ -1,25 +1,30 @@
-// Reads the quick-add line: "Renew car registration !high #errand fri @home"
-// becomes the title "Renew car registration" with priority, label, due date
+// Reads the quick-add line: "Renew car registration 45m fri !high @home"
+// becomes the title "Renew car registration" with its estimate, day, priority
 // and topic set. Each recognised word becomes a token the box highlights;
-// anything not recognised stays in the title.
+// anything not recognised stays in the title. The slate command reads a line
+// the same way (cli/src/quickadd.rs).
 //
+//   estimate       45m, 2h, 1h30, 1h 30m
+//   day            the day to do it: today, tomorrow, a weekday (mon,
+//                  friday), "next fri", dec 11, 11 dec, 12/11, 2026-12-11
+//   due day        the deadline: due fri, due dec 11
+//   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": that time on its
+//                  day, today with none
 //   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //   #label         an existing label, or a new one made on create
 //   @topic       a topic, or a space; its name without spaces works
-//   due            today, tomorrow, a weekday (mon, friday), "next fri",
-//                  dec 11, 11 dec, 12/11, 2026-12-11
-//   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": plans it for then.
-//                  With a time, the day is the day to do it (do_on), not
-//                  a due day; with no day, it's today.
 //   repeat         daily, every day, every weekday, every mon wed, 3x a week:
 //                  makes a habit with that schedule instead of a task.
+//
+// Only the first of an estimate, day, deadline and time counts.
 
-import { tidyMarks, type TextMark } from 'mica';
+import { parseDuration, tidyMarks, type TextMark } from 'mica';
+import { MAX_ESTIMATE } from './actions';
 import type { Replica } from './replica.svelte';
 import type { TaskStatus, Space, Label, Priority, Topic, Schedule } from './types';
 import { isoDate } from './view';
 
-export type TokenKind = 'priority' | 'label' | 'topic' | 'due' | 'at' | 'repeat';
+export type TokenKind = 'priority' | 'label' | 'topic' | 'estimate' | 'day' | 'due' | 'at' | 'repeat';
 
 export interface Token {
   kind: TokenKind;
@@ -38,8 +43,11 @@ export interface Parsed {
   topic: Topic | null;
   /** A space named with @, when no topic goes by that name. */
   space: Space | null;
+  /** Minutes. */
+  estimate: number | null;
+  /** The deadline, after "due". */
   due: string | null;
-  /** The day to do it, set when a time is given. */
+  /** The day to do it. */
   doOn: string | null;
   /** 24-hour HH:MM to do it. */
   doAt: string | null;
@@ -90,39 +98,55 @@ interface Word {
   end: number;
 }
 
-/** Tries to read a due date starting at words[i]; returns it and how many words it took. */
-function readDue(words: Word[], i: number, today: Date): { due: string; take: number } | null {
-  const w = words[i]!.text.toLowerCase();
+/** An estimate starting at words[i], which needs its unit: 45m, 2h, 1h30, 1h 30m. */
+function readEstimate(words: Word[], i: number): { minutes: number; take: number } | null {
+  const length = (text: string) => {
+    const m = /^\d.*[hm]/i.test(text) ? parseDuration(text) : null;
+    return m !== null && m >= 1 && m <= MAX_ESTIMATE ? m : null;
+  };
+  const [w, next] = [words[i]!.text, words[i + 1]?.text];
+  if (next && /^\d+h$/i.test(w) && /^[0-5]?\dm$/i.test(next)) {
+    const minutes = length(`${w} ${next}`);
+    if (minutes) return { minutes, take: 2 };
+  }
+  const minutes = length(w);
+  return minutes ? { minutes, take: 1 } : null;
+}
+
+/** Tries to read a day starting at words[i]; returns it and how many words it took. */
+function readDay(words: Word[], i: number, today: Date): { day: string; take: number } | null {
+  const w = words[i]?.text.toLowerCase();
+  if (!w) return null;
   const next = words[i + 1]?.text;
-  if (w === 'today' || w === 'tod') return { due: isoDate(today), take: 1 };
-  if (w === 'tomorrow' || w === 'tmr' || w === 'tmrw') return { due: isoDate(addDays(today, 1)), take: 1 };
+  if (w === 'today' || w === 'tod') return { day: isoDate(today), take: 1 };
+  if (w === 'tomorrow' || w === 'tmr' || w === 'tmrw') return { day: isoDate(addDays(today, 1)), take: 1 };
   if (w === 'next' && next && weekday(next) !== -1) {
     const ahead = (weekday(next) - today.getDay() + 7) % 7 || 7;
-    return { due: isoDate(addDays(today, ahead + 7)), take: 2 };
+    return { day: isoDate(addDays(today, ahead + 7)), take: 2 };
   }
   const wd = weekday(w);
   if (wd !== -1) {
     const ahead = (wd - today.getDay() + 7) % 7;
-    return { due: isoDate(addDays(today, ahead)), take: 1 };
+    return { day: isoDate(addDays(today, ahead)), take: 1 };
   }
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w);
   if (iso) {
     const d = new Date(+iso[1]!, +iso[2]! - 1, +iso[3]!);
-    return isoDate(d) === w ? { due: w, take: 1 } : null;
+    return isoDate(d) === w ? { day: w, take: 1 } : null;
   }
   const md = /^(\d{1,2})\/(\d{1,2})$/.exec(w);
   if (md) {
-    const due = nextDate(today, +md[1]! - 1, +md[2]!);
-    return due ? { due, take: 1 } : null;
+    const day = nextDate(today, +md[1]! - 1, +md[2]!);
+    return day ? { day, take: 1 } : null;
   }
   const m = month(w);
   if (m !== -1 && next && /^\d{1,2}(st|nd|rd|th)?$/i.test(next)) {
-    const due = nextDate(today, m, parseInt(next, 10));
-    return due ? { due, take: 2 } : null;
+    const day = nextDate(today, m, parseInt(next, 10));
+    return day ? { day, take: 2 } : null;
   }
   if (/^\d{1,2}(st|nd|rd|th)?$/i.test(w) && next && month(next) !== -1) {
-    const due = nextDate(today, month(next), parseInt(w, 10));
-    return due ? { due, take: 2 } : null;
+    const day = nextDate(today, month(next), parseInt(w, 10));
+    return day ? { day, take: 2 } : null;
   }
   return null;
 }
@@ -196,6 +220,7 @@ export function parseQuickAdd(
     newLabels: [],
     topic: null,
     space: null,
+    estimate: null,
     due: null,
     doOn: null,
     doAt: null,
@@ -213,9 +238,42 @@ export function parseQuickAdd(
     });
   };
 
+  /** Reads an estimate, a day, a deadline, a time or a repeat at words[i]; returns how many more words it took. */
+  function readPlan(i: number): number {
+    const read = (kind: TokenKind, take: number) => {
+      token(kind, i, take);
+      return take - 1;
+    };
+    const length = out.estimate === null ? readEstimate(words, i) : null;
+    if (length) {
+      out.estimate = length.minutes;
+      return read('estimate', length.take);
+    }
+    if (words[i]!.text.toLowerCase() === 'due') {
+      const due = out.due === null ? readDay(words, i + 1, ctx.today) : null;
+      if (!due) return 0;
+      out.due = due.day;
+      return read('due', due.take + 1);
+    }
+    const day = out.doOn === null ? readDay(words, i, ctx.today) : null;
+    if (day) {
+      out.doOn = day.day;
+      return read('day', day.take);
+    }
+    const at = out.doAt === null ? readAt(words, i) : null;
+    if (at) {
+      out.doAt = at.at;
+      return read('at', at.take);
+    }
+    const repeat = readRepeat(words, i);
+    if (!repeat) return 0;
+    out.repeat = repeat.repeat;
+    return read('repeat', repeat.take);
+  }
+
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!.text;
-    // A note keeps no priority or due day, so its words stay in its title.
+    // A note keeps no priority or plan, so its words stay in its title.
     if (!ctx.note && w.length > 1 && w.startsWith('!')) {
       const p = PRIORITIES[w.slice(1).toLowerCase()];
       if (p !== undefined) {
@@ -250,35 +308,11 @@ export function parseQuickAdd(
       }
       continue;
     }
-    // A due date never starts the title: "Monday standup notes" stays a title.
-    if (i > 0 && !ctx.note) {
-      const due = readDue(words, i, ctx.today);
-      if (due) {
-        out.due = due.due;
-        token('due', i, due.take);
-        i += due.take - 1;
-        continue;
-      }
-      const at = readAt(words, i);
-      if (at) {
-        out.doAt = at.at;
-        token('at', i, at.take);
-        i += at.take - 1;
-        continue;
-      }
-      const repeat = readRepeat(words, i);
-      if (repeat) {
-        out.repeat = repeat.repeat;
-        token('repeat', i, repeat.take);
-        i += repeat.take - 1;
-      }
-    }
+    // A day or a length never starts the title: "Monday standup notes" stays a title.
+    if (i > 0 && !ctx.note) i += readPlan(i);
   }
-  // With a time, the day named is the day to do it, not a due day.
-  if (out.doAt) {
-    out.doOn = out.due ?? isoDate(ctx.today);
-    out.due = null;
-  }
+  // A time with no day is today's.
+  if (out.doAt && !out.doOn) out.doOn = isoDate(ctx.today);
 
   out.title = words
     .filter((_, k) => !used.has(k))
@@ -307,7 +341,7 @@ export interface NewTask {
   topicId?: string | null;
   /** The space being looked at: a task with no topic goes under it. A task in a topic takes its topic's. */
   spaceId?: string | null;
-  /** Minutes; a note takes none. */
+  /** Minutes, set beside the line; wins over one in it. A note takes none. */
   estimate?: number | null;
 }
 
@@ -335,7 +369,7 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
     due: note ? null : parsed.due,
     do_on: note ? null : parsed.doOn,
     do_at: note ? null : parsed.doAt,
-    estimate: note ? null : (opts.estimate ?? null),
+    estimate: note ? null : (opts.estimate ?? parsed.estimate),
   });
 }
 
@@ -343,6 +377,8 @@ export function createTask(r: Replica, parsed: Parsed, opts: NewTask): string | 
 const TOKEN_COLORS: Record<TokenKind, string> = {
   priority: 'var(--mica-warn-text)',
   label: 'var(--mica-ok-text)',
+  estimate: 'var(--mica-primary)',
+  day: 'var(--mica-primary)',
   due: 'var(--mica-primary)',
   at: 'var(--mica-primary)',
   repeat: 'var(--mica-ok-text)',
