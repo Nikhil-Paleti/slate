@@ -33,6 +33,17 @@ pub struct SettingsArgs {
     /// choice.
     #[arg(long, alias = "area-view", value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
     space_view: Option<String>,
+    /// Whether a task's subtasks show in the app without opening it first:
+    /// on, or off to start them folded.
+    #[arg(long, value_name = "ON", ignore_case = true, value_parser = ["on", "off"])]
+    expand_subtasks: Option<String>,
+    /// The largest picture slate takes, in MB, or none for no limit.
+    #[arg(long, value_name = "MB")]
+    file_max_mb: Option<String>,
+    /// Remove a picture no text shows any more after this long: 30d, 6m,
+    /// or none to keep them all.
+    #[arg(long, value_name = "LENGTH")]
+    remove_files_after: Option<String>,
     /// The app's color on every device, or none for the app's own, blue.
     #[arg(long, value_name = "COLOR", ignore_case = true, value_parser = ["blue", "violet", "magenta", "red", "orange", "yellow", "green", "cyan", "none"])]
     theme: Option<String>,
@@ -69,10 +80,22 @@ fn show(v: &Value) -> String {
     };
     format!(
         "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
-         topics open in  {}\nspaces open in  {}\ntheme           {}",
+         topics open in  {}\nspaces open in  {}\nsubtasks        {}\n\
+         largest picture {}\nunused pictures {}\ntheme           {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
         v["space_view"].as_str().unwrap_or("-"),
+        if v["expand_subtasks"] == true {
+            "expanded"
+        } else {
+            "folded"
+        },
+        v["file_max_mb"]
+            .as_i64()
+            .map_or("-".into(), |n| format!("{n} MB")),
+        v["remove_files_after_days"]
+            .as_i64()
+            .map_or("-".into(), |d| format!("removed after {d} days")),
         v["theme_color"].as_str().unwrap_or("-"),
     )
 }
@@ -80,7 +103,8 @@ fn show(v: &Value) -> String {
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
 /// [--archive-after 90d|none] [--open-in page|side|none]
 /// [--topic-view list|board|canvas|none] [--space-view tasks|canvas|none]
-/// [--theme green|none]`:
+/// [--expand-subtasks on|off] [--file-max-mb 20|none]
+/// [--remove-files-after 30d|none] [--theme green|none]`:
 /// shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
@@ -107,7 +131,11 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
         };
         body.insert("week_start".into(), v);
     }
-    if let Some(len) = &a.archive_after {
+    for (field, given) in [
+        ("archive_after_days", &a.archive_after),
+        ("remove_files_after_days", &a.remove_files_after),
+    ] {
+        let Some(len) = given else { continue };
         let v = if len.eq_ignore_ascii_case("none") {
             Value::Null
         } else {
@@ -120,7 +148,25 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
                 }
             }
         };
-        body.insert("archive_after_days".into(), v);
+        body.insert(field.into(), v);
+    }
+    if let Some(mb) = &a.file_max_mb {
+        let v = match mb.trim().parse::<u32>() {
+            Ok(n) if n > 0 => Value::from(n),
+            _ if mb.eq_ignore_ascii_case("none") => Value::Null,
+            _ => {
+                return Err(Fail::new(format!(
+                    "can't read {mb:?}; give a number of MB, like 20, or none"
+                )));
+            }
+        };
+        body.insert("file_max_mb".into(), v);
+    }
+    if let Some(on) = &a.expand_subtasks {
+        body.insert(
+            "expand_subtasks".into(),
+            on.eq_ignore_ascii_case("on").into(),
+        );
     }
     for (field, given) in [
         ("open_in", &a.open_in),
