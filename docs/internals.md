@@ -13,7 +13,9 @@ is an interest, a topic is a project.
   key stays put once the space has tasks, since their ids use it. Deleting
   a space deletes its tasks, projects, habits and labels. Leave the space
   out of a query for the All view.
-- **Projects**: in a space, with status and progress (done over live tasks).
+- **Projects**: in a space, with status and progress (done over live tasks),
+  and an optional `color` like an interest's; with none (`""`) it takes its
+  main interest's.
 - **Tasks**: title, markdown description, status (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`), priority (0 none, 1 urgent, 2 high,
   3 medium, 4 low), labels, due date, project, and one level of subtasks.

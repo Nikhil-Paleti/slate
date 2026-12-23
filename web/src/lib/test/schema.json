@@ -80,6 +80,7 @@
   },
   "project": {
     "archived_at": null,
+    "color": "",
     "deleted": false,
     "description": "",
     "interest_id": null,

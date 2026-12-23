@@ -101,6 +101,8 @@ export interface Project extends Base {
   name: string;
   description: string;
   status: ProjectStatus;
+  /** One of mica's label hues, or '' to take its main area's (see color.ts). */
+  color: string;
   position: string;
   /** When it was archived (Unix ms), or null while live. */
   archived_at: number | null;
@@ -324,6 +326,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       name: '',
       description: '',
       status: 'planned',
+      color: '',
       position: '',
       archived_at: null,
       closed: null,
