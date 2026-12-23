@@ -369,6 +369,8 @@ describe('list screen', () => {
     expect(s.ui.open).toBe('i1');
     s.ui.subtasks = 'nested';
     s.ui.save();
+    // Done has finished opening, so unmounting cuts no motion short.
+    await new Promise((r) => setTimeout(r, 300));
     unmount(list);
   });
 
