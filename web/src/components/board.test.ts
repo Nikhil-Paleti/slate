@@ -13,12 +13,11 @@ describe('board', () => {
   it('draws a column per priority and opens a card on click', async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'task' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'task' | 'checkitem', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
-    put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-    put('task', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, number: 45 });
-    put('task', 'i2', { space_id: 'w', title: 'Done thing', priority: 2, status: 'done', number: 46 });
+    put('task', 'i1', { title: 'Fix flaky test', priority: 1, old_id: 'WRK-45' });
+    put('task', 'i2', { title: 'Done thing', priority: 2, status: 'done', old_id: 'WRK-46' });
     put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
     const session = new Session({
       storage: localStorage,
@@ -70,11 +69,10 @@ describe('board', () => {
   it("adds a task from a column's + or an empty column", async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'project', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'project', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
-    put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-    put('project', 'wm', { space_id: 'w', name: 'WM', position: 'a' });
+    put('project', 'wm', { name: 'WM', position: 'a' });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -108,13 +106,12 @@ describe('board', () => {
   it('carries subtasks inside the parent card, to tick there', async () => {
     const server = fakeServer();
     let t = 1000;
-    const put = (entity: 'space' | 'task', id: string, fields: Record<string, unknown>) => {
+    const put = (entity: 'task', id: string, fields: Record<string, unknown>) => {
       for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
     };
-    put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-    put('task', 'p', { space_id: 'w', title: 'Profile the decoder', status: 'todo', number: 4 });
-    put('task', 'k1', { space_id: 'w', title: 'Capture a trace', status: 'in_progress', parent_id: 'p', number: 5 });
-    put('task', 'k2', { space_id: 'w', title: 'Write it up', status: 'done', parent_id: 'p', number: 6 });
+    put('task', 'p', { title: 'Profile the decoder', status: 'todo', old_id: 'WRK-4' });
+    put('task', 'k1', { title: 'Capture a trace', status: 'in_progress', parent_id: 'p', old_id: 'WRK-5' });
+    put('task', 'k2', { title: 'Write it up', status: 'done', parent_id: 'p', old_id: 'WRK-6' });
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),

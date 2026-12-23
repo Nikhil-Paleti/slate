@@ -14,14 +14,13 @@ import Sidebar from './Sidebar.svelte';
 async function screen() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project' | 'label' | 'checkitem', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'project' | 'label' | 'checkitem', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('label', 'perf', { space_id: 'w', name: 'perf', color: '#4b4acf' });
-  put('project', 'dash', { space_id: 'w', name: 'Perf dashboard' });
-  put('task', 'i1', { space_id: 'w', title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', number: 45 });
-  put('task', 'i2', { space_id: 'w', title: 'Old thing', status: 'done', number: 40 });
+  put('label', 'perf', { name: 'perf', color: '#4b4acf' });
+  put('project', 'dash', { name: 'Perf dashboard' });
+  put('task', 'i1', { title: 'Fix flaky test', priority: 1, labels: ['perf'], project_id: 'dash', old_id: 'WRK-45' });
+  put('task', 'i2', { title: 'Old thing', status: 'done', old_id: 'WRK-40' });
   put('checkitem', 'k1', { task_id: 'i1', text: 'Repro', done: true, position: 'i' });
   put('checkitem', 'k2', { task_id: 'i1', text: 'Fix', done: false, position: 'r' });
   const session = new Session({
@@ -176,7 +175,7 @@ describe('list screen', () => {
 
   it('shows an empty topic as a place to add the first task', async () => {
     const s = await screen();
-    s.session.replica.create('project', { space_id: 'w', name: 'Empty one', status: 'active', position: 'z' });
+    s.session.replica.create('project', { name: 'Empty one', status: 'active', position: 'z' });
     const empty = [...s.session.replica.projects.values()].find((p) => p.name === 'Empty one')!;
     s.ui.showProject(empty.id);
     s.ui.layout = 'list';
@@ -197,7 +196,7 @@ describe('list screen', () => {
 
   it("switches a topic's page between its tasks and its notes", async () => {
     const s = await screen();
-    s.session.replica.create('task', { space_id: 'w', title: 'Link to the spec', kind: 'note', project_id: 'dash', position: 'a' });
+    s.session.replica.create('task', { title: 'Link to the spec', kind: 'note', project_id: 'dash', position: 'a' });
     s.ui.showProject('dash');
     s.ui.layout = 'list';
     const target = document.createElement('div');
@@ -305,7 +304,7 @@ describe('list screen', () => {
   it('nests subtasks under their parent, folds them, and can list them separately', async () => {
     const s = await screen();
     s.ui.showInbox();
-    const kid = s.session.replica.create('task', { space_id: 'w', title: 'Write the repro', parent_id: 'i1', status: 'done' });
+    const kid = s.session.replica.create('task', { title: 'Write the repro', parent_id: 'i1', status: 'done' });
     s.ui.layout = 'list';
     const target = document.createElement('div');
     document.body.append(target);

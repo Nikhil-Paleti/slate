@@ -20,16 +20,15 @@ import type { Interest } from './types';
 /** The same rows as the server's own test (src/areas.rs). */
 function seed() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
-  r.edit('space', 'p', { name: 'Personal', key: 'PER' });
   for (const [id, position] of [['home', 'a'], ['garden', 'b'], ['trips', 'c']] as const) {
     r.edit('interest', id, { name: id, state: 'active', position });
   }
-  r.edit('project', 'shed', { space_id: 'p', name: 'Shed', interest_id: 'home', status: 'active' });
-  r.edit('task', 't-shed', { space_id: 'p', project_id: 'shed' });
-  r.edit('task', 't-both', { space_id: 'p', project_id: 'shed' });
-  r.edit('task', 't-own', { space_id: 'p', interest_id: 'home' });
-  r.edit('task', 't-far', { space_id: 'p' });
-  r.edit('task', 't-loose', { space_id: 'p' });
+  r.edit('project', 'shed', { name: 'Shed', interest_id: 'home', status: 'active' });
+  r.edit('task', 't-shed', { project_id: 'shed' });
+  r.edit('task', 't-both', { project_id: 'shed' });
+  r.edit('task', 't-own', { interest_id: 'home' });
+  r.edit('task', 't-far', { title: 'Far' });
+  r.edit('task', 't-loose', { title: 'Loose' });
   const item = (end: 'project_id' | 'task_id', id: string, area: string) =>
     r.edit('areaitem', areaItemId(id, area), { interest_id: area, [end]: id });
   item('project_id', 'shed', 'garden');
@@ -103,7 +102,6 @@ describe('areas', () => {
         timeentries: r.timeentries.values(),
       },
       sortedInterests(r.interests.values()),
-      'all',
       now,
     );
     const f = (id: string) => facts.get(id)!;

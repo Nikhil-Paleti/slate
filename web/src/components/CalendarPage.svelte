@@ -70,15 +70,15 @@
   /** The day the view is built around. It opens on today each time. */
   let anchor = $state(today(new Date()));
   const dates = $derived(viewDates(view, anchor, screen.weekStart));
-  /** The space's tasks by id, for tracked time: only time on tasks in the space shows. */
-  const tracked = $derived(new Map(screen.spaceTasks.map((t) => [t.id, t])));
+  /** The tasks by id, for tracked time: only time on tasks that show here does. */
+  const tracked = $derived(new Map(screen.liveTasks.map((t) => [t.id, t])));
   const items = $derived<CalendarItem[]>([
-    ...calendarTasks(screen.spaceTasks, dates).map((task) => ({ kind: 'task' as const, task })),
+    ...calendarTasks(screen.liveTasks, dates).map((task) => ({ kind: 'task' as const, task })),
     ...calendarHabits(screen.habits, dates),
     ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
   ]);
   const month = $derived(view === 'month');
-  const byDay = $derived(month ? tasksByDay(screen.spaceTasks, dates) : new Map<string, Task[]>());
+  const byDay = $derived(month ? tasksByDay(screen.liveTasks, dates) : new Map<string, Task[]>());
 
   /** A day's chips: its tasks by id and title. */
   function chips(date: string): MonthGridItem[] {
@@ -86,7 +86,7 @@
   }
 
   /** Open tasks with no plan day: what can be dragged onto the grid. */
-  const unplanned = $derived(screen.spaceTasks.filter((i) => !isClosed(i) && !i.do_on).sort(compareTasks));
+  const unplanned = $derived(screen.liveTasks.filter((i) => !isClosed(i) && !i.do_on).sort(compareTasks));
   const showInbox = $derived(!month && !phone && ui.calendarInbox);
 
   /** What a dragged row carries: the task's id, under slate's own type. */
@@ -272,7 +272,6 @@
                 home={screen.homeOf(task)?.name}
                 progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
-                showSpace={screen.space === 'all'}
                 now={screen.now}
                 onselect={() => (ui.selected = task.id)}
                 onopen={() => (ui.open = task.id)}

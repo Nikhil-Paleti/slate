@@ -4,10 +4,8 @@
 
 import { inNothing, taskAreas, type AreaRows } from './areas';
 import type { AgentEdit } from './persist';
-import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus, type Space } from './types';
+import { isNote, type Task, type TaskStatus, type Priority, type Project, type ProjectStatus } from './types';
 
-/** A space id, or every space at once. */
-export type SpaceChoice = string | 'all';
 /** Frame groups a project's list by the frames its cards sit in on its canvas, and topic an area's by its topics. */
 export type GroupBy = 'status' | 'priority' | 'frame' | 'topic';
 
@@ -113,10 +111,9 @@ export function dayLabel(ms: number, now = new Date()): string {
   return d.toLocaleDateString('en-US', thisYear ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-/** "WRK-41", or "WRK-…" until the server numbers it. */
-export function taskKey(i: Task, spaces: ReadonlyMap<string, Space>): string {
-  const key = (i.space_id && spaces.get(i.space_id)?.key) || '?';
-  return `${key}-${i.number ?? '…'}`;
+/** A task's id as the app shows it: the one it had before random ids if it had one, else its own. */
+export function taskKey(i: Task): string {
+  return i.old_id ?? i.short_id ?? '…';
 }
 
 /** "now", "2m", "3h", "4d" since a Unix ms. */
@@ -134,18 +131,9 @@ export function sinceText(ms: number, now = Date.now()): string {
   return a === 'now' ? 'just now' : `${a} ago`;
 }
 
-/** Live rows in a space choice, sorted by position. */
-export function visible<T extends { deleted: boolean; position: string; space_id?: string | null }>(
-  rows: Iterable<T>,
-  space: SpaceChoice,
-): T[] {
-  return [...rows]
-    .filter((r) => !r.deleted && (space === 'all' || r.space_id === space))
-    .sort((a, b) => cmp(a.position, b.position));
-}
-
-export function sortedSpaces(spaces: Iterable<Space>): Space[] {
-  return [...spaces].filter((s) => !s.deleted).sort((a, b) => cmp(a.position, b.position) || cmp(a.name, b.name));
+/** Live rows, sorted by position. */
+export function visible<T extends { deleted: boolean; position: string }>(rows: Iterable<T>): T[] {
+  return [...rows].filter((r) => !r.deleted).sort((a, b) => cmp(a.position, b.position));
 }
 
 /** Fields an agent sets this soon after making a task are part of making it. */
@@ -168,16 +156,9 @@ export function agentMarks(edits: Iterable<AgentEdit>): Map<string, AgentEdit[]>
   return out;
 }
 
-/** Ids of deleted spaces, whose tasks stay out of the All view. */
-export function deletedSpaces(spaces: Iterable<Space>): Set<string> {
-  return new Set([...spaces].filter((s) => s.deleted).map((s) => s.id));
-}
-
-/** Tasks in a space, live only, no notes, and none from a deleted space. */
-export function tasksIn(tasks: Iterable<Task>, space: SpaceChoice, gone: ReadonlySet<string> = new Set()): Task[] {
-  return [...tasks].filter(
-    (t) => !t.deleted && !isNote(t) && (space === 'all' || t.space_id === space) && !(t.space_id && gone.has(t.space_id)),
-  );
+/** Live tasks, no notes. */
+export function tasksOnly(tasks: Iterable<Task>): Task[] {
+  return [...tasks].filter((t) => !t.deleted && !isNote(t));
 }
 
 /** A project's live notes, open then done, each in the person's own order. */
@@ -192,7 +173,7 @@ export interface NoteGroup {
 }
 
 /**
- * Every note in an area, in the space showing: open ones under each of
+ * Every note in an area: open ones under each of
  * `projects` (the topics its page lists, in that order) that has any, then
  * the ones in none of those; and the done ones together. A topic in several
  * areas brings its notes to each, as it does its tasks.
@@ -201,13 +182,10 @@ export function interestNotesIn(
   tasks: Iterable<Task>,
   interestId: string,
   projects: readonly Project[],
-  space: SpaceChoice,
-  gone: ReadonlySet<string>,
   r: AreaRows,
 ): { groups: NoteGroup[]; done: Task[] } {
   const shown = new Set(projects.map((p) => p.id));
   const { open, done } = splitNotes(tasks, (t) => {
-    if ((t.space_id && gone.has(t.space_id)) || (space !== 'all' && t.space_id !== space)) return false;
     if (t.project_id && shown.has(t.project_id)) return true;
     // Notes in an archived topic went with it.
     const topic = t.project_id ? r.projects.get(t.project_id) : undefined;
@@ -413,7 +391,6 @@ const FIELD_NAMES: Record<string, string> = {
   interest_id: 'Area',
   project_id: 'Topic',
   parent_id: 'Parent',
-  space_id: 'Space',
   position: 'Order',
   deleted: 'Deleted',
   name: 'Name',
