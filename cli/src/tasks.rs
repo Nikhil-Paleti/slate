@@ -7,7 +7,7 @@ use crate::out::{Done, Fail, table};
 use crate::quickadd;
 use crate::resolve::{self, enc};
 use crate::view::{self, Names};
-use crate::{Ctx, dates};
+use crate::{Ctx, dates, plan};
 
 /// Statuses `slate ls` shows unless told otherwise.
 const OPEN: &str = "backlog,todo,in_progress";
@@ -239,11 +239,10 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// The quick-add line: title plus !priority #label @topic and a due day.
+    /// The quick-add line: title, 45m, fri, !priority, #label, @topic.
     text: Vec<String>,
 
-    /// backlog, todo, in_progress, done or canceled. Default: todo with an
-    /// estimate, backlog without one.
+    /// backlog, todo (default), in_progress, done or canceled.
     #[arg(long)]
     status: Option<String>,
 
@@ -251,11 +250,11 @@ pub struct AddArgs {
     #[arg(short, long, value_name = "LENGTH")]
     estimate: Option<String>,
 
-    /// The day to work on it: today, fri, next mon, dec 24.
+    /// The day to do it: today, fri, next mon, dec 24.
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
-    /// The time to work on it: 10:00, 9:30 or 3pm. Without --on it's today.
+    /// The time to do it: 10:00, 9:30 or 3pm. Without --on it's today.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
 
@@ -271,7 +270,7 @@ pub struct AddArgs {
     #[arg(long, alias = "project")]
     topic: Option<String>,
 
-    /// Due day: today, fri, next mon, dec 24, 2026-12-24.
+    /// The deadline: today, fri, next mon, dec 24, 2026-12-24.
     #[arg(long, value_name = "DAY")]
     due: Option<String>,
 
@@ -288,9 +287,8 @@ pub struct AddArgs {
     #[arg(short, long)]
     description: Option<String>,
 
-    /// Add a note instead: something to keep on a topic or a space,
-    /// like a link or an idea. A note has no priority, due day, estimate
-    /// or subtasks, and stays out of task lists.
+    /// Save a note instead: something to keep, like a link or an idea. A
+    /// note needs no estimate or day, and has no priority or subtasks.
     #[arg(long, conflicts_with_all = ["estimate", "on", "at", "priority", "due", "parent"])]
     note: bool,
 }
@@ -323,7 +321,17 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let topics = resolve::topics(ctx)?;
     let today = dates::today();
 
-    let mut parsed = quickadd::parse(&text, &labels, &topics, today);
+    let spaces = crate::spaces::all(ctx)?;
+    let mut parsed = quickadd::parse(
+        &text,
+        &quickadd::Known {
+            labels: &labels,
+            topics: &topics,
+            spaces: &spaces,
+            today,
+            note: a.note,
+        },
+    );
     if parsed.title.trim().is_empty() {
         return Err(format!("the {what} needs a title").into());
     }
@@ -362,20 +370,30 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         Some(s) => Some(view::status(s).ok_or_else(|| Fail::new(format!("unknown status {s:?}")))?),
         None => None,
     };
-    let estimate = match &a.estimate {
-        Some(e) => Some(crate::estimate::minutes(e)?),
-        None => None,
+    if let Some(e) = &a.estimate {
+        parsed.estimate = Some(crate::estimate::minutes(e)?);
+    }
+    if let Some(t) = &a.at {
+        parsed.do_at = dates::at_flag(t)?;
+    }
+    if let Some(d) = &a.on {
+        parsed.do_on = dates::flag(d, today)?;
+    }
+    if parsed.do_at.is_some() && parsed.do_on.is_none() {
+        parsed.do_on = Some(today);
+    }
+    let in_spaces = match &parsed.space {
+        Some(id) if a.space.is_empty() => vec![id.clone()],
+        _ => crate::spaces::ids(ctx, &a.space)?,
     };
-    let mut do_on = match &a.on {
-        Some(d) => dates::flag(d, today)?,
-        None => None,
-    };
-    let do_at = match &a.at {
-        Some(t) => dates::at_flag(t)?,
-        None => None,
-    };
-    if do_at.is_some() && do_on.is_none() {
-        do_on = Some(today);
+    // A subtask is part of its parent's plan, and closed work needs none.
+    let open = !matches!(status, Some("done" | "canceled"));
+    let mut note = a.note;
+    if !note && parent.is_none() && open {
+        match plan::complete(parsed.estimate, parsed.do_on, today, ctx.out.json)? {
+            Some((e, d)) => (parsed.estimate, parsed.do_on) = (Some(e), Some(d)),
+            None => note = true,
+        }
     }
 
     let mut body = json!({
@@ -390,26 +408,19 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(s) = status {
         body["status"] = json!(s);
     }
-    if let Some(m) = estimate {
-        body["estimate"] = json!(m);
-    }
-    if let Some(d) = do_on {
-        body["do_on"] = json!(d.to_string());
-    }
-    if let Some(t) = do_at {
-        body["do_at"] = json!(t);
+    if !note {
+        body["estimate"] = json!(parsed.estimate);
+        body["do_on"] = json!(parsed.do_on.map(|d| d.to_string()));
+        body["do_at"] = json!(parsed.do_at);
     }
     if let Some(d) = &a.description {
         body["description"] = json!(d);
     }
-    if !a.space.is_empty() {
-        body["areas"] = json!(crate::spaces::ids(ctx, &a.space)?);
+    if !in_spaces.is_empty() {
+        body["areas"] = json!(in_spaces);
     }
-    if a.note {
+    if note {
         body["kind"] = json!("note");
-        if parsed.priority.is_some() || parsed.due.is_some() {
-            return Err("a note takes no priority or due day".into());
-        }
     }
     let task = if parsed.new_labels.is_empty() {
         ctx.api.post("/api/tasks", &body)?
@@ -423,7 +434,8 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let st = ctx.style;
     ctx.out.show(&task, || {
         let row = view::row(st, &task, &names, today);
-        let mut out = format!("Added {}", table(&[row]));
+        let what = if note { "Added note" } else { "Added" };
+        let mut out = format!("{what} {}", table(&[row]));
         let opened = task["reopened"].as_array().into_iter().flatten();
         for name in opened.filter_map(Value::as_str) {
             out.push_str(&format!("\nReopened {}", st.bold(name)));

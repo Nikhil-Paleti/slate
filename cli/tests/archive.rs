@@ -77,7 +77,9 @@ fn a_topic_takes_its_tasks_along() {
 
     // The old words, and a new task, which reopens it.
     s.slate(&["topic", "archive", "home"]).ok();
-    let out = s.slate(&["add", "--topic", "home", "Hang the lamp"]).ok();
+    let out = s
+        .slate(&["add", "--topic", "home", "Hang the lamp 20m today"])
+        .ok();
     assert!(out.ends_with("Reopened Home\n"), "{out}");
     assert_eq!(titles(&s, &[]).len(), 3);
 }
