@@ -3,7 +3,7 @@
   // at a time. Timed tasks are blocks as tall as their estimate; the rest sit
   // in each day's all-day lane. Opening a block opens the task beside it;
   // dragging it plans it for another day and time, and dragging its bottom
-  // edge sets its estimate. Daily habits and those on set weekdays sit in
+  // edge sets its estimate. A task that takes several days has a block on each. Daily habits and those on set weekdays sit in
   // the all-day lane on their days, filled once done;
   // opening one opens it. The grid opens an hour before the day's first block.
   // The month view lists each day's tasks as chips, timed ones first; a chip
@@ -45,9 +45,10 @@
   } from '../lib/calendar';
   import { THEME } from '../lib/color';
   import { habitOn } from '../lib/habits';
+  import { planSpan } from '../lib/plan';
   import type { Screen } from '../lib/screen.svelte';
   import type { Task } from '../lib/types';
-  import { clockLabel, compareTasks, isClosed, today } from '../lib/view';
+  import { clockLabel, compareTasks, daysBetween, isClosed, spanLabel, today } from '../lib/view';
   import TaskRow from './TaskRow.svelte';
   import { quoted } from '../lib/names';
 
@@ -74,7 +75,7 @@
   /** The tasks by id, for tracked time: only time on tasks that show here does. */
   const tracked = $derived(new Map(screen.liveTasks.map((t) => [t.id, t])));
   const items = $derived<CalendarItem[]>([
-    ...calendarTasks(screen.liveTasks, dates).map((task) => ({ kind: 'task' as const, task })),
+    ...calendarTasks(screen.liveTasks, dates).map((on) => ({ kind: 'task' as const, ...on })),
     ...calendarHabits(screen.habits, dates),
     ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates) : []),
   ]);
@@ -137,18 +138,25 @@
     ui.save();
   }
 
-  /** A block dragged to another day or time: plan it there, with an Undo. Only tasks have times. */
+  /** A block dragged to another day or time: plan it there, with an Undo. Only tasks have times. All of a task's days move together. */
   function move(item: CalendarItem, to: { date: string; start: string }) {
     if (item.kind !== 'task') return;
     const i = item.task;
-    const undo = planAt(screen.session.replica, i, to.date, to.start);
-    const day = new Date(`${to.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const undo = planAt(screen.session.replica, i, to.date, to.start, item.date);
+    const span = planSpan(screen.session.replica.tasks.get(i.id)!)!;
+    const day =
+      span.to > span.from
+        ? spanLabel(span)
+        : new Date(`${to.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     ui.say(`Moved ${quoted(i)} to ${day}, ${clockLabel(to.start)}`, undo);
   }
 
-  /** A block's bottom edge dragged: its length is the task's estimate. */
+  /** A block's bottom edge dragged: its length is the task's estimate, or a day's share of it. */
   function resize(item: CalendarItem, minutes: number) {
-    if (item.kind === 'task') setEstimate(screen.session.replica, item.task, minutes);
+    if (item.kind !== 'task') return;
+    const span = planSpan(item.task);
+    const days = span ? daysBetween(span.from, span.to) + 1 : 1;
+    setEstimate(screen.session.replica, item.task, minutes * days);
   }
 
   /** A task, or tracked time, opens its task beside the calendar; a habit opens on the Habits page. */

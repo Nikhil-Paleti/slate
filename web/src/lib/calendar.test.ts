@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, rangeLabel, slotOf, stepDate, tasksByDay, viewDates } from './calendar';
+import { calendarHabits, calendarTasks, calendarTimes, endOf, firstHour, itemId, itemSlot, rangeLabel, slotOf, stepDate, tasksByDay, viewDates } from './calendar';
 import { fromLocalParts } from './time';
 import { blank, type Habit, type Task, type TimeEntry } from './types';
 
@@ -42,6 +42,14 @@ describe('calendar', () => {
     expect(slotOf(task('e', {}))).toBeNull();
   });
 
+  it('has a task that takes several days on each one shown, for an even share', () => {
+    const shed = task('shed', { do_on: '2026-12-19', do_until: '2026-12-22', do_at: '10:00', estimate: 360 });
+    const shown = calendarTasks([shed], viewDates('week', '2026-12-23'));
+    expect(shown.map((i) => i.date)).toEqual(['2026-12-21', '2026-12-22']);
+    expect(itemSlot({ kind: 'task', ...shown[0]! })).toEqual({ date: '2026-12-21', start: '10:00', minutes: 90 });
+    expect([...tasksByDay([shed], viewDates('month', '2026-12-15')).keys()]).toEqual(['2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22']);
+  });
+
   it('keeps the open tasks that land on the days shown', () => {
     const shown = calendarTasks(
       [
@@ -54,7 +62,7 @@ describe('calendar', () => {
       ],
       viewDates('week', '2026-12-23'),
     );
-    expect(shown.map((i) => i.id)).toEqual(['in', 'due']);
+    expect(shown.map((i) => i.task.id)).toEqual(['in', 'due']);
   });
 
   it('lists the open tasks on each day of a month, timed ones first', () => {
@@ -128,12 +136,12 @@ describe('calendar', () => {
 
   it('opens the grid an hour before the earliest timed block', () => {
     const items = [
-      { kind: 'task' as const, task: task('a', { do_on: '2026-12-21', do_at: '13:00' }) },
-      { kind: 'task' as const, task: task('b', { do_on: '2026-12-22', do_at: '09:15' }) },
-      { kind: 'task' as const, task: task('c', { do_on: '2026-12-22' }) },
+      { kind: 'task' as const, date: '2026-12-21', task: task('a', { do_on: '2026-12-21', do_at: '13:00' }) },
+      { kind: 'task' as const, date: '2026-12-22', task: task('b', { do_on: '2026-12-22', do_at: '09:15' }) },
+      { kind: 'task' as const, date: '2026-12-22', task: task('c', { do_on: '2026-12-22' }) },
     ];
     expect(firstHour(items)).toBe('08:00');
     expect(firstHour([items[2]!])).toBeUndefined();
-    expect(firstHour([{ kind: 'task', task: task('d', { do_on: '2026-12-22', do_at: '00:30' }) }])).toBe('00:00');
+    expect(firstHour([{ kind: 'task', date: '2026-12-22', task: task('d', { do_on: '2026-12-22', do_at: '00:30' }) }])).toBe('00:00');
   });
 });

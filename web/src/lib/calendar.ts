@@ -1,10 +1,12 @@
 // What the Calendar shows: the days of a view, and each task on them. A task
 // sits on its plan day (do_on), at its time (do_at) as a block as tall as its
-// estimate, or in the day's all-day lane when it has no time. A task with no
+// estimate, or in the day's all-day lane when it has no time. One that takes
+// several days is on each of them, at its time, for an even share. A task with no
 // plan day sits on its due day, all day. Notes, done and canceled tasks drop off.
 // Daily habits, and those that ask for set weekdays, sit in the all-day lane on their days.
 
 import { addDays, scheduledOn, weekday } from './habits';
+import { dayShare, onDay, planSpan } from './plan';
 import type { WeekDay } from './settings';
 import { isLive, localParts } from './time';
 import { isNote, type Habit, type Task, type TimeEntry } from './types';
@@ -50,10 +52,7 @@ export function stepDate(view: CalendarView, anchor: string, by: -1 | 1, start: 
 /** The open tasks on each day, for the month view: timed ones first, by time, then the rest by title. */
 export function tasksByDay(tasks: Iterable<Task>, dates: readonly string[]): Map<string, Task[]> {
   const days = new Map<string, Task[]>();
-  for (const t of calendarTasks(tasks, dates)) {
-    const d = slotOf(t)!.date;
-    days.set(d, [...(days.get(d) ?? []), t]);
-  }
+  for (const { task, date } of calendarTasks(tasks, dates)) days.set(date, [...(days.get(date) ?? []), task]);
   const at = (t: Task) => slotOf(t)!.start ?? '99:99';
   for (const list of days.values()) list.sort((a, b) => at(a).localeCompare(at(b)) || a.title.localeCompare(b.title));
   return days;
@@ -66,20 +65,20 @@ export interface Slot {
   minutes?: number;
 }
 
-export function slotOf(i: Task): Slot | null {
-  if (i.do_on) return i.do_at ? { date: i.do_on, start: i.do_at, minutes: i.estimate ?? DEFAULT_MINUTES } : { date: i.do_on };
-  if (i.due) return { date: i.due };
-  return null;
+/** Its slot on `date`, one of the days it's planned for: its first unless said. */
+export function slotOf(i: Task, date = i.do_on ?? i.due): Slot | null {
+  if (!date) return null;
+  if (!i.do_on || !i.do_at) return { date };
+  return { date, start: i.do_at, minutes: i.estimate === null ? DEFAULT_MINUTES : Math.max(1, dayShare(i)) };
 }
 
-/** The live, open tasks that land on one of `dates`. */
-export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): Task[] {
-  const shown = new Set(dates);
-  const out: Task[] = [];
-  for (const i of tasks) {
-    if (i.deleted || isNote(i) || isClosed(i)) continue;
-    const slot = slotOf(i);
-    if (slot && shown.has(slot.date)) out.push(i);
+/** The live, open tasks that land on `dates`, once for each of those they're on. */
+export function calendarTasks(tasks: Iterable<Task>, dates: readonly string[]): { task: Task; date: string }[] {
+  const out: { task: Task; date: string }[] = [];
+  for (const task of tasks) {
+    if (task.deleted || isNote(task) || isClosed(task)) continue;
+    const span = planSpan(task);
+    for (const date of dates) if (span ? onDay(span, date) : task.due === date) out.push({ task, date });
   }
   return out;
 }
@@ -97,9 +96,9 @@ export function rangeLabel(dates: readonly string[], view?: CalendarView, short 
   return `${day(first, { month: 'short', day: 'numeric' })} – ${day(last, sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}, ${last.slice(0, 4)}`;
 }
 
-/** One thing on the grid: a task, a habit on one of its days, or the part of a tracked span on one day. */
+/** One thing on the grid: a task or a habit on one of its days, or the part of a tracked span on one day. */
 export type CalendarItem =
-  | { kind: 'task'; task: Task }
+  | { kind: 'task'; task: Task; date: string }
   | { kind: 'habit'; habit: Habit; date: string }
   | { kind: 'time'; entry: TimeEntry; task: Task; date: string; start: string; minutes: number };
 
@@ -143,6 +142,7 @@ export function calendarHabits(habits: Iterable<Habit>, dates: readonly string[]
   return out;
 }
 
+/** An item's id. A task's is the same on each of its days, so all of them show when it's open. */
 export function itemId(item: CalendarItem): string {
   if (item.kind === 'task') return item.task.id;
   if (item.kind === 'time') return `${item.entry.id}@${item.date}`;
@@ -150,7 +150,7 @@ export function itemId(item: CalendarItem): string {
 }
 
 export function itemSlot(item: CalendarItem): Slot {
-  if (item.kind === 'task') return slotOf(item.task)!;
+  if (item.kind === 'task') return slotOf(item.task, item.date)!;
   if (item.kind === 'time') return { date: item.date, start: item.start, minutes: item.minutes };
   return { date: item.date };
 }
