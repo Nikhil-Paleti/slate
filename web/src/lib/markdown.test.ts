@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown as md } from './markdown';
+import { renderMarkdown as md, setTick } from './markdown';
 
 describe('renderMarkdown', () => {
   it('renders the common pieces', () => {
@@ -56,6 +56,23 @@ describe('renderMarkdown', () => {
   it('stops nesting before it gets too deep', () => {
     expect(md('>'.repeat(50000)).length).toBeLessThan(60000 * 5);
     expect(md(Array.from({ length: 300 }, (_, n) => `${' '.repeat(n * 2)}- x`).join('\n'))).toContain('x');
+  });
+
+  it('ticks the one task a box stands for, wherever it is', () => {
+    const src = 'Do\r\n- [ ] one **b** "q"\r\n\r\n  1. [x] two\n> - [ ] one\n>   - [X] deep\n```\n- [ ] code\n```\n- [ ] last';
+    const html = md(src, true);
+    expect(html).toContain('<input type="checkbox" data-line="1" aria-label="one b &quot;q&quot;"> one <strong>b</strong>');
+    expect([...html.matchAll(/data-line="(\d+)"/g)].map((m) => m[1])).toEqual(['1', '3', '4', '5', '9']);
+    expect(html).not.toContain('disabled');
+    const lines = src.split(/\r?\n/);
+    for (const [, n, checked] of html.matchAll(/data-line="(\d+)"[^>]*?( checked)?>/g)) {
+      const now = setTick(src, Number(n), !checked);
+      const changed = now.split(/\r?\n/).flatMap((l, i) => (l === lines[i] ? [] : [i]));
+      expect(changed).toEqual([Number(n)]);
+      expect(now.length).toBe(src.length);
+    }
+    // A line with no task on it stays as it is.
+    for (const n of [0, 2, 99]) expect(setTick(src, n, true)).toBe(src);
   });
 
   it('gets past a heading set in from the edge', () => {
