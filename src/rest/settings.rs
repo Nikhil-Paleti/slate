@@ -1,5 +1,6 @@
 //! `/api/settings`: his settings for planning a day, one row for all his
-//! devices. Every field is null until he sets it; slate has no defaults.
+//! devices. Every field is null until he sets it, or false for a switch;
+//! slate has no defaults.
 
 use axum::extract::State;
 use axum::routing::get;
@@ -17,7 +18,7 @@ pub fn routes() -> Router<Engine> {
     Router::new().route("/api/settings", get(one).patch(patch))
 }
 
-/// The settings, with null for each one he hasn't set.
+/// The settings, with null for each one he hasn't set, and false for a switch.
 pub fn read(c: &Connection) -> rusqlite::Result<Value> {
     let row = c
         .query_row(
@@ -32,6 +33,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
                     "topic_view": r.get::<_, Option<String>>("topic_view")?,
                     "area_view": r.get::<_, Option<String>>("area_view")?,
                     "theme_color": r.get::<_, Option<String>>("theme_color")?,
+                    "expand_subtasks": r.get::<_, bool>("expand_subtasks")?,
                 }))
             },
         )
@@ -40,6 +42,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
         json!({
             "evening_at": null, "week_start": null, "archive_after_days": null,
             "open_in": null, "topic_view": null, "area_view": null, "theme_color": null,
+            "expand_subtasks": false,
         })
     }))
 }
@@ -82,7 +85,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "expand_subtasks": false})
         );
 
         let (status, s) = app
@@ -201,5 +204,19 @@ mod tests {
             .request(Method::PATCH, "/api/settings", Some(theme))
             .await;
         assert_eq!(s["theme_color"], "green");
+
+        let open = json!({"expand_subtasks": true});
+        let (_, s) = app
+            .request(Method::PATCH, "/api/settings", Some(open))
+            .await;
+        assert_eq!(s["expand_subtasks"], true);
+        let (status, _) = app
+            .request(
+                Method::PATCH,
+                "/api/settings",
+                Some(json!({"expand_subtasks": "yes"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 }
