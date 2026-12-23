@@ -203,7 +203,7 @@ describe('phone', () => {
     target.querySelector<HTMLButtonElement>('button[aria-label="New"]')!.click();
     flushSync();
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Task', 'Note', 'Topic', 'Habit', 'Space']);
+    expect(items.map((i) => i.querySelector('.mica-menu-label')?.textContent)).toEqual(['Card', 'Topic', 'Space', 'Habit']);
     items[0]!.click();
     expect(ui.adding).toBe('');
     unmount(comp);

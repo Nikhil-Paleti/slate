@@ -545,7 +545,7 @@ describe('settings', () => {
 });
 
 describe('new-item keys', () => {
-  it('N then T, A or H opens what makes one; C opens quick-add', async () => {
+  it('N then T, S or H opens what makes one; C opens quick-add', async () => {
     const { ui } = await setup();
     ui.showInbox();
     flushSync();
@@ -553,7 +553,7 @@ describe('new-item keys', () => {
     press('h');
     expect(ui.page).toBe('habits');
     press('n');
-    press('a');
+    press('s');
     expect(ui.ask?.kind).toBe('new-space');
     ui.ask = null;
     flushSync();

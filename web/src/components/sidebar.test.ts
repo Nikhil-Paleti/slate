@@ -39,7 +39,7 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
-  it('has one New menu that creates a task, a topic, a habit or a space', async () => {
+  it('has one New menu that creates a card, a topic, a space or a habit', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(buttons.filter((b) => b?.startsWith('New'))).toEqual(['New']);
@@ -51,13 +51,12 @@ describe('sidebar', () => {
       [...i.querySelectorAll('.mica-kbd-cap')].map((c) => c.textContent),
     ]);
     expect(items).toEqual([
-      ['Task', ['C']],
-      ['Note', ['N', 'N']],
+      ['Card', ['C']],
       ['Topic', ['N', 'T']],
+      ['Space', ['N', 'S']],
       ['Habit', ['N', 'H']],
-      ['Space', ['N', 'A']],
     ]);
-    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!.click();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')][1]!.click();
     flushSync();
     expect(ui.ask).toEqual({ kind: 'new-topic', space: null });
     unmount(comp);

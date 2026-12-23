@@ -137,7 +137,7 @@ describe('space page', () => {
 
     target.querySelector<HTMLButtonElement>('[data-task="t2"] .open')!.click();
     expect(ui.open).toBe('t2');
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!.click();
+    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!.click();
     expect(ui.adding).toBe('');
     unmount(comp);
   });
@@ -163,7 +163,7 @@ describe('space page', () => {
 
     screen.filter({ topic: ['flash'], priority: ['1'] });
     flushSync();
-    expect(target.textContent).toContain('No tasks match');
+    expect(target.textContent).toContain('No cards match');
     [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filters')!.click();
     flushSync();
     expect(titles()).toEqual(['Flash attention', 'Quiet one', 'No topic']);
