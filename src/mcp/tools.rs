@@ -358,9 +358,12 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "review",
         title: "Review a period",
-        description: "What got done over some days, like a year (from 2026-01-01) or the last \
-        six months: tasks done and topics finished, by space and then topic, with the \
-        time tracked and how many tasks were canceled. Archived work counts.",
+        description: "How some days went, the past 7 unless you say, beside the ones before: \
+        tasks done and time spent, by space and then topic; how finished work compared with its \
+        estimates; which plans were kept on their day and what kept slipping; and when the owner \
+        works (hours.busiest, and each hour on a 24-hour clock), apart from what each agent did. \
+        Archived work counts. Updates and plans are only known from changes_since on, so don't \
+        read earlier days as idle.",
         schema: history::review_schema,
         writes: false,
         destructive: false,

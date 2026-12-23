@@ -30,10 +30,10 @@ pub fn review_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "from": { "type": "string", "description": "First day, YYYY-MM-DD, like 2026-01-01 for a year." },
-            "to": { "type": "string", "description": "Last day, YYYY-MM-DD, included. Default today." }
+            "from": { "type": "string", "description": "First day, YYYY-MM-DD, like 2026-01-01 for a year. Default: the 7 days up to `to`." },
+            "to": { "type": "string", "description": "Last day, YYYY-MM-DD, included. Default today." },
+            "before": { "type": "string", "description": "First day of the stretch to compare with, as long as this one: 2025-01-01 for last year. Default: the days right before." }
         },
-        "required": ["from"],
         "additionalProperties": false
     })
 }
@@ -128,21 +128,82 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
-/// `review`.
+/// Days a review covers when its first isn't given.
+const REVIEW_DAYS: i64 = 7;
+
+/// `review`: the numbers the Review page shows.
 pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let (days, before) =
-        crate::rest::review::period(args["from"].as_str(), args["to"].as_str(), None)?;
+    let day = |k: &str| args[k].as_str().filter(|s| !s.trim().is_empty());
+    let from = match (day("from"), day("to")) {
+        (Some(from), _) => from.to_owned(),
+        (None, to) => {
+            let to = match to {
+                Some(to) => crate::habits::parse_date(to)
+                    .ok_or_else(|| ToolError("to must be YYYY-MM-DD".into()))?,
+                None => crate::habits::server_today(),
+            };
+            slate_core::dates::add(to, 1 - REVIEW_DAYS).to_string()
+        }
+    };
+    let (days, before) = crate::rest::review::period(Some(&from), day("to"), day("before"))?;
     let only = ctx.spaces.clone();
     ctx.engine
         .db
         .call(move |c| {
             let names = Names::load(c, only.as_deref())?;
             let today = crate::habits::server_today();
-            let out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
+            let mut out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
+            name_tasks(&mut out);
+            busy_hours_only(&mut out["hours"]);
             Ok(out)
         })
         .await
         .map_err(Into::into)
+}
+
+/// Names each task by its short id alone, as the other tools do.
+fn name_tasks(v: &mut Value) {
+    match v {
+        Value::Array(list) => list.iter_mut().for_each(name_tasks),
+        Value::Object(o) => {
+            if let Some(id) = o.remove("short_id") {
+                if id.is_string() {
+                    o.insert("id".into(), id);
+                }
+                if o.get("old_id").is_some_and(Value::is_null) {
+                    o.remove("old_id");
+                }
+            }
+            o.values_mut().for_each(name_tasks);
+        }
+        _ => {}
+    }
+}
+
+/// Each row's hours by the clock, with only those that had something in
+/// them: `{"21": {"updated": 3}}`.
+fn busy_hours_only(hours: &mut Value) {
+    let first = hours["first_hour"].as_u64().unwrap_or(0);
+    let Some(rows) = hours["rows"].as_array_mut() else {
+        return;
+    };
+    for row in rows {
+        for who in ["you", "agents"] {
+            let mut busy = serde_json::Map::new();
+            for (kind, counts) in row[who].take().as_object().into_iter().flatten() {
+                for (n, count) in (0..).zip(counts.as_array().into_iter().flatten()) {
+                    if count != 0 {
+                        let hour = busy.entry(((first + n) % 24).to_string());
+                        hour.or_insert_with(|| json!({}))[kind] = count.clone();
+                    }
+                }
+            }
+            row[who] = busy.into();
+        }
+    }
+    if let Some(hours) = hours.as_object_mut() {
+        hours.remove("first_hour");
+    }
 }
 
 #[cfg(test)]
@@ -184,6 +245,9 @@ mod tests {
         let today = crate::habits::server_today().to_string();
         let r = tool(&app, "review", json!({"from": today})).await;
         assert_eq!(r["done"], 1, "{r}");
+        assert_eq!(r["spaces"][0]["topics"][0]["done"][0]["id"], "00000002");
+        let hour = r["hours"]["rows"][0]["you"].as_object().unwrap();
+        assert!(hour.values().any(|h| h["finished"] == 1), "{r}");
         assert_eq!(r["spaces"][0]["topics"][0]["topic"]["name"], "Launch");
     }
 }
