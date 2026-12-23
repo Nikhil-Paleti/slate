@@ -266,15 +266,6 @@
     return hasViews() && ui.view === 'canvas';
   }
 
-  /**
-   * Whether the page shows the tasks that J, K and Enter act on, as a list, a
-   * board or a canvas. Every other page, and the notes, leaves those keys
-   * alone, so they never move or open a hidden row.
-   */
-  function onTaskList(): boolean {
-    return hasViews() && ui.view !== 'notes';
-  }
-
   function onkeydown(e: KeyboardEvent) {
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
@@ -328,9 +319,8 @@
     else if (key === 'e' && target) archiveTarget(target);
     else if (ui.open && !beside) return; // The panel or the page handles its own keys.
     else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.topic || screen.space)))) {
-      // Notes are one of a page's views, so these leave them for another.
       ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
-    } else if (!onTaskList()) return; // The rest act on the task list.
+    } else if (!hasViews()) return; // The rest act on what's listed, never on a hidden row.
     // The canvas moves and opens its own cards with the arrows and Enter.
     else if (onCanvas() && (key.startsWith('Arrow') || key === 'Enter' || key === 'j' || key === 'k')) return;
     else if (key === 'j' || key === 'ArrowDown' || key === 'k' || key === 'ArrowUp') {

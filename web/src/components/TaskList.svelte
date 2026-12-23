@@ -22,7 +22,6 @@
   import type { GroupBy } from '../lib/view';
   import Board from './Board.svelte';
   import ArchivedList from './ArchivedList.svelte';
-  import NoteList from './NoteList.svelte';
   import TopicHeader from './TopicHeader.svelte';
   import TaskGroups from './TaskGroups.svelte';
   import TopicSpaces from './TopicSpaces.svelte';
@@ -32,17 +31,15 @@
   import { quoted } from '../lib/names';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
-  /** A topic's page has a canvas and notes too; the phone has no room for a board or a canvas. */
+  /** A topic's page has a canvas too; the phone has no room for a board or a canvas. */
   const VIEWS: Option<View>[] = $derived([
     { value: 'list', label: 'List', hint: phone ? undefined : keyHint('L') },
     ...(phone ? [] : [{ value: 'board' as const, label: 'Board', hint: keyHint('B') }]),
     ...(screen.topic && !phone ? [{ value: 'canvas' as const, label: 'Canvas', hint: keyHint('V') }] : []),
-    ...(screen.topic ? [{ value: 'notes' as const, label: 'Notes' }] : []),
   ]);
   const ui = $derived(screen.ui);
-  /** What the bar's switch is on. A phone's tasks are always the list. */
-  const view = $derived<View>(phone && ui.view !== 'notes' ? 'list' : ui.view);
-  const notes = $derived(view === 'notes');
+  /** What the bar's switch is on. A phone always shows the list. */
+  const view = $derived<View>(phone ? 'list' : ui.view);
   /** A topic's canvas: tasks and notes together. */
   const canvas = $derived(view === 'canvas');
 
@@ -63,12 +60,6 @@
         ]
       : [],
   );
-
-  /** The phone's list leaves the view the topic has on a wide screen alone. */
-  function show(next: View) {
-    if (phone) ui.showNotes(next === 'notes');
-    else ui.showAs(next);
-  }
 
   /** What this page's rows can group by: a topic's list can follow the frames on its canvas. */
   const groupings = $derived<Grouping[]>([
@@ -125,12 +116,6 @@
     ui.addTo = null;
     ui.adding = '';
   }
-
-  /** Quick-add as a note, in the topic being looked at. */
-  function newNote() {
-    ui.addTo = null;
-    ui.newNote();
-  }
 </script>
 
 <svelte:window {onkeydown} />
@@ -142,7 +127,7 @@
 {#snippet end()}
   {#if canvas}
     <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-  {:else if !notes}
+  {:else}
     {@render grouping()}
   {/if}
 {/snippet}
@@ -153,11 +138,7 @@
       <!-- A phone's Inbox has one view, so its grouping sits by the title instead of on a row alone. -->
       {#if phone && !screen.topic}{@render grouping()}{/if}
       {#if !phone}
-        {#if notes}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
-        {:else}
-          <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
-        {/if}
+        <Button size="sm" shortcut={keyHint('C')} onclick={newTask}>New card</Button>
       {/if}
       {#if screen.topic}
         <Menu label="Actions for {screen.topic.name}" items={topicMenu(screen, screen.topic, true)} align="end">
@@ -171,7 +152,7 @@
     {/snippet}
     {#snippet below()}
       {#if screen.topic}<TopicSpaces {screen} topic={screen.topic} />{/if}
-      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show} end={phone && !screen.topic ? undefined : end} />
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={(next) => ui.showAs(next)} end={phone && !screen.topic ? undefined : end} />
     {/snippet}
   </PageHeader>
 
@@ -179,16 +160,6 @@
     {#key screen.topic.id}
       <CanvasView {screen} home={{ kind: 'topic', id: screen.topic.id }} name={screen.topic.name} />
     {/key}
-  {:else if notes && screen.topic}
-    <div class="rows">
-      {#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}
-      <NoteList
-        {screen}
-        groups={[{ topic: null, notes: screen.topicNotes }]}
-        name={screen.topic.name}
-        onnew={newNote}
-      />
-    </div>
   {:else if view === 'board'}
     {#if screen.topic}<div class="about">{#key screen.topic.id}<TopicHeader {screen} topic={screen.topic} />{/key}</div>{/if}
     <Board {screen} />

@@ -136,18 +136,16 @@ describe('list screen', () => {
     flushSync();
     expect(s.ui.groupBy).toBe('priority');
 
-    // Notes are one of the views, from the canvas too.
     const view = (name: string) => {
       [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.includes(name))!.click();
       flushSync();
     };
+    // Notes sit in each view, so they have none of their own.
+    expect([...target.querySelectorAll('.view-bar [role="radio"]')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim())).toHaveLength(3);
     view('Canvas');
-    view('Notes');
-    expect(s.ui.pageTab).toBe('notes');
-    expect(target.textContent).toContain('No notes yet');
-    expect(target.querySelector('[data-filter]')).toBeNull();
+    expect(s.ui.layout).toBe('canvas');
     view('List');
-    expect([s.ui.pageTab, s.ui.layout]).toEqual(['tasks', 'list']);
+    expect(s.ui.layout).toBe('list');
 
     const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!;
     add.click();
@@ -195,7 +193,7 @@ describe('list screen', () => {
     unmount(list);
   });
 
-  it("lists a topic's tasks and notes, and its notes alone", async () => {
+  it('lists notes with the tasks, under a heading of their own', async () => {
     const s = await screen();
     s.session.replica.create('task', { title: 'Link to the spec', status: null, topic_id: 'dash', position: 'a' });
     s.ui.showTopic('dash');
@@ -206,42 +204,16 @@ describe('list screen', () => {
     flushSync();
 
     expect(target.textContent).toContain('Fix flaky test');
-    // The list has both, the notes in a group of their own.
-    expect([...target.querySelectorAll('.mica-list-group')].find((g) => g.textContent?.includes('Link to the spec'))!.textContent).toContain('Notes');
-    const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
-    tab('Notes').click();
-    flushSync();
-    expect(s.ui.pageTab).toBe('notes');
-    expect(target.textContent).toContain('Link to the spec');
-    expect(target.textContent).not.toContain('Fix flaky test');
-    // A note's row has no priority, ID or status, only its title and a day.
-    expect(target.querySelector('.mica-priority-icon')).toBeNull();
-    expect(target.textContent).not.toMatch(/WRK-/);
-    expect(target.textContent).not.toContain('New card');
-    // Under Notes, not "Open" like work, and the day says what it is.
-    expect(target.querySelector('.mica-list-group-title')?.textContent).toContain('Notes');
-    expect(target.querySelector('.day')?.textContent).toMatch(/^Edited /);
+    // Notes sit with the tasks, under a heading of their own.
+    const note = [...target.querySelectorAll('[data-task]')].find((r) => r.textContent?.includes('Link to the spec'))!;
+    expect(note.closest('.mica-list-group')?.querySelector('.mica-list-group-title')?.textContent).toBe('Notes');
+    expect(note.querySelector('.mica-priority-icon, .mica-status-icon')).toBeNull();
+    // It has no priority, day or due date, only its title.
+    expect(note.textContent?.trim()).toBe('Link to the spec');
     // Notes drag to change their order.
-    expect(target.querySelector('.mica-list-drag [data-drag-id]')?.textContent).toContain('Link to the spec');
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
-    expect([s.ui.adding, s.ui.addingNote]).toEqual(['', true]);
-
-    // Another topic opens on its tasks.
-    s.ui.showTopic('other');
-    expect(s.ui.pageTab).toBe('tasks');
-    unmount(list);
-  });
-
-  it('says how to make a note when a topic has none', async () => {
-    const s = await screen();
-    s.ui.showTopic('dash');
-    s.ui.pageTab = 'notes';
-    const target = document.createElement('div');
-    document.body.append(target);
-    const list = mount(TaskList, { target, props: { screen: s } });
-    flushSync();
-    expect(target.textContent).toContain('No notes yet');
-    expect(target.querySelector('.mica-empty-state .primary')?.textContent).toContain('New note');
+    expect(note.getAttribute('data-drag-id')).not.toBeNull();
+    note.querySelector<HTMLButtonElement>('.open')!.click();
+    expect(s.session.replica.tasks.get(s.ui.open!)?.title).toBe('Link to the spec');
     unmount(list);
   });
 

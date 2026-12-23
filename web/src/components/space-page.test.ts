@@ -198,61 +198,27 @@ describe('space page', () => {
     unmount(comp);
   });
 
-  it('shows the notes of the space and of its topics, by topic, and adds one', async () => {
-    const { target, ui, comp } = await spacePage((put) => {
+  it('lists the notes of the space and of its topics after their tasks', async () => {
+    const { target, screen, comp } = await spacePage((put) => {
       put('space', 'papers', { name: 'Papers', state: 'active', position: 'b' });
-      put('topic', 'quiet', { name: 'Quiet one', space_id: 'k', status: 'active', position: 'b' });
       put('topic', 'put-away', { name: 'Put away', space_id: 'k', status: 'active', position: 'c', archived_at: 5 });
       put('spaceitem', 'flash-papers', { space_id: 'papers', topic_id: 'flash' });
-      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, old_id: 'PER-5' });
-      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null, old_id: 'WRK-8' });
-      put('task', 'n3', { topic_id: 'flash', title: 'Old draft', status: null, old_id: 'WRK-9' });
-      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', status: null, old_id: 'WRK-10' });
+      put('label', 'l', { name: 'gpu', color: 'blue' });
+      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, labels: ['l'] });
+      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null });
+      put('task', 'n4', { topic_id: 'put-away', title: 'Gone with it', status: null });
     });
-    const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
-    tab('Notes').click();
-    flushSync();
-    expect(ui.pageTab).toBe('notes');
-    expect(target.textContent).toContain('CUTLASS docs');
-    const groups = () => [...target.querySelectorAll('.notes .mica-list-group')];
-    // Only topics with notes show, then the space's own.
-    expect(groups().map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim())).toEqual(['Flash attention', 'No topic']);
-    expect(groups()[0]!.textContent).toContain('Paper link');
-    expect(groups()[0]!.textContent).toContain('Also in Papers');
+    const shown = () => [...target.querySelectorAll('.tasks .mica-list-group')].map((g) => [...g.querySelectorAll('[data-task]')].map((r) => r.getAttribute('data-task')));
+    expect(shown().map((g) => g.at(-1)).filter(Boolean)).toEqual(['n2', 'n1']);
+    expect(target.querySelector('.tasks .mica-list-group')!.textContent).toContain('Also in Papers');
     expect(target.textContent).not.toContain('Gone with it');
-    expect(target.textContent).not.toContain('Tile the softmax');
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New note'))!.click();
-    expect([ui.adding, ui.addingNote]).toEqual(['', true]);
-
-    // Another space opens on its canvas.
-    ui.showSpace('other');
-    expect(ui.pageTab).toBe('canvas');
-    unmount(comp);
-  });
-
-  it('filters its notes by label, and by nothing else', async () => {
-    const { target, ui, screen, comp } = await spacePage((put) => {
-      put('label', 'l', { name: 'gpu', color: '#4b4acf' });
-      put('task', 'n1', { space_id: 'k', title: 'CUTLASS docs', status: null, labels: ['l'], old_id: 'PER-5' });
-      put('task', 'n2', { topic_id: 'flash', title: 'Paper link', status: null, old_id: 'WRK-8' });
-    });
-    screen.filter({ status: ['in_progress'] });
-    ui.showAs('notes');
+    // A filter on one kind leaves only the notes, and one on labels takes both.
+    screen.filter({ status: ['none'] });
     flushSync();
-    const shown = () => [...target.querySelectorAll('.notes [data-task]')].map((n) => n.getAttribute('data-task')).sort();
-    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['label']);
-    // The list's status filter waits for the list.
-    expect(shown()).toEqual(['n1', 'n2']);
-    screen.filter({ ...screen.filters, label: ['l'] });
+    expect(shown().flat()).toEqual(['n2', 'n1']);
+    screen.filter({ label: ['l'] });
     flushSync();
-    expect(shown()).toEqual(['n1']);
-    screen.session.replica.edit('task', 'n1', { labels: [] });
-    flushSync();
-    expect(target.textContent).toContain('No notes match');
-    [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear filter')!.click();
-    flushSync();
-    expect(shown()).toEqual(['n1', 'n2']);
-    expect(screen.filters).toEqual({ status: ['in_progress'] });
+    expect(shown().flat()).toEqual(['n1']);
     unmount(comp);
   });
 

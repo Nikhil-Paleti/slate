@@ -16,7 +16,7 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 /** A canvas belongs to a topic or a space, so elsewhere 'canvas' shows the list. */
 export type Layout = TopicView;
 /** A page's view in the bar's switch. */
-export type View = Layout | 'notes';
+export type View = Layout;
 /** Today, upcoming, the calendar, tasks (the Inbox or one topic), habits, the spaces with their topics, one space, the topics still to sort, the archive, or a review of a period. */
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
@@ -141,38 +141,29 @@ export class Ui {
   /** Subtasks under their parent, or each on its own. */
   subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
-  #notes = $state(false);
-  /** What a topic's or a space's page shows: its notes, or its tasks, which a space can show on a board or its canvas. */
-  get pageTab(): SpaceShown | 'notes' {
-    if (this.#notes) return 'notes';
+  /** What a space's page shows: its lists, a board or its canvas. */
+  get pageTab(): SpaceShown {
     if (this.page !== 'space' || !this.space) return 'tasks';
     return this.#spaceViews[this.space] ?? this.opensIn().space;
   }
-  /** A space remembers the view he left it on. Notes are never what a page opens on. */
-  set pageTab(tab: SpaceShown | 'notes') {
-    this.#notes = tab === 'notes';
-    if (tab === 'notes' || this.page !== 'space' || !this.space) return;
+  /** A space remembers the view he left it on. */
+  set pageTab(tab: SpaceShown) {
+    if (this.page !== 'space' || !this.space) return;
     this.#spaceViews = switched(this.#spaceViews, this.space, tab, this.opensIn().space);
     this.save();
-  }
-  /** Notes or not, where there's no canvas to choose: leaves the space's view as it is. */
-  showNotes(on: boolean): void {
-    this.#notes = on;
   }
   /** A space's page is showing. */
   private get onSpace(): boolean {
     return this.page === 'space' && this.space !== null;
   }
-  /** The view the bar's switch is on: a page's layout, or a topic's or a space's notes. */
+  /** The view the bar's switch is on: the page's layout. */
   get view(): View {
-    if (this.#notes && (this.topic || this.onSpace)) return 'notes';
     if (this.onSpace) return this.pageTab === 'tasks' ? 'list' : this.pageTab;
     return this.layout === 'canvas' && !this.topic ? 'list' : this.layout;
   }
   showAs(view: View): void {
-    this.#notes = view === 'notes';
-    if (this.onSpace && view !== 'notes') this.pageTab = view === 'list' ? 'tasks' : view;
-    else if (view !== 'notes') this.layout = view;
+    if (this.onSpace) this.pageTab = view === 'list' ? 'tasks' : view;
+    else this.layout = view;
     this.save();
   }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
@@ -303,8 +294,6 @@ export class Ui {
   palette = $state(false);
   /** The quick-add box is open, starting with this text. */
   adding = $state<string | null>(null);
-  /** The next quick-add starts as a note. */
-  addingNote = $state(false);
   /**
    * The status or priority the next quick-add starts with, from a board
    * column's +; or a canvas card to link the new one to, put beside it or at `at`.
@@ -414,18 +403,11 @@ export class Ui {
 
   showTopic(id: string): void {
     this.#uncover();
-    if (this.page !== 'tasks' || this.topic !== id) this.#notes = false;
     this.topic = id;
     this.page = 'tasks';
     // A topic sits in Spaces, so that's the phone's tab for it.
     this.tab = 'spaces';
     this.save();
-  }
-
-  /** The quick-add box, starting as a note. */
-  newNote(): void {
-    this.addingNote = true;
-    this.adding = '';
   }
 
   /** A short note in a toast; with `undo`, an Undo button for eight seconds. */
@@ -481,10 +463,7 @@ export class Ui {
   /** One space's own page. */
   showSpace(id: string): void {
     this.#uncover();
-    if (this.page !== 'space' || this.space !== id) {
-      this.editingSpace = false;
-      this.#notes = false;
-    }
+    if (this.page !== 'space' || this.space !== id) this.editingSpace = false;
     this.page = 'space';
     this.tab = 'spaces';
     this.topic = null;

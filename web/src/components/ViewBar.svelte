@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The bar under a page's title, the same on every page that lists tasks:
+  // The bar under a page's title, the same on every page that lists cards:
   // the view at the left, the filters after it, and what the rows are
   // grouped by at the end. Where there's no room for one line, the filters go
   // under the other two, with the whole width to themselves. What still
@@ -65,7 +65,6 @@
 <div class="view-bar" role="group" aria-label="View">
   <div class="line">
     {#if views.length > 1}<SegmentedControl label="View" size="sm" options={views} value={view} onchange={onview} />{/if}
-    <!-- Notes with no labels have nothing to filter by. -->
     {#if filters.length}
       <div class="filters">
         <ChipSet label="Filters" bind:ref={strip}>
@@ -114,7 +113,7 @@
     margin-left: auto;
   }
 
-  /* Four views, five filters and Group take about this much. */
+  /* Three views, six filters and Group take about this much. */
   @container (width < 1000px) {
     .line {
       flex-wrap: wrap;

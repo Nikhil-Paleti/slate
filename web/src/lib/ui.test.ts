@@ -65,13 +65,12 @@ describe('the view a topic or a space opens in', () => {
     expect(again.layout).toBe('canvas');
   });
 
-  it('does the same for spaces, and opens none on its notes', () => {
+  it('does the same for spaces, and keeps the views of topics apart', () => {
     const storage = stored();
     const ui = new Ui(storage);
     ui.showSpace('home');
     expect(ui.pageTab).toBe('canvas');
     ui.pageTab = 'tasks';
-    ui.pageTab = 'notes';
     ui.showSpace('garden');
     expect(ui.pageTab).toBe('canvas');
     ui.showSpace('home');
@@ -82,9 +81,8 @@ describe('the view a topic or a space opens in', () => {
     again.opensIn = opens('canvas', 'tasks');
     again.showSpace('garden');
     expect(again.pageTab).toBe('tasks');
-    // A topic's tasks and notes are apart from it.
     again.showTopic('p');
-    expect(again.pageTab).toBe('tasks');
+    expect(again.view).toBe('canvas');
   });
 
   it('reads only views it has', () => {
