@@ -4,7 +4,7 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn reviews_this_year_by_space_and_topic() {
+fn reviews_the_past_week_by_space_and_topic() {
     let s = Server::new();
     s.api(
         "POST",
