@@ -289,38 +289,38 @@ mod tests {
     async fn setup() -> TestApp {
         let app = TestApp::new().await;
         for (path, body) in [
-            ("/api/spaces", json!({"id": "w", "name": "Work"})),
-            ("/api/spaces", json!({"id": "p", "name": "Personal"})),
+            ("/api/v2/spaces", json!({"id": "w", "name": "Work"})),
+            ("/api/v2/spaces", json!({"id": "p", "name": "Personal"})),
             (
-                "/api/topics",
+                "/api/v2/topics",
                 json!({"id": "launch", "name": "Launch", "spaces": ["w"]}),
             ),
-            ("/api/labels", json!({"id": "ops", "name": "ops"})),
+            ("/api/v2/labels", json!({"id": "ops", "name": "ops"})),
             (
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"id": "t", "title": "Secret plan", "topic_id": "launch", "labels": ["ops"]}),
             ),
             (
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"id": "k", "title": "Secret step", "parent_id": "t"}),
             ),
             (
-                "/api/tasks",
+                "/api/v2/tasks",
                 json!({"id": "o", "title": "Call mom", "spaces": ["p", "w"]}),
             ),
             (
-                "/api/habits",
+                "/api/v2/habits",
                 json!({"id": "h", "name": "Standup", "space_id": "w"}),
             ),
-            ("/api/spaces", json!({"id": "rl", "name": "RL"})),
-            ("/api/spaces", json!({"id": "cu", "name": "CUDA"})),
-            ("/api/tasks/t/checklist", json!({"text": "Secret item"})),
+            ("/api/v2/spaces", json!({"id": "rl", "name": "RL"})),
+            ("/api/v2/spaces", json!({"id": "cu", "name": "CUDA"})),
+            ("/api/v2/tasks/t/checklist", json!({"text": "Secret item"})),
             (
-                "/api/tasks/t/time",
+                "/api/v2/tasks/t/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
             ),
             (
-                "/api/tasks/o/time",
+                "/api/v2/tasks/o/time",
                 json!({"started_at": 1_765_000_000_000_i64, "ended_at": 1_765_000_060_000_i64}),
             ),
         ] {
@@ -330,7 +330,7 @@ mod tests {
         let (status, _) = app
             .request(
                 Method::PUT,
-                "/api/habits/h/checkins/2026-12-01",
+                "/api/v2/habits/h/checkins/2026-12-01",
                 Some(json!({"count": 1})),
             )
             .await;
@@ -406,7 +406,7 @@ mod tests {
             "spaces/w",
         ] {
             let (status, _) = app
-                .request(Method::DELETE, &format!("/api/{at}"), None)
+                .request(Method::DELETE, &format!("/api/v2/{at}"), None)
                 .await;
             assert_eq!(status, StatusCode::NO_CONTENT, "{at}");
         }
@@ -544,7 +544,7 @@ mod tests {
         );
         assert_eq!(count(&app, "SELECT count(*) FROM agent_changes").await, 1);
         // A full pull no longer mentions Work.
-        let (_, pull) = app.get("/api/sync/pull?since=0").await;
+        let (_, pull) = app.get("/api/v2/sync/pull?since=0").await;
         assert!(!pull.to_string().contains("Secret"), "{pull}");
         assert!(!pull.to_string().contains("Work"), "{pull}");
     }
@@ -561,7 +561,7 @@ mod tests {
         let hlc = crate::testutil::hlc_at(1, "phone");
         let (status, body) = app
             .post(
-                "/api/sync/push",
+                "/api/v2/sync/push",
                 json!({"client_id": "phone", "changes": [
                     {"entity": "task", "id": "t", "field": "title", "value": "Secret plan", "hlc": hlc},
                     {"entity": "space", "id": "w", "field": "deleted", "value": false, "hlc": hlc},

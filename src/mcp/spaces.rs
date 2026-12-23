@@ -307,7 +307,7 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::PATCH,
-                "/api/topics/launch",
+                "/api/v2/topics/launch",
                 Some(json!({"space_id": rl["id"]})),
                 &ME,
             )
@@ -397,7 +397,7 @@ mod tests {
         .await;
         assert!(err.contains("\"Rust\" or \"Rust embedded\""), "{err}");
         // Two of one name are never picked between.
-        app.post("/api/spaces", json!({"id": "dup", "name": "cooking"}))
+        app.post("/api/v2/spaces", json!({"id": "dup", "name": "cooking"}))
             .await;
         let err = tool_error(
             &app,

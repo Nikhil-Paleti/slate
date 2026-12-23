@@ -156,7 +156,7 @@ mod tests {
     use serde_json::{Value, json};
 
     async fn order(app: &TestApp, query: &str) -> Vec<String> {
-        let (_, out) = app.get(&format!("/api/tasks?sort=manual&{query}")).await;
+        let (_, out) = app.get(&format!("/api/v2/tasks?sort=manual&{query}")).await;
         let ids = |t: &Value| t["short_id"].as_str().unwrap().to_owned();
         out["tasks"].as_array().unwrap().iter().map(ids).collect()
     }

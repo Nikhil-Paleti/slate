@@ -247,7 +247,7 @@ mod tests {
         let (status, _) = app
             .request_with(
                 Method::PATCH,
-                "/api/tasks/a",
+                "/api/v2/tasks/a",
                 Some(json!({"priority": 3})),
                 &ME,
             )

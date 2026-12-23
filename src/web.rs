@@ -259,7 +259,7 @@ mod tests {
     #[tokio::test]
     async fn unknown_api_paths_stay_json() {
         let app = TestApp::new().await;
-        let (status, body) = app.get("/api/nope").await;
+        let (status, body) = app.get("/api/v2/nope").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"]["code"], "not_found");
         let (status, body) = app.get("/healthz").await;

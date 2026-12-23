@@ -421,7 +421,7 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         app.post(
-            "/api/tasks",
+            "/api/v2/tasks",
             json!({"id": "a1", "title": "Reproduce it", "parent_id": "a",
                    "description": "Steps"}),
         )
@@ -455,7 +455,7 @@ mod tests {
             json!({"id": "c2", "title": "Buy milk", "parent_id": "c", "spaces": ["p"],
                    "status": "done"}),
         ] {
-            app.request_with(Method::POST, "/api/tasks", Some(body), &ME)
+            app.request_with(Method::POST, "/api/v2/tasks", Some(body), &ME)
                 .await;
         }
         let text = |r: &Value| -> Value {
@@ -474,7 +474,7 @@ mod tests {
         // A Personal subtask of a Work task doesn't tell n8n the Work task's id.
         app.request_with(
             Method::POST,
-            "/api/tasks",
+            "/api/v2/tasks",
             Some(json!({"id": "a3", "title": "Pack", "parent_id": "a", "spaces": ["p"]})),
             &ME,
         )

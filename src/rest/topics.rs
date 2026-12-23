@@ -1,4 +1,4 @@
-//! `/api/topics`, with progress computed from their tasks.
+//! `/api/v2/topics`, with progress computed from their tasks.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -16,8 +16,8 @@ use crate::model::Entity;
 
 pub fn routes() -> Router<Engine> {
     Router::new()
-        .route("/api/topics", get(list).post(post))
-        .route("/api/topics/{id}", get(one).patch(patch).delete(delete))
+        .route("/api/v2/topics", get(list).post(post))
+        .route("/api/v2/topics/{id}", get(one).patch(patch).delete(delete))
 }
 
 /// Progress counts every live task in the topic, subtasks included.
@@ -97,7 +97,7 @@ struct ListQuery {
     archived: Option<String>,
 }
 
-/// `GET /api/topics[?status=active][&archived=only]`, in
+/// `GET /api/v2/topics[?status=active][&archived=only]`, in
 /// position order.
 async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiResult<Json<Value>> {
     let show = crate::archive::Show::parse(q.archived.as_deref()).map_err(ApiError::BadRequest)?;
@@ -123,7 +123,7 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
     fetch(&engine, id).await
 }
 
-/// `POST /api/topics` with `name` and its space or spaces.
+/// `POST /api/v2/topics` with `name` and its space or spaces.
 async fn post(
     State(engine): State<Engine>,
     caller: Caller,
@@ -186,7 +186,7 @@ mod tests {
         };
         let set = |field: &str, value: Value, n| json!({"entity": "task", "id": id, "field": field, "value": value, "hlc": at(n)});
         app.post(
-            "/api/sync/push",
+            "/api/v2/sync/push",
             json!({"client_id": "mac", "changes": [
                 set("topic_id", json!("launch"), 1),
                 set("status", json!(status), 2),
@@ -199,11 +199,11 @@ mod tests {
     async fn progress_counts_done_over_live_tasks() {
         let app = TestApp::new().await;
         app.space("a").await;
-        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
+        app.post("/api/v2/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         let (status, p) = app
             .post(
-                "/api/topics",
+                "/api/v2/topics",
                 json!({"id": "launch", "name": "Launch", "status": "active", "spaces": ["a"]}),
             )
             .await;
@@ -218,23 +218,27 @@ mod tests {
         task(&app, "c", "canceled").await;
         task(&app, "d", "in_progress").await;
         let (status, _) = app
-            .request(Method::PATCH, "/api/tasks/b", Some(json!({"kind": "note"})))
+            .request(
+                Method::PATCH,
+                "/api/v2/tasks/b",
+                Some(json!({"kind": "note"})),
+            )
             .await;
         assert_eq!(status, StatusCode::OK);
         task(&app, "b2", "todo").await;
-        let (_, p) = app.get("/api/topics/launch").await;
+        let (_, p) = app.get("/api/v2/topics/launch").await;
         assert_eq!(p["progress"]["done"], 1);
         assert_eq!(p["progress"]["total"], 3);
 
-        let (_, list) = app.get("/api/topics?status=active").await;
+        let (_, list) = app.get("/api/v2/topics?status=active").await;
         assert_eq!(list["topics"].as_array().unwrap().len(), 1);
-        let (_, none) = app.get("/api/topics?status=done").await;
+        let (_, none) = app.get("/api/v2/topics?status=done").await;
         assert_eq!(none["topics"], json!([]));
 
         let (status, p) = app
             .request(
                 Method::PATCH,
-                "/api/topics/launch",
+                "/api/v2/topics/launch",
                 Some(json!({"status": "done"})),
             )
             .await;
@@ -246,11 +250,11 @@ mod tests {
     async fn a_topic_has_no_color_until_it_is_given_one() {
         let app = TestApp::new().await;
         app.space("a").await;
-        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
+        app.post("/api/v2/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         let (_, p) = app
             .post(
-                "/api/topics",
+                "/api/v2/topics",
                 json!({"id": "launch", "name": "Launch", "spaces": ["a"]}),
             )
             .await;
@@ -262,13 +266,13 @@ mod tests {
             let (status, _) = app
                 .request(
                     Method::PATCH,
-                    "/api/topics/launch",
+                    "/api/v2/topics/launch",
                     Some(json!({"color": color})),
                 )
                 .await;
             assert_eq!(status, want, "{color}");
         }
-        let (_, p) = app.get("/api/topics/launch").await;
+        let (_, p) = app.get("/api/v2/topics/launch").await;
         assert_eq!(p["color"], "teal");
     }
 
@@ -277,24 +281,25 @@ mod tests {
         let app = TestApp::new().await;
         app.space("a").await;
         for id in ["w", "p"] {
-            app.post("/api/spaces", json!({"id": id, "name": id})).await;
+            app.post("/api/v2/spaces", json!({"id": id, "name": id}))
+                .await;
         }
         let pos = |v: &Value| v["position"].as_str().unwrap().to_owned();
         let (_, a) = app
-            .post("/api/topics", json!({"name": "A", "spaces": ["a"]}))
+            .post("/api/v2/topics", json!({"name": "A", "spaces": ["a"]}))
             .await;
         let (_, b) = app
-            .post("/api/topics", json!({"name": "B", "spaces": ["a"]}))
+            .post("/api/v2/topics", json!({"name": "B", "spaces": ["a"]}))
             .await;
         assert!(!pos(&a).is_empty() && pos(&a) < pos(&b), "{a} {b}");
         let (_, given) = app
             .post(
-                "/api/topics",
+                "/api/v2/topics",
                 json!({"name": "D", "position": "0", "spaces": ["a"]}),
             )
             .await;
         assert_eq!(pos(&given), "0", "a position given is kept");
-        let (_, spaces) = app.get("/api/spaces").await;
+        let (_, spaces) = app.get("/api/v2/spaces").await;
         let ids: Vec<&str> = spaces["spaces"]
             .as_array()
             .unwrap()
@@ -308,10 +313,10 @@ mod tests {
     async fn a_new_topic_is_active() {
         let app = TestApp::new().await;
         app.space("a").await;
-        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
+        app.post("/api/v2/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         let (_, p) = app
-            .post("/api/topics", json!({"name": "Launch", "spaces": ["a"]}))
+            .post("/api/v2/topics", json!({"name": "Launch", "spaces": ["a"]}))
             .await;
         assert_eq!(p["status"], "active", "as the web app and CLI make it");
     }
@@ -319,17 +324,17 @@ mod tests {
     #[tokio::test]
     async fn a_topic_is_in_one_space_or_more() {
         let app = TestApp::new().await;
-        app.post("/api/spaces", json!({"id": "w", "name": "Work"}))
+        app.post("/api/v2/spaces", json!({"id": "w", "name": "Work"}))
             .await;
         for a in ["a", "b", "c"] {
             app.space(a).await;
         }
         let new = |spaces: Value| json!({"id": "t", "name": "T", "spaces": spaces});
         for bad in [json!([]), json!("a"), json!(["nope"])] {
-            let (status, out) = app.post("/api/topics", new(bad)).await;
+            let (status, out) = app.post("/api/v2/topics", new(bad)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
         }
-        let (status, out) = app.post("/api/topics", json!({"name": "T"})).await;
+        let (status, out) = app.post("/api/v2/topics", json!({"name": "T"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert!(
             out["error"]["message"]
@@ -338,16 +343,16 @@ mod tests {
                 .contains("at least one space"),
             "{out}"
         );
-        let (_, none) = app.get("/api/topics").await;
+        let (_, none) = app.get("/api/v2/topics").await;
         assert_eq!(none["topics"], json!([]), "a refused topic leaves nothing");
 
-        let (status, t) = app.post("/api/topics", new(json!(["b", "a"]))).await;
+        let (status, t) = app.post("/api/v2/topics", new(json!(["b", "a"]))).await;
         assert_eq!(status, StatusCode::CREATED, "{t}");
         assert_eq!(t["spaces"], json!(["b", "a"]), "the first is the main one");
         assert_eq!(t["space_id"], "b");
 
         let patch = async |body: Value| {
-            app.request(Method::PATCH, "/api/topics/t", Some(body))
+            app.request(Method::PATCH, "/api/v2/topics/t", Some(body))
                 .await
         };
         // Another main space, one more, one off; and back, on the same rows.
@@ -369,13 +374,13 @@ mod tests {
         assert_eq!(t["spaces"], json!(["c"]));
         let (status, out) = patch(json!({"spaces": [], "name": "Gone"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{out}");
-        let (_, t) = app.get("/api/topics/t").await;
+        let (_, t) = app.get("/api/v2/topics/t").await;
         assert_eq!(t["name"], "T", "a refused change saves nothing");
 
         // One from before the rule can still be edited, then sorted.
         app.loose_topic("old", "Old").await;
         let edit = async |body: Value| {
-            app.request(Method::PATCH, "/api/topics/old", Some(body))
+            app.request(Method::PATCH, "/api/v2/topics/old", Some(body))
                 .await
         };
         let (status, t) = edit(json!({"name": "Older"})).await;

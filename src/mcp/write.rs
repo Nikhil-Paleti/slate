@@ -759,7 +759,7 @@ mod tests {
             let msg = tool_error(&app, "create_task", args.clone()).await;
             assert!(msg.contains(want), "{args}: {msg}");
         }
-        let (_, list) = app.get("/api/tasks").await;
+        let (_, list) = app.get("/api/v2/tasks").await;
         assert_eq!(
             list["tasks"].as_array().unwrap().len(),
             3,
@@ -931,7 +931,7 @@ mod tests {
         ];
         app.request_with(
             Method::POST,
-            "/api/spaces",
+            "/api/v2/spaces",
             Some(json!({"id": "w", "name": "Work"})),
             &me,
         )
@@ -946,7 +946,7 @@ mod tests {
         .await;
         assert_eq!(r["isError"], false, "{r}");
         let (_, pulled) = app
-            .request_with(Method::GET, "/api/sync/pull", None, &me)
+            .request_with(Method::GET, "/api/v2/sync/pull", None, &me)
             .await;
         let title = pulled["changes"]
             .as_array()
