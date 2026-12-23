@@ -275,6 +275,8 @@ describe('list screen', () => {
     expect(chip('status')!.textContent?.trim()).toBe('Status');
 
     press(chip('status')!);
+    // Each status has its ring, and each priority its bars.
+    expect(document.querySelectorAll('[role="menuitemcheckbox"] .mica-menu-icon .mica-status-icon')).toHaveLength(5);
     pick('Done');
     expect(s.filters).toEqual({ status: ['done'] });
     // The menu stays open for a second one.
