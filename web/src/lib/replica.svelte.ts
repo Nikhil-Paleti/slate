@@ -12,6 +12,7 @@ import {
   ENTITIES,
   blank,
   type SpaceItem,
+  type FileInfo,
   type Change,
   type CheckItem,
   type Checkin,
@@ -59,6 +60,7 @@ export class Replica {
   readonly placements = new SvelteMap<string, Placement>();
   readonly frames = new SvelteMap<string, Frame>();
   readonly spaceitems = new SvelteMap<string, SpaceItem>();
+  readonly files = new SvelteMap<string, FileInfo>();
   /** Spaces past the first, by the id of the topic, task or note they were added to: from `spaceitems`. */
   readonly moreSpaces = new SvelteMap<string, readonly string[]>();
   readonly agentEdits = new SvelteMap<string, AgentEdit>();
@@ -129,6 +131,7 @@ export class Replica {
       placement: this.placements,
       frame: this.frames,
       spaceitem: this.spaceitems,
+      file: this.files,
     };
     return tables[entity] as unknown as SvelteMap<string, Rows[E]>;
   }
