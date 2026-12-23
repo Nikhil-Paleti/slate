@@ -100,6 +100,41 @@ pub fn run(c: &Connection, q: &Query) -> Result<Vec<Value>, String> {
         .collect())
 }
 
+/// A snippet without the pictures in it: `![Kitchen](slate-file:ID)` shows
+/// as Kitchen. One can be cut off at either end of the snippet.
+fn without_pictures(snippet: &str) -> String {
+    const LINK: &str = "](slate-file:";
+    let mut out = String::new();
+    // The end of one that starts before the snippet.
+    let mut rest = match snippet.strip_prefix('…').map(|s| (s, s.find(')'))) {
+        Some((s, Some(end)))
+            if !s[..end].contains(|c: char| c.is_whitespace() || c == '(')
+                && s[..end].contains(|c: char| c.is_ascii_digit()) =>
+        {
+            out.push('…');
+            &s[end + 1..]
+        }
+        _ => snippet,
+    };
+    while let Some(at) = rest.find(LINK) {
+        let words = &rest[..at];
+        match words.rfind("![") {
+            Some(from) => {
+                out.push_str(&words[..from]);
+                out.push_str(&words[from + 2..]);
+            }
+            None => out.push_str(words),
+        }
+        let after = &rest[at + LINK.len()..];
+        rest = after.find(')').map_or("", |end| &after[end + 1..]);
+        if rest.is_empty() && snippet.ends_with('…') {
+            out.push('…');
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The snippet and matched fields, as SQL columns over the matched row.
 fn hit_columns() -> String {
     let mut cols = vec![
@@ -218,7 +253,7 @@ fn tasks(
             out.push((
                 archived,
                 rank,
-                json!({"kind": kind, "task": task, "matched": matched, "snippet": snippet}),
+                json!({"kind": kind, "task": task, "matched": matched, "snippet": without_pictures(&snippet)}),
             ));
         }
     }
@@ -286,7 +321,7 @@ fn topics(
             out.push((
                 archived,
                 rank,
-                json!({"kind": "topic", "topic": topic, "matched": matched, "snippet": snippet}),
+                json!({"kind": "topic", "topic": topic, "matched": matched, "snippet": without_pictures(&snippet)}),
             ));
         }
     }
@@ -299,6 +334,27 @@ mod tests {
     use crate::model::Entity;
     use crate::testutil::TestApp;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_snippet_leaves_pictures_out() {
+        let id = "slate-file:0198c1aa-0000-7000-8000-00000000abcd";
+        for (snippet, want) in [
+            (
+                format!("Sand ![Kitchen **sink**]({id}) then paint"),
+                "Sand Kitchen **sink** then paint",
+            ),
+            (format!("![a]({id}) and ![b]({id})"), "a and b"),
+            (format!("Sand ![Kitchen]({}…", &id[..24]), "Sand Kitchen…"),
+            (
+                "…8000-00000000abcd) then **paint**".into(),
+                "… then **paint**",
+            ),
+            ("…see it) then **paint**".into(), "…see it) then **paint**"),
+            ("no pictures (at all)".into(), "no pictures (at all)"),
+        ] {
+            assert_eq!(super::without_pictures(&snippet), want, "{snippet}");
+        }
+    }
 
     async fn set(app: &TestApp, entity: Entity, id: &str, fields: Value) {
         let id = id.to_owned();

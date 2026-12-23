@@ -370,7 +370,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Update settings",
         description: "Changes the owner's settings: when finished work is archived, when the \
         evening starts, the day weeks start on, how tasks, topics and spaces open, whether \
-        subtasks show without opening their task, and the app's color. \
+        subtasks show without opening their task, how large a picture may be and when an unused \
+        one is removed, and the app's color. \
         Send only what changes; null goes back to the app's own choice. get_context shows them \
         as they are. Change them only when the owner asks.",
         schema: settings::update_settings_schema,
