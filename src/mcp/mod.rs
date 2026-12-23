@@ -21,6 +21,7 @@ mod history;
 pub(crate) mod interests;
 mod links;
 mod names;
+mod order;
 mod projects;
 mod read;
 pub(crate) mod renamed;

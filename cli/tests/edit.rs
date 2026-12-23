@@ -252,3 +252,19 @@ fn new_labels_come_with_the_change_or_not_at_all() {
     assert!(out.contains("#errand"), "{out}");
     assert_eq!(run.stderr(), "Made the new label #bills\n");
 }
+
+#[test]
+fn moves_a_task_among_others() {
+    let s = seed();
+    s.slate(&["move", "PER-2", "--before", "PER-1"]).ok();
+    let ids = || -> Vec<String> {
+        let out = s.api("GET", "/api/tasks?space=p&status=backlog&sort=manual", None);
+        let id = |t: &serde_json::Value| t["identifier"].as_str().unwrap().to_owned();
+        out["tasks"].as_array().unwrap().iter().map(id).collect()
+    };
+    assert_eq!(ids(), ["PER-2", "PER-1"]);
+    let out = s.slate(&["move", "PER-2", "--after", "per-1"]).ok();
+    assert!(out.starts_with("PER-2"), "{out}");
+    assert_eq!(ids(), ["PER-1", "PER-2"]);
+    assert_eq!(s.slate(&["move", "PER-2"]).code(), 2, "says where");
+}

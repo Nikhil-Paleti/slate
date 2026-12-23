@@ -22,13 +22,14 @@ fn where_schema() -> Value {
     s
 }
 
-/// update_task's arguments, without the id: what to change.
+/// update_task's arguments for one task alone: which, and where it goes.
+const ONE_TASK: &[&str] = &["id", "before", "after"];
+
+/// update_task's arguments, without [`ONE_TASK`]: what to change.
 fn set_schema() -> Value {
     let mut s = update_task_schema();
-    s["properties"]
-        .as_object_mut()
-        .expect("properties")
-        .remove("id");
+    let props = s["properties"].as_object_mut().expect("properties");
+    props.retain(|k, _| !ONE_TASK.contains(&k.as_str()));
     if let Some(r) = s["required"].as_array_mut() {
         r.retain(|k| k != "id");
     }
@@ -96,12 +97,13 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         )));
     }
     let set = match &args["set"] {
-        Value::Object(o) if !o.is_empty() && !o.contains_key("id") => args["set"].clone(),
-        Value::Object(o) if o.contains_key("id") => {
+        Value::Object(o) if ONE_TASK.iter().any(|k| o.contains_key(*k)) => {
             return Err(ToolError(
-                "set changes every task the filter matches, so it takes no id".into(),
+                "set changes every task the filter matches, so it takes no id, before or after"
+                    .into(),
             ));
         }
+        Value::Object(o) if !o.is_empty() => args["set"].clone(),
         _ => {
             return Err(ToolError(
                 "set is what to change, as update_task takes it".into(),
