@@ -44,7 +44,7 @@ pub fn create_project_schema() -> Value {
 }
 
 pub fn update_project_schema() -> Value {
-    json!({
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "topic": { "type": "string", "description": "The topic's name or id." },
@@ -60,7 +60,11 @@ pub fn update_project_schema() -> Value {
         },
         "required": ["topic"],
         "additionalProperties": false
-    })
+    });
+    if let Some(props) = schema["properties"].as_object_mut() {
+        props.extend(super::order::topic_props());
+    }
+    schema
 }
 
 pub fn create_label_schema() -> Value {
@@ -201,10 +205,13 @@ pub fn update_project_in(
     if let Some(closed) = args.get("closed") {
         f.insert("closed".into(), closed.clone());
     }
-    if f.is_empty() {
+    if f.is_empty() && !super::order::asked(args) {
         return Err(ToolError("nothing to change".into()));
     }
-    rest::update_in(w, Entity::Project, &id, f)?;
+    if !f.is_empty() {
+        rest::update_in(w, Entity::Project, &id, f)?;
+    }
+    super::order::place_topic_in(w, names, &id, args)?;
     Ok(id)
 }
 
@@ -423,6 +430,17 @@ mod tests {
         assert_eq!(closed[0]["description"], "Shipped");
         let msg = tool_error(&app, "list_topics", json!({"space": "HOME"})).await;
         assert!(msg.contains("no space"), "{msg}");
+        let new = json!({"space": "PER", "name": "Garden", "areas": ["Home"]});
+        tool(&app, "create_topic", new).await;
+        let first = json!({"topic": "Garden", "before": "move"});
+        tool(&app, "update_topic", first).await;
+        let open = flat(&tool(&app, "list_topics", json!({})).await, "topics");
+        assert_eq!((&open[0]["name"], open.len()), (&json!("Garden"), 2));
+        for (other, want) in [("Garden", "itself"), ("Launch", "in that space")] {
+            let bad = json!({"topic": "Garden", "after": other});
+            let msg = tool_error(&app, "update_topic", bad).await;
+            assert!(msg.contains(want), "{msg}");
+        }
         let bad = json!({"topic": "Launch", "color": "#ff0000"});
         let msg = tool_error(&app, "update_topic", bad).await;
         assert!(msg.contains("color"), "{msg}");

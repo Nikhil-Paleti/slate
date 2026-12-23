@@ -322,11 +322,21 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "update_topic",
         title: "Update a topic",
-        description: "Renames a topic or changes its description, areas, color or status, found by name \
+        description: "Renames a topic or changes its description, areas, color, status or place in the owner's order (before or after another), found by name \
         or id, or closes it (closed true) with everything in it when it's finished, or reopens it. Send only what changes.",
         schema: projects::update_project_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "delete_topic",
+        title: "Delete or restore a topic",
+        description: "Deletes a topic by name; restore true brings a deleted one back. Its tasks and notes stay, in no \
+        topic while it's gone. Only when the owner asks to delete it: a topic that's finished \
+        is closed with update_topic.",
+        schema: delete::delete_topic_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "search",
@@ -658,6 +668,7 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_topics" => projects::list_projects(ctx, args).await,
         "create_topic" => projects::create_project(ctx, args).await,
         "update_topic" => projects::update_project(ctx, args).await,
+        "delete_topic" => delete::delete_topic(ctx, args).await,
         "update_settings" => settings::update_settings(ctx, args).await,
         "search" => history::search(ctx, args).await,
         "review" => history::review(ctx, args).await,
@@ -734,6 +745,7 @@ mod tests {
                 "update_checklist_item",
                 "remove_from_canvas",
                 "unlink_tasks",
+                "delete_topic",
                 "delete_space"
             ]
         );

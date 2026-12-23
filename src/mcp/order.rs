@@ -1,4 +1,5 @@
-//! Putting a task before or after another, as dragging it does in the app.
+//! Putting a task or a topic before or after another, as dragging it does
+//! in the app.
 
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
@@ -17,9 +18,83 @@ pub fn props() -> Map<String, Value> {
     props.as_object().cloned().unwrap_or_default()
 }
 
-/// Whether the call moves the task among others.
+/// `before` and `after`, for update_topic.
+pub fn topic_props() -> Map<String, Value> {
+    let props = json!({
+        "before": { "type": "string", "description": "Name or id of a topic in the same space to put this one right before, in the owner's order." },
+        "after": { "type": "string", "description": "Name or id of a topic to put this one right after. Give before or after, not both." }
+    });
+    props.as_object().cloned().unwrap_or_default()
+}
+
+/// Whether the call moves the task or topic among others.
 pub fn asked(args: &Value) -> bool {
     !args["before"].is_null() || !args["after"].is_null()
+}
+
+/// The one the call names to go beside, and how many places below it: 0 for
+/// before, 1 for after. `None` when it moves nothing.
+fn beside(args: &Value) -> Result<Option<(&str, usize)>, ToolError> {
+    match (&args["before"], &args["after"]) {
+        (Value::Null, Value::Null) => Ok(None),
+        (Value::String(t), Value::Null) => Ok(Some((t.as_str(), 0))),
+        (Value::Null, Value::String(t)) => Ok(Some((t.as_str(), 1))),
+        (Value::Null, _) | (_, Value::Null) => Err(ToolError(
+            "before and after each name the one to go beside".into(),
+        )),
+        _ => Err(ToolError("give before or after, not both".into())),
+    }
+}
+
+/// Moves `id` beside `other` in `list`, or answers false when `other` isn't
+/// in it.
+fn move_in(
+    w: &mut LocalWriter<'_>,
+    entity: Entity,
+    list: &[(String, String)],
+    id: &str,
+    other: &str,
+    below: usize,
+) -> Result<bool, ToolError> {
+    let mut others = list.iter().filter(|(i, _)| i != id);
+    let Some(at) = others.position(|(i, _)| i == other) else {
+        return Ok(false);
+    };
+    for (row, position) in crate::order::place_at(list, id, at + below) {
+        w.set(entity, &row, "position", json!(position))?;
+    }
+    Ok(true)
+}
+
+/// Moves a topic among its space's others as `before` or `after` says.
+pub fn place_topic_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    id: &str,
+    args: &Value,
+) -> Result<(), ToolError> {
+    let Some((given, below)) = beside(args)? else {
+        return Ok(());
+    };
+    let space: Option<String> =
+        w.tx()
+            .query_row("SELECT space_id FROM projects WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })?;
+    let other = names.project(given, space.as_deref())?;
+    if other.id == id {
+        return Err(ToolError(format!("{} can't go beside itself", other.name)));
+    }
+    let list = w
+        .tx()
+        .prepare_cached(
+            "SELECT id, position FROM projects WHERE deleted = 0 AND space_id IS ?1
+             ORDER BY position, created_at, id",
+        )?
+        .query_map([&space], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(String, String)>, _>>()?;
+    move_in(w, Entity::Project, &list, id, &other.id, below)?;
+    Ok(())
 }
 
 /// The ids and positions `task` can move among: its siblings if it's a
@@ -52,16 +127,8 @@ pub fn place_in(
     id: &str,
     args: &Value,
 ) -> Result<(), ToolError> {
-    let (given, below) = match (&args["before"], &args["after"]) {
-        (Value::Null, Value::Null) => return Ok(()),
-        (Value::String(t), Value::Null) => (t, 0),
-        (Value::Null, Value::String(t)) => (t, 1),
-        (Value::Null, _) | (_, Value::Null) => {
-            return Err(ToolError(
-                "before and after each take a task's short id".into(),
-            ));
-        }
-        _ => return Err(ToolError("give before or after, not both".into())),
+    let Some((given, below)) = beside(args)? else {
+        return Ok(());
     };
     let find = |c: &Connection, given: &str| -> Result<Value, ToolError> {
         names
@@ -76,21 +143,15 @@ pub fn place_in(
             short(&task)
         )));
     }
-    let mut list = group(w.tx(), &task)?;
-    list.retain(|(i, _)| i != id);
-    let Some(at) = list
-        .iter()
-        .position(|(i, _)| other["id"].as_str() == Some(i.as_str()))
-    else {
+    let list = group(w.tx(), &task)?;
+    let beside = other["id"].as_str().unwrap_or_default();
+    if !move_in(w, Entity::Task, &list, id, beside, below)? {
         return Err(ToolError(format!(
             "{} and {} aren't in the same list: they need the same space, parent and kind, \
              and the same status unless they're subtasks",
             short(&task),
             short(&other)
         )));
-    };
-    for (task, position) in crate::order::place_at(&list, id, at + below) {
-        w.set(Entity::Task, &task, "position", json!(position))?;
     }
     Ok(())
 }
@@ -149,7 +210,7 @@ mod tests {
         for (args, want) in [
             (json!({"id": "PER-1", "after": "PER-1"}), "itself"),
             (json!({"id": "PER-1", "after": "PER-9"}), "no task"),
-            (json!({"id": "PER-1", "after": 2}), "short id"),
+            (json!({"id": "PER-1", "after": 2}), "each name"),
             (
                 json!({"id": "PER-1", "after": "PER-2", "before": "PER-2"}),
                 "not both",

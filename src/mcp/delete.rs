@@ -24,6 +24,19 @@ pub fn delete_task_schema() -> Value {
     })
 }
 
+pub fn delete_topic_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "topic": { "type": "string", "description": "The topic's name or id." },
+            "space": { "type": "string", "description": "Space key, only needed if two topics share the name." },
+            "restore": { "type": "boolean", "description": "true brings a deleted one back with its tasks still in it. Default false." }
+        },
+        "required": ["topic"],
+        "additionalProperties": false
+    })
+}
+
 /// Whether the call asks to bring something back instead of deleting it.
 fn restoring(args: &Value) -> Result<bool, ToolError> {
     match &args["restore"] {
@@ -95,11 +108,81 @@ pub async fn delete_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
 }
 
+/// The deleted topic with this name or id in a space the caller may see: the
+/// last one deleted, if several had the name.
+fn deleted_topic(
+    c: &Connection,
+    names: &Names,
+    given: &str,
+    space: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    let rows: Vec<(String, String)> = c
+        .prepare_cached(
+            "SELECT p.id, p.space_id FROM projects p JOIN spaces s ON s.id = p.space_id
+             WHERE p.deleted = 1 AND s.deleted = 0 AND (?2 IS NULL OR p.space_id = ?2)
+               AND (p.id = ?1 OR lower(p.name) = lower(?1))
+             ORDER BY p.updated_at DESC, p.id",
+        )?
+        .query_map(rusqlite::params![given, space], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows
+        .into_iter()
+        .find(|(_, space)| names.space_key(space).is_some())
+        .map(|(id, _)| id))
+}
+
+/// `delete_topic`.
+pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = restoring(&args)?;
+    let given = args["topic"].as_str().unwrap_or_default().trim().to_owned();
+    if given.is_empty() {
+        return Err(ToolError("topic is required: its name or id".into()));
+    }
+    in_write(ctx, move |w, names| {
+        let space = match args["space"].as_str() {
+            Some(s) => Some(names.space(s)?.id.clone()),
+            None => None,
+        };
+        if restore {
+            let id = deleted_topic(w.tx(), names, &given, space.as_deref())?
+                .ok_or_else(|| ToolError(format!("no deleted topic {given:?}")))?;
+            set_deleted(w, Entity::Project, &id, false)?;
+            return Ok(super::projects::project_view(w.tx(), &id)?);
+        }
+        let topic = names.project(&given, space.as_deref())?;
+        set_deleted(w, Entity::Project, &topic.id, true)?;
+        Ok(json!({ "deleted": topic.name, "id": topic.id }))
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use crate::mcp::test::{seed, tool, tool_as, tool_error};
     use crate::testutil::TestApp;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn a_deleted_topic_comes_back_with_its_tasks() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let out = tool(&app, "delete_topic", json!({"topic": "launch"})).await;
+        assert_eq!(out, json!({"deleted": "Launch", "id": "launch"}));
+        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        assert_eq!(task["title"], "Fix login bug", "its tasks stay");
+        let msg = tool_error(&app, "delete_topic", json!({"topic": "launch"})).await;
+        assert!(msg.starts_with("no topic"), "{msg}");
+        let restore = json!({"topic": "LAUNCH", "restore": true});
+        let back = tool(&app, "delete_topic", restore.clone()).await;
+        assert_eq!(
+            (&back["name"], &back["total"]),
+            (&json!("Launch"), &json!(2))
+        );
+        let msg = tool_error(&app, "delete_topic", restore).await;
+        assert_eq!(msg, "no deleted topic \"LAUNCH\"");
+    }
 
     #[tokio::test]
     async fn a_deleted_task_comes_back_as_it_was() {
