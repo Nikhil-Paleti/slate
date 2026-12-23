@@ -67,6 +67,10 @@ pub enum Command {
         #[command(flatten)]
         about: About,
     },
+    /// Delete a space (asks first unless --yes). Say where its work goes:
+    /// slate space rm Home --move-to Garden, or --with-everything
+    #[command(visible_alias = "delete")]
+    Rm(RmArgs),
     #[command(hide = true)]
     Budget(crate::gone::Args),
     #[command(hide = true)]
@@ -156,6 +160,27 @@ pub fn pick<'a>(spaces: &'a [Value], name: &str) -> Result<&'a Value, Fail> {
                 .join(" or ")
         ))),
     }
+}
+
+#[derive(Debug, Args)]
+pub struct RmArgs {
+    /// Its whole name; the start of it isn't enough here.
+    space: String,
+    /// The space its topics, tasks, notes and habits go to. What's in
+    /// another space too just stays there.
+    #[arg(
+        long,
+        value_name = "SPACE",
+        conflicts_with = "with_everything",
+        required_unless_present = "with_everything"
+    )]
+    move_to: Option<String>,
+    /// Delete the topics, tasks and notes that are only in this space too.
+    #[arg(long)]
+    with_everything: bool,
+    /// Don't ask first.
+    #[arg(short, long)]
+    yes: bool,
 }
 
 /// Which spaces, for `edit`: the whole list, or changes to it.
@@ -315,6 +340,7 @@ pub fn run(ctx: &Ctx, cmd: Command) -> Done {
         Command::Park { space } => set_state(ctx, &space, "someday"),
         Command::Close { space } => set_state(ctx, &space, "archived"),
         Command::Edit { space, name, about } => edit(ctx, &space, name, about),
+        Command::Rm(a) => rm(ctx, a),
         Command::Budget(_) => crate::gone::hours(),
         Command::Rename(_) => crate::gone::rename_space(),
         Command::Week => week(ctx),
@@ -356,6 +382,46 @@ fn add(ctx: &Ctx, name: &str, about: About, active: bool) -> Done {
             state_cell(st, made["state"].as_str().unwrap_or_default())
         )
     });
+    Ok(())
+}
+
+/// `slate space rm`. The server moves or deletes what's in it, in one write.
+fn rm(ctx: &Ctx, a: RmArgs) -> Done {
+    let spaces = all(ctx)?;
+    let name = |s: &Value| s["name"].as_str().unwrap_or_default().to_owned();
+    let gone = spaces
+        .iter()
+        .find(|s| s["id"] == a.space.as_str() || squash(&name(s)) == squash(&a.space))
+        .ok_or_else(|| {
+            Fail::new(format!(
+                "no space is named {:?}, in full; slate spaces lists them",
+                a.space
+            ))
+        })?;
+    let to = a.move_to.as_deref().map(|n| pick(&spaces, n)).transpose()?;
+    if to.is_some_and(|t| t["id"] == gone["id"]) {
+        return Err(Fail::new("--move-to needs another space"));
+    }
+    let st = ctx.style;
+    let (args, goes) = match to {
+        Some(to) => (
+            json!({ "space": gone["id"], "move_to": to["id"] }),
+            format!("its work goes to {}", st.bold(&name(to))),
+        ),
+        None => (
+            json!({ "space": gone["id"], "delete_contents": true }),
+            "the work that was only in it goes too".to_owned(),
+        ),
+    };
+    let named = st.bold(&name(gone));
+    if !a.yes {
+        crate::out::confirm(
+            "slate space rm",
+            &format!("Delete the space {named}? {goes}."),
+        )?;
+    }
+    let done = ctx.api.tool("remove_space", &args)?;
+    ctx.out.show(&done, || format!("Deleted {named}: {goes}"));
     Ok(())
 }
 

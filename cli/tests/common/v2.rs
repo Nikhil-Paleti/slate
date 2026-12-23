@@ -42,6 +42,9 @@ pub async fn layer(req: Request, next: Next) -> Response {
         *req.uri_mut() = p.parse().unwrap();
         return next.run(req).await;
     }
+    if path == "/mcp" {
+        return new_tool(req, next).await;
+    }
     let Some(rest) = path.strip_prefix("/api/v2/") else {
         if path.starts_with("/api/") {
             let m = "slate was updated: update the slate command";
@@ -105,6 +108,22 @@ pub async fn layer(req: Request, next: Next) -> Response {
         answer = flat(&answer);
     }
     (status, axum::Json(new(answer))).into_response()
+}
+
+/// The tools the old server has nothing like answer with what they were
+/// asked, so a test sees that and no more.
+async fn new_tool(req: Request, next: Next) -> Response {
+    let (head, body) = req.into_parts();
+    let bytes = to_bytes(body, usize::MAX).await.unwrap();
+    let call: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let name = &call["params"]["name"];
+    if name == "remove_space" || name == "make_space_from_topic" {
+        let asked = json!({ name.as_str().unwrap(): call["params"]["arguments"] });
+        let content = json!([{"type": "text", "text": asked.to_string()}]);
+        let answer = json!({"jsonrpc": "2.0", "id": 1, "result": {"content": content}});
+        return axum::Json(answer).into_response();
+    }
+    next.run(Request::from_parts(head, Body::from(bytes))).await
 }
 
 async fn read(res: Response) -> (StatusCode, Value) {

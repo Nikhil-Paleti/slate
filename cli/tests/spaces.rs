@@ -294,3 +294,34 @@ fn the_old_words_still_work() {
             .contains("Tile it")
     );
 }
+
+/// What the server does with it is for the server's own tests.
+#[test]
+fn deleting_one_says_where_its_work_goes() {
+    let s = Server::new();
+    s.space("home", "Home");
+    s.space("garden", "Garden");
+    let rm = |args: &[&str]| s.slate(&[&["space", "rm"], args].concat());
+
+    let asked = rm(&["home", "--move-to", "gar", "--yes", "--json"]).json();
+    let want = json!({"space": "home", "move_to": "garden"});
+    assert_eq!(asked, json!({ "remove_space": want }));
+    let asked = rm(&["Home", "--with-everything", "-y", "--json"]).json();
+    let want = json!({"space": "home", "delete_contents": true});
+    assert_eq!(asked, json!({ "remove_space": want }));
+    assert_eq!(
+        rm(&["Home", "--move-to", "Garden", "-y"]).ok(),
+        "Deleted Home: its work goes to Garden\n"
+    );
+
+    for (args, says) in [
+        (&["Home", "-y"][..], "--move-to"),
+        (&["Hom", "--with-everything", "-y"], "in full"),
+        (&["Home", "--move-to", "home", "-y"], "another space"),
+        (&["Home", "--with-everything"], "pass --yes"),
+    ] {
+        let run = rm(args);
+        assert_ne!(run.code(), 0, "{args:?}");
+        assert!(run.stderr().contains(says), "{args:?}: {}", run.stderr());
+    }
+}
