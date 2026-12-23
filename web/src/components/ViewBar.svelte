@@ -1,7 +1,8 @@
 <script lang="ts" generics="V extends string">
   // The bar under a page's title, the same on every page that lists tasks:
   // the view at the left, the filters after it, and what the rows are
-  // grouped by at the end.
+  // grouped by at the end. On a phone the filters go under the other two and
+  // slide sideways, the ones that are on first.
   import { Button, Icon, SegmentedControl, type Option } from 'mica';
   import type { Snippet } from 'svelte';
   import type { FilterKind } from '../lib/filters';
@@ -14,6 +15,7 @@
     view,
     onview,
     filters,
+    phone = false,
     end,
   }: {
     screen: Screen;
@@ -22,18 +24,27 @@
     view: V;
     onview: (view: V) => void;
     filters: readonly FilterKind[];
+    phone?: boolean;
     /** The Group button, or what takes its place. */
     end?: Snippet;
   } = $props();
-  const on = $derived(filters.filter((kind) => screen.filters[kind]?.length).length);
+  const isOn = (kind: FilterKind) => !!screen.filters[kind]?.length;
+  const on = $derived(filters.filter(isOn).length);
+  const shown = $derived(phone ? [...filters.filter(isOn), ...filters.filter((kind) => !isOn(kind))] : filters);
+
+  /** One just turned on moves to the front, so the strip goes back there to show it. */
+  let strip = $state<HTMLElement>();
+  $effect(() => {
+    if (phone && on && strip) strip.scrollLeft = 0;
+  });
 </script>
 
-<div class="view-bar" role="group" aria-label="View">
+<div class="view-bar" class:phone role="group" aria-label="View">
   {#if views.length > 1}<SegmentedControl label="View" size="sm" options={views} value={view} onchange={onview} />{/if}
   {#if filters.length}
-    <div class="filters" role="group" aria-label="Filters">
+    <div class="filters" role="group" aria-label="Filters" bind:this={strip}>
       <span class="mark"><Icon name="filter" size="lg" /></span>
-      {#each filters as kind (kind)}<FilterMenu {screen} {kind} />{/each}
+      {#each shown as kind (kind)}<FilterMenu {screen} {kind} {phone} />{/each}
       {#if on > 1}<Button size="sm" variant="ghost" onclick={() => screen.filter({})}>Clear all</Button>{/if}
     </div>
   {/if}
@@ -55,6 +66,22 @@
     align-items: center;
     gap: var(--mica-space-1) var(--mica-space-2);
     min-width: 0;
+  }
+
+  .phone {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 0;
+  }
+
+  /* The room above and below holds the buttons' taller touch areas, which
+     would make the strip scroll up and down too. */
+  .phone .filters {
+    order: 1;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-block: var(--mica-space-2);
   }
 
   .end {

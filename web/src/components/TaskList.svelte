@@ -134,6 +134,10 @@
 
 <svelte:window {onkeydown} />
 
+{#snippet grouping()}
+  <GroupMenu {screen} {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
+{/snippet}
+
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
@@ -142,6 +146,8 @@
         <Badge color="gray" variant="soft">Closed</Badge>
         <Button size="sm" variant="ghost" onclick={() => bringTopicBack(screen, topic)}>Reopen</Button>
       {/if}
+      <!-- A phone's Inbox has one view, so its grouping sits by the title instead of on a row alone. -->
+      {#if phone && !screen.project}{@render grouping()}{/if}
       {#if !phone}
         {#if notes}
           <Button size="sm" shortcut={keyHint('C')} onclick={newNote}>New note</Button>
@@ -160,12 +166,12 @@
     {#snippet below()}
       {#if screen.project}<TopicAreas {screen} topic={screen.project} />{/if}
       <!-- The canvas and the notes take no filters yet. -->
-      <ViewBar {screen} views={VIEWS} {view} onview={show} filters={canvas || notes ? [] : screen.filterKinds}>
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show} filters={canvas || notes ? [] : screen.filterKinds}>
         {#snippet end()}
           {#if canvas}
             <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-          {:else if !notes}
-            <GroupMenu {screen} {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
+          {:else if !notes && !(phone && !screen.project)}
+            {@render grouping()}
           {/if}
         {/snippet}
       </ViewBar>

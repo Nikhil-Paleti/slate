@@ -2,13 +2,15 @@
   // One filter in the bar: its name while it's off, what it's set to while
   // it's on, with an x to clear it. Its menu ticks as many values as he
   // likes, each with how many tasks it would show, and stays open for more.
-  import { Button, Icon, Menu, iconPath, type MenuItem } from 'mica';
+  // On a phone the same list comes up from the bottom.
+  import { Button, Checkbox, Icon, IconChip, Menu, Sheet, iconPath, type MenuItem } from 'mica';
   import '../lib/glyphs';
   import { THEME } from '../lib/color';
   import { FILTER_NAMES, NONE, toggled, withPicked, type FilterKind } from '../lib/filters';
   import type { Screen } from '../lib/screen.svelte';
 
-  let { screen, kind }: { screen: Screen; kind: FilterKind } = $props();
+  let { screen, kind, phone = false }: { screen: Screen; kind: FilterKind; phone?: boolean } = $props();
+  let open = $state(false);
   const name = $derived(FILTER_NAMES[kind]);
   const options = $derived(screen.filterOptions(kind));
   const picked = $derived(options.filter((o) => o.picked).map((o) => o.name));
@@ -21,6 +23,9 @@
     return area ? { icon: area.icon && iconPath(area.icon) ? area.icon : 'target', color: THEME } : undefined;
   }
 
+  const toggle = (value: string) => screen.filter(toggled(screen.filters, kind, value));
+  const clear = () => screen.filter(withPicked(screen.filters, kind, []));
+
   const items = $derived<MenuItem[]>(
     options.map((o) => ({
       label: o.name,
@@ -28,23 +33,47 @@
       chip: tile(o.value),
       checked: o.picked,
       keepOpen: true,
-      onselect: () => screen.filter(toggled(screen.filters, kind, o.value)),
+      onselect: () => toggle(o.value),
     })),
   );
 </script>
 
+{#snippet button(props: object)}
+  <Button {...props} size="sm" variant={picked.length ? 'secondary' : 'ghost'} label={picked.length ? `${name}: ${picked.join(', ')}` : undefined}>
+    {value || name}
+    {#if !picked.length}<Icon name="chevron-down" />{/if}
+  </Button>
+{/snippet}
+
 {#if options.length}
   <span class="filter" data-filter={kind}>
-    <Menu label={name} {items}>
-      {#snippet trigger(props)}
-        <Button {...props as object} size="sm" variant={picked.length ? 'secondary' : 'ghost'} label={picked.length ? `${name}: ${picked.join(', ')}` : undefined}>
-          {value || name}
-          {#if !picked.length}<Icon name="chevron-down" />{/if}
-        </Button>
-      {/snippet}
-    </Menu>
+    {#if phone}
+      {@render button({ 'aria-haspopup': 'dialog', 'aria-expanded': open, onclick: () => (open = true) })}
+      <Sheet bottom bind:open title={name}>
+        <ul class="values">
+          {#each options as o (o.value)}
+            {@const chip = tile(o.value)}
+            <li>
+              <Checkbox checked={o.picked} onchange={() => toggle(o.value)}>
+                {#if chip}<IconChip icon={chip.icon} color={chip.color} size="xs" />{/if}
+                {o.name}
+              </Checkbox>
+              <span class="count">{o.count}</span>
+            </li>
+          {/each}
+        </ul>
+        {#snippet footer()}
+          <Button variant="ghost" disabled={!picked.length} onclick={clear}>Clear</Button>
+          <Button variant="primary" onclick={() => (open = false)}>Done</Button>
+        {/snippet}
+      </Sheet>
+    {:else}
+      <Menu label={name} {items}>
+        {#snippet trigger(props)}{@render button(props as object)}{/snippet}
+      </Menu>
+    {/if}
     {#if picked.length}
-      <Button size="sm" variant="ghost" label="Clear {name}" onclick={() => screen.filter(withPicked(screen.filters, kind, []))}>
+      <Button size="sm" variant="ghost" label="Clear {name}" onclick={clear}>
         {#snippet icon()}<Icon name="close" />{/snippet}
       </Button>
     {/if}
@@ -56,5 +85,22 @@
     display: inline-flex;
     flex: none;
     align-items: center;
+  }
+
+  .values {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .values li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--mica-space-4);
+  }
+
+  .count {
+    color: var(--mica-on-surface-variant);
   }
 </style>

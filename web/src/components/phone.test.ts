@@ -164,6 +164,39 @@ describe('phone', () => {
     unmount(comp);
   });
 
+  it('filters from a sheet at the bottom, with the ones that are on first', async () => {
+    const { target, comp, tab } = await setup();
+    tab('Inbox').click();
+    flushSync();
+    const chips = () => [...target.querySelectorAll<HTMLElement>('.list [data-filter]')].map((f) => f.dataset.filter);
+    // One view, so grouping is by the title and the bar is only filters.
+    expect(target.querySelector('.mica-page-header-actions')?.textContent).toContain('Group: Status');
+    expect(target.querySelector('.view-bar')!.textContent).not.toContain('Group');
+    expect(chips()).toEqual(['status', 'priority', 'due']);
+
+    target.querySelector<HTMLButtonElement>('[data-filter="due"] button')!.click();
+    flushSync();
+    const sheet = () => document.querySelector<HTMLElement>('.mica-sheet');
+    expect(sheet()!.getAttribute('aria-label')).toBe('Due');
+    const row = (name: string) => [...sheet()!.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
+    expect(row('Today').textContent).toMatch(/1\s*$/);
+    row('Today').querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    flushSync();
+    // It stays up for another, over the list it's narrowing.
+    expect(sheet()).not.toBeNull();
+    expect(chips()).toEqual(['due', 'status', 'priority']);
+    expect([...target.querySelectorAll<HTMLElement>('.rows [data-task]')].map((r) => r.dataset.task)).toEqual(['rent']);
+    const foot = (name: string) => [...sheet()!.querySelectorAll<HTMLButtonElement>('footer button')].find((b) => b.textContent?.trim() === name)!;
+    foot('Clear').click();
+    flushSync();
+    expect(chips()).toEqual(['status', 'priority', 'due']);
+    foot('Done').click();
+    flushSync();
+    await new Promise((done) => setTimeout(done, 400));
+    expect(sheet()).toBeNull();
+    unmount(comp);
+  });
+
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
     const { session, ui, target, comp, tab } = await setup();
     tab('Inbox').click();
