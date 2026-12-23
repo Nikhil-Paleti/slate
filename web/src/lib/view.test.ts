@@ -235,6 +235,12 @@ describe('view', () => {
       ['Todo', 0],
       ['In progress', 1],
     ]);
+    // A status filter picks the columns, closed ones too.
+    const picked = boardColumns([task('e', { status: 'done' })], 'status', 'nested', ['done', 'todo']);
+    expect(picked.map((c) => [c.name, c.tasks.length])).toEqual([
+      ['Todo', 0],
+      ['Done', 1],
+    ]);
   });
 
   it('puts subtasks inside their parent card unless the parent has none', () => {

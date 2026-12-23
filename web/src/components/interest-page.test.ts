@@ -170,6 +170,22 @@ describe('area page', () => {
     unmount(comp);
   });
 
+  it('shows its open tasks on a board, and opens on it again', async () => {
+    const { target, ui, screen, comp } = await interestPage();
+    [...target.querySelectorAll<HTMLButtonElement>('.view-bar [role="radio"]')].find((b) => b.textContent?.includes('Board'))!.click();
+    flushSync();
+    expect(new Ui(localStorage).view).toBe('board');
+    expect(screen.columns.map((c) => [c.name, c.tasks.length])).toEqual([['Backlog', 0], ['Todo', 1], ['In progress', 1]]);
+    expect(target.querySelector('.board [data-task="t1"]')!.textContent).toContain('Flash attention');
+    // It has no topic columns, and the week stays with the list.
+    expect(target.querySelector('.view-bar')!.textContent).toContain('Group: Status');
+    expect(target.querySelector('.week')).toBeNull();
+    ui.showAs('list');
+    flushSync();
+    expect(target.querySelector('.view-bar')!.textContent).toContain('Group: Topic');
+    unmount(comp);
+  });
+
   it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
