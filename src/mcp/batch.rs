@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::names::Names;
 use super::time::{self, Logged};
 use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
-use super::{canvas, checklist, habits, interests, links, projects, read, renamed, write};
+use super::{canvas, checklist, habits, links, read, renamed, spaces, topics, write};
 use crate::engine::{LocalWriter, derived_id, id_prefix};
 
 /// Most steps in one batch.
@@ -36,8 +36,8 @@ const STEP_TOOLS: &[&str] = &[
     "create_habit",
     "update_habit",
     "check_in",
-    "create_area",
-    "update_area",
+    "create_space",
+    "update_space",
     "log_time",
 ];
 
@@ -53,7 +53,7 @@ pub fn batch_schema() -> Value {
                     "type": "object",
                     "properties": {
                         "tool": { "type": "string", "enum": STEP_TOOLS },
-                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a topic's, habit's, area's or label's id." },
+                        "args": { "type": "object", "description": "The tool's own arguments. Any text that is exactly @name stands for what an earlier step named name made: a task's short id, or a topic's, habit's, space's or label's id." },
                         "as": { "type": "string", "description": "A name for what this step makes or changes, for later steps to use as @name. Letters, digits, - and _." }
                     },
                     "required": ["tool", "args"],
@@ -61,7 +61,7 @@ pub fn batch_schema() -> Value {
                 }
             },
             "dry_run": { "type": "boolean", "description": "Check every step and show the result, but save nothing. Default false." },
-            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, area, checklist item, note or logged time) can tell they ran." }
+            "key": { "type": "string", "description": "A retry key, any text unique to this batch. If the call fails on the way back and you send the same batch with the same key, it isn't done twice: the answer is what the first run made. Only batches that make something (a task, topic, label, habit, space, checklist item, note or logged time) can tell they ran." }
         },
         "required": ["steps"],
         "additionalProperties": false
@@ -78,11 +78,11 @@ struct Step {
 /// What a step made or changed.
 enum Made {
     Task(String),
-    Project(String),
+    Topic(String),
     Label(Value),
     Habit(String),
     CheckIn(String, Date),
-    Interest(String),
+    Space(String),
     Frame(String),
     Time(Logged),
 }
@@ -182,17 +182,17 @@ fn run_step(
         "remove_from_canvas" => Made::Task(canvas::remove_from_canvas_in(w, names, args)?.2),
         "create_frame" => Made::Frame(canvas::create_frame_in(w, names, args)?.2),
         "update_frame" => Made::Frame(canvas::update_frame_in(w, names, args)?.2),
-        "create_topic" => Made::Project(projects::create_project_in(w, names, args)?),
-        "update_topic" => Made::Project(projects::update_project_in(w, names, args)?),
-        "create_label" => Made::Label(projects::create_label_in(w, names, args)?),
+        "create_topic" => Made::Topic(topics::create_topic_in(w, names, args)?),
+        "update_topic" => Made::Topic(topics::update_topic_in(w, names, args)?),
+        "create_label" => Made::Label(topics::create_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
         "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
             let (id, date) = habits::check_in_in(w, names, args)?;
             Made::CheckIn(id, date)
         }
-        "create_area" => Made::Interest(interests::create_interest_in(w, names, args)?),
-        "update_area" => Made::Interest(interests::update_interest_in(w, names, args)?),
+        "create_space" => Made::Space(spaces::create_space_in(w, names, args)?),
+        "update_space" => Made::Space(spaces::update_space_in(w, names, args)?),
         "log_time" => Made::Time(time::log_time_in(w, names, args)?),
         other => return Err(ToolError(format!("{other} can't run in a batch"))),
     })
@@ -208,10 +208,10 @@ fn reference(c: &Connection, made: &Made) -> rusqlite::Result<String> {
     Ok(match made {
         Made::Task(id) => short(id)?,
         Made::Time(t) => short(&t.task)?,
-        Made::Project(id)
+        Made::Topic(id)
         | Made::Habit(id)
         | Made::CheckIn(id, _)
-        | Made::Interest(id)
+        | Made::Space(id)
         | Made::Frame(id) => id.clone(),
         Made::Label(l) => l["name"].as_str().unwrap_or_default().to_owned(),
     })
@@ -223,11 +223,11 @@ fn view(c: &Connection, names: &Names, made: &Made) -> Result<Value, ToolError> 
         Made::Task(id) => {
             read::task_view(c, names, id)?.ok_or_else(|| ToolError("the task is gone".into()))
         }
-        Made::Project(id) => Ok(projects::project_view(c, id)?),
+        Made::Topic(id) => Ok(topics::topic_view(c, id)?),
         Made::Label(l) => Ok(l.clone()),
         Made::Habit(id) => habits::new_habit_view(c, id),
         Made::CheckIn(id, date) => habits::habit_view(c, id, *date),
-        Made::Interest(id) => interests::interest_view(c, id),
+        Made::Space(id) => spaces::space_view(c, id),
         Made::Frame(id) => Ok(frame_view(c, id)?),
         Made::Time(t) => Ok(t.view(c)?),
     }
@@ -244,10 +244,10 @@ fn frame_view(c: &Connection, id: &str) -> rusqlite::Result<Value> {
 const MADE_IN: &[(&str, &str)] = &[
     ("tasks", "task"),
     ("checkitems", "checkitem"),
-    ("projects", "topic"),
+    ("topics", "topic"),
     ("labels", "label"),
     ("habits", "habit"),
-    ("interests", "area"),
+    ("spaces", "space"),
     ("frames", "frame"),
     ("timeentries", "timeentry"),
 ];
@@ -282,7 +282,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     })?;
                 read::task_view(c, names, &task)?
             }
-            "topic" => Some(projects::project_view(c, &id)?),
+            "topic" => Some(topics::topic_view(c, &id)?),
             "label" => c
                 .query_row("SELECT name FROM labels WHERE id = ?1", [&id], |r| {
                     Ok(json!({ "name": r.get::<_, String>(0)? }))
@@ -301,7 +301,7 @@ fn already_ran(c: &Connection, names: &Names, prefix: &str) -> Result<Option<Val
                     None => None,
                 }
             }
-            _ => interests::interest_view(c, &id).ok(),
+            _ => spaces::space_view(c, &id).ok(),
         };
         if let Some(item) = item
             && !items
@@ -350,7 +350,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut refs: HashMap<String, String> = HashMap::new();
         let mut made = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
-            // Names again each step, so a project or label made earlier in
+            // Names again each step, so a topic or label made earlier in
             // the batch can be used by name.
             let names = Names::load(w.tx(), only.as_deref())?;
             let step_args = substitute(&step.args, &refs);
@@ -382,7 +382,7 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if let Some(t) = touched
                 && !tasks.iter().any(|x| x["id"] == t["id"])
             {
-                tasks.push(json!({ "id": t["id"], "title": t["title"], "areas": t["areas"] }));
+                tasks.push(json!({ "id": t["id"], "title": t["title"], "spaces": t["spaces"] }));
             }
             let mut r = json!({ "step": i + 1, "tool": step.tool, "item": item });
             if let Some(n) = &step.name {
@@ -418,7 +418,7 @@ mod tests {
 
     fn plan() -> serde_json::Value {
         json!({"steps": [
-            {"tool": "create_topic", "args": {"name": "Kernels", "areas": ["CUDA"]}, "as": "k"},
+            {"tool": "create_topic", "args": {"name": "Kernels", "spaces": ["CUDA"]}, "as": "k"},
             {"tool": "create_task", "as": "matmul",
              "args": {"title": "Write a matmul kernel", "topic": "@k",
                       "new_labels": ["cuda"], "checklist": ["Naive", "Tiled"]}},
@@ -433,7 +433,7 @@ mod tests {
     async fn runs_steps_with_names_in_one_call() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("CUDA").await;
+        app.space("CUDA").await;
         let out = tool(&app, "batch", plan()).await;
         let steps = out["steps"].as_array().unwrap();
         assert_eq!(steps.len(), 5);
@@ -454,7 +454,7 @@ mod tests {
     async fn dry_run_saves_nothing() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("CUDA").await;
+        app.space("CUDA").await;
         let mut args = plan();
         args["dry_run"] = json!(true);
         let out = tool(&app, "batch", args).await;

@@ -1,10 +1,10 @@
 //! What counts as archived. A task or note is archived when it is itself,
-//! or its project is, or its parent task is (subtasks go with their
-//! parent), or every interest it's in is (src/areas.rs). A project is
-//! archived when it is itself or every interest it's in is. Archived work
+//! or its topic is, or its parent task is (subtasks go with their
+//! parent), or every space it's in is (src/space_items.rs). A topic is
+//! archived when it is itself or every space it's in is. Archived work
 //! drops out of everyday lists but stays editable, searchable and counted.
 
-use crate::areas;
+use crate::space_items;
 
 /// SQL that is true when the task `t` (a table alias) is archived, by
 /// itself or by its home.
@@ -12,31 +12,31 @@ pub fn task_sql(t: &str) -> String {
     format!(
         "({} OR {})",
         task_put_away(t),
-        areas::with_archived(&areas::task_main(t))
+        space_items::with_archived(&space_items::task_main(t))
     )
 }
 
-/// The part of [`task_sql`] that isn't about its interests: what an
-/// interest's own page leaves out, archived or not.
+/// The part of [`task_sql`] that isn't about its spaces: what a
+/// space's own page leaves out, archived or not.
 pub fn task_put_away(t: &str) -> String {
     format!(
         "({t}.archived_at IS NOT NULL
-          OR EXISTS (SELECT 1 FROM projects ap
-                     WHERE ap.id = {t}.project_id AND ap.archived_at IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM topics ap
+                     WHERE ap.id = {t}.topic_id AND ap.archived_at IS NOT NULL)
           OR EXISTS (SELECT 1 FROM tasks at
-                     LEFT JOIN projects atp ON atp.id = at.project_id
+                     LEFT JOIN topics atp ON atp.id = at.topic_id
                      WHERE at.id = {t}.parent_id
                        AND (at.archived_at IS NOT NULL OR atp.archived_at IS NOT NULL)))"
     )
 }
 
-/// SQL that is true when the project `p` (a table alias) is archived, by
-/// itself or by its interests.
-pub fn project_sql(p: &str) -> String {
+/// SQL that is true when the topic `p` (a table alias) is archived, by
+/// itself or by its spaces.
+pub fn topic_sql(p: &str) -> String {
     format!(
         "({p}.archived_at IS NOT NULL
           OR {})",
-        areas::with_archived(&areas::topic_main(p))
+        space_items::with_archived(&space_items::topic_main(p))
     )
 }
 
@@ -79,9 +79,9 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Archives done and canceled work that has been closed longer than his
 /// `archive_after_days`, as changes by slate he can see and undo. Does
 /// nothing until that setting is set. Never touches open work, skips a
-/// project that still has open tasks, and leaves alone anything that was
+/// topic that still has open tasks, and leaves alone anything that was
 /// unarchived after it closed, until it closes again. Returns how many
-/// tasks and projects it archived.
+/// tasks and topics it archived.
 pub fn sweep(w: &mut crate::engine::LocalWriter<'_>, now_ms: i64) -> anyhow::Result<usize> {
     use crate::model::{Entity, SETTINGS_ID};
     use rusqlite::OptionalExtension;
@@ -120,23 +120,23 @@ pub fn sweep(w: &mut crate::engine::LocalWriter<'_>, now_ms: i64) -> anyhow::Res
          ORDER BY t.closed_at, t.id",
         untouched("task", "t")
     ))?;
-    let projects = ids(&format!(
-        "SELECT p.id FROM projects p
+    let topics = ids(&format!(
+        "SELECT p.id FROM topics p
          WHERE p.deleted = 0 AND p.archived_at IS NULL
            AND p.status IN ('done', 'canceled') AND p.closed_at <= ?1 AND {}
            AND NOT EXISTS (SELECT 1 FROM tasks o
-                           WHERE o.project_id = p.id AND o.deleted = 0 AND o.kind = 'task'
+                           WHERE o.topic_id = p.id AND o.deleted = 0 AND o.kind = 'task'
                              AND o.status NOT IN ('done', 'canceled'))
          ORDER BY p.closed_at, p.id",
-        untouched("project", "p")
+        untouched("topic", "p")
     ))?;
     for id in &tasks {
         w.set(Entity::Task, id, "archived_at", now_ms.into())?;
     }
-    for id in &projects {
-        w.set(Entity::Project, id, "archived_at", now_ms.into())?;
+    for id in &topics {
+        w.set(Entity::Topic, id, "archived_at", now_ms.into())?;
     }
-    Ok(tasks.len() + projects.len())
+    Ok(tasks.len() + topics.len())
 }
 
 /// Runs [`sweep`] now and then every [`SWEEP_EVERY`], until the server
@@ -226,22 +226,22 @@ mod tests {
 
     async fn seed() -> TestApp {
         let app = TestApp::new().await;
-        set(&app, Entity::Interest, "p", json!({"name": "Personal"})).await;
+        set(&app, Entity::Space, "p", json!({"name": "Personal"})).await;
         set(
             &app,
-            Entity::Project,
+            Entity::Topic,
             "old",
             json!({"name": "Old", "status": "done"}),
         )
         .await;
         set(
             &app,
-            Entity::Project,
+            Entity::Topic,
             "left",
             json!({"name": "Leftovers", "status": "done"}),
         )
         .await;
-        for (id, status, project) in [
+        for (id, status, topic) in [
             ("done", "done", None),
             ("gone", "canceled", None),
             ("fresh", "done", None),
@@ -252,7 +252,7 @@ mod tests {
                 &app,
                 Entity::Task,
                 id,
-                json!({"title": id, "status": status, "project_id": project}),
+                json!({"title": id, "status": status, "topic_id": topic}),
             )
             .await;
         }
@@ -260,7 +260,7 @@ mod tests {
             &app,
             Entity::Task,
             "note",
-            json!({"title": "Paper", "kind": "note", "project_id": "old", "status": "done"}),
+            json!({"title": "Paper", "kind": "note", "topic_id": "old", "status": "done"}),
         )
         .await;
         for (table, id, days) in [
@@ -268,8 +268,8 @@ mod tests {
             ("tasks", "gone", 31),
             ("tasks", "fresh", 3),
             ("tasks", "note", 60),
-            ("projects", "old", 40),
-            ("projects", "left", 40),
+            ("topics", "old", 40),
+            ("topics", "left", 40),
         ] {
             close(&app, table, id, days).await;
         }
@@ -296,7 +296,7 @@ mod tests {
         assert_eq!(
             sweep_now(&app).await,
             4,
-            "done, gone, note and the old project"
+            "done, gone, note and the old topic"
         );
         for (table, id, want) in [
             ("tasks", "done", true),
@@ -305,8 +305,8 @@ mod tests {
             ("tasks", "fresh", false),
             ("tasks", "open", false),
             ("tasks", "left1", false),
-            ("projects", "old", true),
-            ("projects", "left", false),
+            ("topics", "old", true),
+            ("topics", "left", false),
         ] {
             assert_eq!(archived(&app, table, id).await, want, "{table} {id}");
         }

@@ -13,7 +13,7 @@ pub fn search_schema() -> Value {
         "properties": {
             "query": { "type": "string", "description": "Words that must all match in a title, description, checklist item or time note; the start of a word counts, and \"quoted words\" match as a phrase." },
             "topic": { "type": "string", "description": "Topic name or id: its tasks and notes, and the topic itself." },
-            "area": { "type": "string", "description": "Area name or id: its work, its own or its topics'." },
+            "space": { "type": "string", "description": "Space name or id: its work, its own or its topics'." },
             "kind": { "type": "string", "enum": ["task", "note", "topic"], "description": "Only these. Default: all three." },
             "status": { "type": "array", "items": { "type": "string" }, "description": "Only these statuses, like [\"done\"]." },
             "from": { "type": "string", "description": "YYYY-MM-DD: only work closed (or made, if still open) on or after this day." },
@@ -61,7 +61,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let params = SearchQuery {
         q: arg("query"),
         kind: arg("kind").map(|k| match k.as_str() {
-            "topic" => "project".to_owned(),
+            "topic" => "topic".to_owned(),
             _ => k,
         }),
         status,
@@ -71,7 +71,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         limit: Some(args["limit"].as_i64().unwrap_or(20).clamp(1, 200)),
         ..Default::default()
     };
-    let (project, interest) = (arg("topic"), arg("area"));
+    let (topic, space) = (arg("topic"), arg("space"));
     let mut q = crate::rest::search::query(params)?;
     let only = ctx.spaces.clone();
     ctx.engine
@@ -80,11 +80,11 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let names = Names::load(c, only.as_deref())?;
             q.only = names.only();
             let resolved = (|| -> Result<(), ToolError> {
-                if let Some(p) = &project {
-                    q.project = Some(names.project(p)?.id.clone());
+                if let Some(p) = &topic {
+                    q.topic = Some(names.topic(p)?.id.clone());
                 }
-                if let Some(i) = &interest {
-                    q.interest = Some(names.area(i)?.id.clone());
+                if let Some(i) = &space {
+                    q.space = Some(names.space(i)?.id.clone());
                 }
                 Ok(())
             })();
@@ -98,12 +98,12 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let results: Vec<Value> = found
                 .iter()
                 .map(|r| {
-                    let mut out = if r["kind"] == "project" {
-                        let p = &r["project"];
+                    let mut out = if r["kind"] == "topic" {
+                        let p = &r["topic"];
                         let mut v = json!({
                             "kind": "topic",
                             "name": p["name"],
-                            "areas": names.area_names(&p["areas"]),
+                            "spaces": names.space_names(&p["spaces"]),
                             "status": p["status"],
                         });
                         if p["archived"] == true {
@@ -140,7 +140,7 @@ pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = crate::review::review(c, start, end, names.only().as_deref())?;
             out["from"] = from.into();
             out["to"] = to.into();
-            Ok(super::renamed::answer(out))
+            Ok(out)
         })
         .await
         .map_err(Into::into)
@@ -185,6 +185,6 @@ mod tests {
         let today = crate::habits::server_today().to_string();
         let r = tool(&app, "review", json!({"from": today})).await;
         assert_eq!(r["done"], 1, "{r}");
-        assert_eq!(r["areas"][0]["topics"][0]["topic"]["name"], "Launch");
+        assert_eq!(r["spaces"][0]["topics"][0]["topic"]["name"], "Launch");
     }
 }

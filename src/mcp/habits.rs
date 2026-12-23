@@ -68,7 +68,7 @@ fn habit_props() -> Value {
             "description": "An icon name from the app's set, like book, dumbbell, drop, pen, music or moon. \
             \"\" for a plain dot."
         },
-        "area": super::interests::link_schema("habit")
+        "space": super::spaces::link_schema("habit")
     })
 }
 
@@ -133,9 +133,9 @@ fn short(c: &Connection, h: &Value) -> rusqlite::Result<Value> {
     if h["notes"].as_str().is_some_and(|n| !n.is_empty()) {
         out["notes"] = h["notes"].clone();
     }
-    if let Some(area) = h["interest_id"].as_str() {
-        out["area"] = c
-            .query_row("SELECT name FROM interests WHERE id = ?1", [area], |r| {
+    if let Some(space) = h["space_id"].as_str() {
+        out["space"] = c
+            .query_row("SELECT name FROM spaces WHERE id = ?1", [space], |r| {
                 r.get::<_, String>(0)
             })
             .optional()?
@@ -340,12 +340,12 @@ fn other_fields(names: &Names, args: &Value) -> Result<Fields, ToolError> {
             f.insert(field.into(), json!(v.trim().to_lowercase()));
         }
     }
-    if let Some(interest) = args.get("area") {
-        let id = super::interests::link(names, interest)?;
+    if let Some(space) = args.get("space") {
+        let id = super::spaces::link(names, space)?;
         if names.limited && id.is_null() {
-            return Err(ToolError("keep the habit in an area of yours".into()));
+            return Err(ToolError("keep the habit in a space of yours".into()));
         }
-        f.insert("interest_id".into(), id);
+        f.insert("space_id".into(), id);
     }
     Ok(f)
 }
@@ -366,7 +366,7 @@ pub fn create_habit_in(
     body.insert("name".into(), json!(name));
     body.insert("schedule".into(), schedule);
     if let Some(home) = names.home() {
-        body.insert("interest_id".into(), json!(home.id));
+        body.insert("space_id".into(), json!(home.id));
     }
     body.extend(other_fields(names, args)?);
     let defaults = [
@@ -542,7 +542,7 @@ mod tests {
     async fn a_habit_can_be_changed_and_deleted() {
         let app = TestApp::new().await;
         seed(&app).await;
-        app.area("Music").await;
+        app.space("Music").await;
         for name in ["Piano", "Water"] {
             let new = json!({"name": name});
             tool(&app, "create_habit", new).await;
@@ -551,7 +551,7 @@ mod tests {
             &app,
             "update_habit",
             json!({"habit": "pia", "name": "Piano practice", "days": ["mon", "fri"], "target": 2,
-                   "notes": "Scales first", "icon": "music", "color": "pink", "area": "Music",
+                   "notes": "Scales first", "icon": "music", "color": "pink", "space": "Music",
                    "starts": "2026-12-01"}),
         )
         .await;
@@ -562,14 +562,14 @@ mod tests {
             (&json!(2), &json!("Scales first"))
         );
         assert_eq!(
-            (&h["area"], &h["starts"]),
+            (&h["space"], &h["starts"]),
             (&json!("Music"), &json!("2026-12-01"))
         );
         let week = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-        let daily = json!({"habit": "piano", "days": week, "area": null});
+        let daily = json!({"habit": "piano", "days": week, "space": null});
         let h = tool(&app, "update_habit", daily).await;
         assert_eq!(h["schedule"], json!({"every": "day"}));
-        assert!(h.get("area").is_none(), "{h}");
+        assert!(h.get("space").is_none(), "{h}");
         for (args, want) in [
             (json!({"habit": "piano"}), "nothing to change"),
             (json!({"habit": "piano", "name": "water"}), "already exists"),
@@ -624,7 +624,7 @@ mod tests {
             &app,
             "Claude",
             "create_habit",
-            json!({"name": "Run", "area": "Personal"}),
+            json!({"name": "Run", "space": "Personal"}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
@@ -638,12 +638,12 @@ mod tests {
         )
         .await;
         assert_eq!(r["isError"], true);
-        let args = json!({"name": "x", "area": "Personal"});
+        let args = json!({"name": "x", "space": "Personal"});
         let r = tool_as(&app, "n8n", "create_habit", args).await;
         assert_eq!(r["isError"], true);
-        // One of its own goes in its area.
+        // One of its own goes in its space.
         let r = tool_as(&app, "n8n", "create_habit", json!({"name": "x"})).await;
-        assert_eq!(text(&r)["area"], "Work", "{r}");
+        assert_eq!(text(&r)["space"], "Work", "{r}");
         let r = tool_as(&app, "n8n", "list_habits", json!({})).await;
         assert_eq!(items(&text(&r), "habits").len(), 1);
     }

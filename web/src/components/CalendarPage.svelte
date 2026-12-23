@@ -76,7 +76,7 @@
   const items = $derived<CalendarItem[]>([
     ...calendarTasks(screen.liveTasks, dates).map((task) => ({ kind: 'task' as const, task })),
     ...calendarHabits(screen.habits, dates),
-    ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates, screen.now.getTime()) : []),
+    ...(ui.calendarTracked && !phone ? calendarTimes(screen.session.replica.timeentries.values(), tracked, dates) : []),
   ]);
   const month = $derived(view === 'month');
   const byDay = $derived(month ? tasksByDay(screen.liveTasks, dates) : new Map<string, Task[]>());
@@ -177,8 +177,7 @@
     <CalendarBlock
       title={item.task.title || 'Untitled'}
       start={item.start}
-      end={item.running ? undefined : endOf(item.start, item.minutes)}
-      running={item.running}
+      end={endOf(item.start, item.minutes)}
       variant="outline"
       short={state.short}
       selected={state.selected}

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::names::{Names, priority_name};
 use super::tools::{Ctx, ToolResult};
 use crate::habits::{self, Filter};
-use crate::interests;
+use crate::spaces;
 
 /// Most in-progress tasks shown; `in_progress_more` says if there
 /// were more.
@@ -39,7 +39,7 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     // Live tasks the caller may see, as `t`.
     let mine = format!(
         "FROM tasks t WHERE t.deleted = 0 AND (?1 IS NULL OR {}) AND NOT {}",
-        crate::areas::task_in_any("t", "?1"),
+        crate::space_items::task_in_any("t", "?1"),
         crate::archive::task_sql("t")
     );
     let count = |what: &str| -> rusqlite::Result<i64> {
@@ -51,18 +51,18 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     };
     let open = "t.kind = 'task' AND t.status IN ('backlog', 'todo', 'in_progress')";
 
-    let progress = project_progress(c)?;
+    let progress = topic_progress(c)?;
     let notes = open_notes(c)?;
-    let topic_areas = topic_areas(c)?;
+    let topic_spaces = topic_spaces(c)?;
     let topics: Vec<Value> = names
-        .projects
+        .topics
         .iter()
         .filter(|p| !p.archived)
         .map(|p| {
             let (done, total, status) = progress.get(&p.id).cloned().unwrap_or_default();
-            let areas = topic_areas.get(&p.id).cloned().unwrap_or_default();
+            let spaces = topic_spaces.get(&p.id).cloned().unwrap_or_default();
             let mut v = json!({ "id": p.id, "name": p.name, "status": status,
-                                "areas": names.area_names(&json!(areas)),
+                                "spaces": names.space_names(&json!(spaces)),
                                 "done": done, "total": total });
             if let Some(n) = notes.get(&p.id) {
                 v["open_notes"] = json!(n);
@@ -70,14 +70,14 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
             v
         })
         .collect();
-    let areas: Vec<Value> = interests::list(c, Some("active"))?
+    let spaces: Vec<Value> = spaces::list(c, Some("active"))?
         .iter()
         .filter(|i| {
             i["id"]
                 .as_str()
-                .is_some_and(|id| names.area_name(id).is_some())
+                .is_some_and(|id| names.space_name(id).is_some())
         })
-        .map(interest)
+        .map(space)
         .collect();
     let habits: Vec<Value> = habits::list(
         c,
@@ -94,12 +94,12 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     let (in_progress, more) = in_progress(c, &mine, &only)?;
     let mut out = json!({
         "today": today.to_string(),
-        "areas": areas,
+        "spaces": spaces,
         "topics": topics,
         "labels": labels,
         "habits": habits,
         "open_tasks": count(open)?,
-        "no_area": count(&format!("{open} AND {}", crate::areas::task_loose("t")))?,
+        "no_space": count(&format!("{open} AND {}", crate::space_items::task_loose("t")))?,
         "open_notes": count("t.kind = 'note' AND t.status NOT IN ('done', 'canceled')")?,
         "in_progress": in_progress,
         "settings": crate::rest::settings::read(c)?,
@@ -110,42 +110,42 @@ pub fn context(c: &Connection, names: &Names) -> anyhow::Result<Value> {
     Ok(out)
 }
 
-/// Each project's done and live task counts, and its status.
-pub fn project_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64, i64, String)>> {
+/// Each topic's done and live task counts, and its status.
+pub fn topic_progress(c: &Connection) -> rusqlite::Result<HashMap<String, (i64, i64, String)>> {
     let mut stmt = c.prepare_cached(
         "SELECT p.id, p.status,
                 count(i.id) FILTER (WHERE i.status = 'done'),
                 count(i.id) FILTER (WHERE i.status != 'canceled')
-         FROM projects p
-         LEFT JOIN tasks i ON i.project_id = p.id AND i.deleted = 0 AND i.kind = 'task'
+         FROM topics p
+         LEFT JOIN tasks i ON i.topic_id = p.id AND i.deleted = 0 AND i.kind = 'task'
          WHERE p.deleted = 0 GROUP BY p.id",
     )?;
     stmt.query_map([], |r| Ok((r.get(0)?, (r.get(2)?, r.get(3)?, r.get(1)?))))?
         .collect()
 }
 
-/// Each live topic's areas by id, the main one first.
-fn topic_areas(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
+/// Each live topic's spaces by id, the main one first.
+fn topic_spaces(c: &Connection) -> rusqlite::Result<HashMap<String, Vec<String>>> {
     let rows: Vec<(String, String)> = c
         .prepare_cached(&format!(
-            "SELECT p.id, {} FROM projects p WHERE p.deleted = 0",
-            crate::areas::topic_all("p")
+            "SELECT p.id, {} FROM topics p WHERE p.deleted = 0",
+            crate::space_items::topic_all("p")
         ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     Ok(rows
         .into_iter()
-        .map(|(id, areas)| (id, serde_json::from_str(&areas).unwrap_or_default()))
+        .map(|(id, spaces)| (id, serde_json::from_str(&spaces).unwrap_or_default()))
         .collect())
 }
 
-/// Each project's open notes, for projects that have any.
+/// Each topic's open notes, for topics that have any.
 fn open_notes(c: &Connection) -> rusqlite::Result<HashMap<String, i64>> {
     c.prepare_cached(&format!(
-        "SELECT project_id, count(*) FROM tasks
-         WHERE project_id IS NOT NULL AND deleted = 0 AND kind = 'note'
+        "SELECT topic_id, count(*) FROM tasks
+         WHERE topic_id IS NOT NULL AND deleted = 0 AND kind = 'note'
            AND status NOT IN ('done', 'canceled') AND NOT {}
-         GROUP BY project_id",
+         GROUP BY topic_id",
         crate::archive::task_sql("tasks")
     ))?
     .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -158,7 +158,7 @@ fn habit(names: &Names, h: &Value) -> Value {
     json!({
         "id": h["id"],
         "name": h["name"],
-        "area": h["interest_id"].as_str().and_then(|a| names.area_name(a)),
+        "space": h["space_id"].as_str().and_then(|a| names.space_name(a)),
         "schedule": h["schedule"],
         "target": h["target"],
         "week_done": s["week_done"],
@@ -166,8 +166,8 @@ fn habit(names: &Names, h: &Value) -> Value {
     })
 }
 
-/// An active interest, short.
-fn interest(i: &Value) -> Value {
+/// An active space, short.
+fn space(i: &Value) -> Value {
     let next = &i["next_task"];
     json!({
         "id": i["id"],
@@ -229,7 +229,7 @@ mod tests {
         tool(
             &app,
             "create_habit",
-            json!({"name": "Walk", "area": "Personal"}),
+            json!({"name": "Walk", "space": "Personal"}),
         )
         .await;
         tool(&app, "create_task", json!({"title": "Loose"})).await;
@@ -241,31 +241,31 @@ mod tests {
         .await;
 
         let out = tool(&app, "get_context", json!({})).await;
-        let names: Vec<&str> = out["areas"]
+        let names: Vec<&str> = out["spaces"]
             .as_array()
             .unwrap()
             .iter()
             .map(|a| a["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["Work", "Personal"]);
-        assert_eq!(out["areas"][0]["next_step"], "00000001 Fix login bug");
+        assert_eq!(out["spaces"][0]["next_step"], "00000001 Fix login bug");
         assert_eq!(
             out["topics"],
-            json!([{"id": "launch", "name": "Launch", "status": "active", "areas": ["Work"],
+            json!([{"id": "launch", "name": "Launch", "status": "active", "spaces": ["Work"],
                     "done": 1, "total": 2, "open_notes": 1}])
         );
         assert_eq!(out["labels"], json!(["bug", "errand"]));
         assert_eq!(out["open_tasks"], 3);
-        assert_eq!(out["no_area"], 1);
+        assert_eq!(out["no_space"], 1);
         assert_eq!(out["open_notes"], 1);
         assert_eq!(out["in_progress"][0]["id"], "00000001");
         assert_eq!(out["in_progress"][0]["priority"], "urgent");
         assert_eq!(out["habits"][0]["name"], "Walk");
-        assert_eq!(out["habits"][0]["area"], "Personal");
+        assert_eq!(out["habits"][0]["space"], "Personal");
         assert_eq!(out["habits"][0]["today"]["done"], false);
         assert_eq!(
             out["settings"],
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null, "expand_subtasks": false})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "space_view": null, "theme_color": null, "expand_subtasks": false})
         );
         assert!(out["today"].as_str().is_some());
     }

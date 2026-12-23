@@ -2,7 +2,6 @@
 
 pub mod agent_log;
 pub mod archive;
-pub mod areas;
 pub mod auth;
 pub mod canvas;
 pub mod checklist;
@@ -12,10 +11,10 @@ pub mod defaults;
 pub mod duration;
 pub mod engine;
 pub mod error;
+pub mod files;
 pub mod habits;
 pub mod hlc;
 pub mod ids;
-pub mod interests;
 pub mod links;
 pub mod mcp;
 pub mod model;
@@ -32,6 +31,8 @@ pub mod review;
 pub mod rules;
 pub mod same_site;
 pub mod search;
+pub mod space_items;
+pub mod spaces;
 pub mod sync;
 pub mod task_home;
 #[cfg(test)]
@@ -138,7 +139,7 @@ mod tests {
         use tower::ServiceExt;
         let app = TestApp::new().await;
         for (path, no_store) in [
-            ("/api/interests", true),
+            ("/api/spaces", true),
             ("/api/nope", true),
             ("/healthz", true),
             ("/mcp", true),
@@ -170,7 +171,7 @@ mod tests {
         use axum::http::Request;
         use tower::ServiceExt;
         let app = TestApp::with_proxy_raw().await;
-        for path in ["/", "/api/interests"] {
+        for path in ["/", "/api/spaces"] {
             let req = Request::get(path).body(Body::empty()).unwrap();
             let res = app.router.clone().oneshot(req).await.unwrap();
             assert!(res.status().is_client_error(), "{path}");

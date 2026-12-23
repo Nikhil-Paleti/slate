@@ -6,16 +6,15 @@
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
 import { needsPlan, planDay } from './plan';
 import { isNote, type Label, type Topic, type Task } from './types';
-import { PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
+import { NONE, PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
+
+export { NONE };
 
 export const FILTER_KINDS = ['status', 'priority', 'day', 'due', 'label', 'space', 'topic'] as const;
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** The values picked of each kind. A kind left out, or with none, lets everything through. */
 export type Filters = Partial<Record<FilterKind, readonly string[]>>;
-
-/** The value for work with none of a kind: no label, no space, no topic, no date. */
-export const NONE = 'none';
 
 /** The day he means to do it, by today; or no plan yet. */
 export const DAY_NAMES = { late: 'Late', today: 'Today', week: 'Next 7 days', unplanned: 'Needs a plan' } as const;
@@ -40,12 +39,12 @@ export interface FilterRows extends SpaceRows {
   readonly labels: ReadonlyMap<string, Label>;
 }
 
-/** What only work to do has. A note has none of them, so one of these filters leaves it out. */
+/** What only work to do has. A note has none of them, so one of these filters leaves it out, but for "No status". */
 const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'day', 'due'];
 
 /** Whether a task has this value of a kind. */
 function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date): boolean {
-  if (isNote(t) && TASK_KINDS.includes(kind)) return false;
+  if (isNote(t) && TASK_KINDS.includes(kind)) return kind === 'status' && value === NONE;
   switch (kind) {
     case 'status':
       return t.status === value;
@@ -141,7 +140,7 @@ export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters:
   };
   switch (kind) {
     case 'status':
-      return STATUS_ORDER.map((s) => option(s, STATUS_NAMES[s]));
+      return [...STATUS_ORDER.map((s) => option(s, STATUS_NAMES[s])), option(NONE, 'No status')];
     case 'priority':
       return PRIORITY_ORDER.map((p) => option(String(p), PRIORITY_NAMES[p]));
     case 'day':

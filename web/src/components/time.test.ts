@@ -151,7 +151,7 @@ describe('time in the task panel', () => {
     button(target, 'Add time').click();
     flushSync();
     const day = localParts(Date.now() - 40 * 86_400_000)[0];
-    pickDay(target, 'Day', day);
+    pickDay(target.querySelector('form.form')!, 'Day', day);
     setTime(target, 'Start', '09:00');
     setTime(target, 'End', '10:30');
     fill(target, 'Note', 'call');

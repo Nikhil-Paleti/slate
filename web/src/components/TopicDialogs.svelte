@@ -12,7 +12,7 @@
   import type { Screen } from '../lib/screen.svelte';
   import { openTasksOf, putTopicAway } from '../lib/topic-menus';
   import { createTopic, deleteSpace, heldBy, makeSpace } from '../lib/topics';
-  import { isNote, type Topic } from '../lib/types';
+  import type { Topic } from '../lib/types';
   import type { Ask } from '../lib/ui.svelte';
   import SpacePicker from './SpacePicker.svelte';
   import OwnColor from './OwnColor.svelte';
@@ -221,7 +221,7 @@
     </div>
     {#snippet footer()}
       <Button onclick={close}>Cancel</Button>
-      <Button variant="primary" type="submit" disabled={isNote(task!) && !screen.topicOf(task!) && !picked.length}>Save</Button>
+      <Button variant="primary" type="submit">Save</Button>
     {/snippet}
   </Dialog>
 {:else if ask.kind === 'make-space' && topic}

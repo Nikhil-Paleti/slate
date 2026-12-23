@@ -18,10 +18,9 @@ import {
   setStatus,
   toggleLabel,
 } from './actions';
-import { boardColumns, notesIn, visible } from './view';
+import { NOTES, boardColumns, notesIn, visible } from './view';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
-import { runningEntries } from './time';
 
 function replica() {
   const r = new Replica(new MemoryStore(), 'web-test0001');
@@ -101,70 +100,39 @@ describe('actions', () => {
     r.edit('task', 'a', { title: 'a', priority: 2, status: 'todo' });
     r.edit('task', 'b', { title: 'b', priority: 2, status: 'todo' });
     const all = () => [...r.tasks.values()];
-    let high = boardColumns(all(), 'priority')[1]!;
+    let high = boardColumns(all(), 'priority')[2]!;
     moveCard(r, high, r.tasks.get('i')!, 1);
-    high = boardColumns(all(), 'priority')[1]!;
+    high = boardColumns(all(), 'priority')[2]!;
     expect(high.tasks.map((i) => i.id)).toEqual(['a', 'i', 'b']);
     expect(r.tasks.get('i')!.priority).toBe(2);
   });
+
+  it('takes a card in and out of the notes by dragging it', () => {
+    const r = replica();
+    const col = (by: 'status' | 'priority', key: string) => boardColumns([...r.tasks.values()], by).find((c) => c.key === key)!;
+    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toBeNull();
+    expect(r.tasks.get('i')!.status).toBeNull();
+    moveCard(r, col('status', 'backlog'), r.tasks.get('i')!, 0);
+    expect(r.tasks.get('i')!.status).toBe('backlog');
+    // By priority the column names no status, so it's to do.
+    moveCard(r, col('priority', NOTES), r.tasks.get('i')!, 0);
+    moveCard(r, col('priority', '1'), r.tasks.get('i')!, 0);
+    expect(r.tasks.get('i')).toMatchObject({ status: 'todo', priority: 1 });
+    // One with subtasks stays where it was, and says why.
+    r.edit('task', 'kid', { title: 'kid', parent_id: 'i', status: 'todo' });
+    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toMatch(/subtask/);
+    expect(r.tasks.get('i')!.status).toBe('todo');
+  });
 });
 
-describe('the timer follows status', () => {
-  const T = Date.UTC(2026, 11, 10, 17, 0);
-  const running = (r: Replica) => runningEntries(r.timeentries.values())[0] ?? null;
-
-  it('starts on In progress and stops on Done or Canceled', () => {
+describe('time', () => {
+  it('is never started or stopped by a status', () => {
     const r = replica();
-    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
-    expect(running(r)).toMatchObject({ task_id: 'i', started_at: T });
-    setStatus(r, r.tasks.get('i')!, 'done', T + 60_000);
-    expect(running(r)).toBeNull();
-    expect([...r.timeentries.values()][0]!.ended_at).toBe(T + 60_000);
-
-    setStatus(r, r.tasks.get('i')!, 'in_progress', T + 120_000);
-    setStatus(r, r.tasks.get('i')!, 'canceled', T + 180_000);
-    expect(running(r)).toBeNull();
-  });
-
-  it("stamps the timer by the server-corrected clock, not the device's", () => {
-    const r = replica();
-    r.clock.offset = 3_600_000; // this device is an hour behind
-    const before = Date.now();
-    const board = boardColumns([...r.tasks.values()], 'status');
-    moveCard(r, board.find((c) => c.status === 'in_progress')!, r.tasks.get('i')!, 0);
-    expect(running(r)!.started_at).toBeGreaterThanOrEqual(before + 3_600_000);
-    setStatus(r, r.tasks.get('i')!, 'done');
-    expect([...r.timeentries.values()][0]!.ended_at).toBeGreaterThanOrEqual(before + 3_600_000);
-  });
-
-  it('starting another task runs beside the first, and Done stops only its own', () => {
-    const r = replica();
-    r.edit('task', 'b', { title: 'b', status: 'todo' });
-    r.edit('task', 'c', { title: 'c', status: 'todo' });
-    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
-    setStatus(r, r.tasks.get('b')!, 'in_progress', T + 60_000);
-    expect(runningEntries(r.timeentries.values()).map((e) => e.task_id)).toEqual(['b', 'i']);
-    setStatus(r, r.tasks.get('i')!, 'done', T + 120_000);
-    expect(runningEntries(r.timeentries.values()).map((e) => e.task_id)).toEqual(['b']);
-    setStatus(r, r.tasks.get('c')!, 'done', T + 180_000);
-    expect(running(r)?.task_id).toBe('b');
-  });
-
-  it('leaves the timer alone for other moves', () => {
-    const r = replica();
-    setStatus(r, r.tasks.get('i')!, 'in_progress', T);
-    setStatus(r, r.tasks.get('i')!, 'todo', T + 60_000);
-    expect(running(r)?.task_id).toBe('i');
-  });
-
-  it('follows a card dropped into a status column', () => {
-    const r = replica();
-    const doing = boardColumns([...r.tasks.values()], 'status').find((c) => c.status === 'in_progress')!;
-    moveCard(r, doing, r.tasks.get('i')!, 0, T);
-    expect(running(r)?.task_id).toBe('i');
-    const todo = boardColumns([...r.tasks.values()], 'status').find((c) => c.status === 'todo')!;
-    moveCard(r, todo, r.tasks.get('i')!, 0, T + 60_000);
-    expect(running(r)?.task_id).toBe('i');
+    setStatus(r, r.tasks.get('i')!, 'in_progress');
+    const col = (key: string) => boardColumns([...r.tasks.values()], 'status', 'nested', ['todo', 'done']).find((c) => c.key === key)!;
+    moveCard(r, col('done'), r.tasks.get('i')!, 0);
+    expect(r.tasks.get('i')!.status).toBe('done');
+    expect(r.timeentries.size).toBe(0);
   });
 });
 
@@ -192,15 +160,15 @@ describe('archive', () => {
 
   it('brings work back when it reopens, not when it moves along', () => {
     const r = replica();
-    setStatus(r, r.tasks.get('i')!, 'done', 1000);
+    setStatus(r, r.tasks.get('i')!, 'done');
     archiveTask(r, r.tasks.get('i')!, 2000);
-    setStatus(r, r.tasks.get('i')!, 'canceled', 3000);
+    setStatus(r, r.tasks.get('i')!, 'canceled');
     expect(r.tasks.get('i')!.archived_at).toBe(2000);
-    setStatus(r, r.tasks.get('i')!, 'backlog', 4000);
+    setStatus(r, r.tasks.get('i')!, 'backlog');
     expect(r.tasks.get('i')!.archived_at).toBeNull();
 
     archiveTask(r, r.tasks.get('i')!, 5000);
-    setStatus(r, r.tasks.get('i')!, 'todo', 6000);
+    setStatus(r, r.tasks.get('i')!, 'todo');
     expect(r.tasks.get('i')!.archived_at).toBe(5000);
 
     r.edit('topic', 'proj', { name: 'Launch', status: 'done', archived_at: 7000 });
