@@ -17,6 +17,12 @@ describe('an edit that arrives', () => {
     expect(v.settle('# Plan\n\nBuy wood and nails', '# My plan\n\nBuy wood', { ...still, typed: NOW - 5000 })).toBe('# My plan\n\nBuy wood and nails');
   });
 
+  it('stays when both write in an empty text at once', () => {
+    const v = new Versions('');
+    v.add('Mine.', NOW - 500);
+    expect(v.settle('Mine.', 'By an agent.', busy)).toBe('By an agent.\n\nMine.');
+  });
+
   it('is taken as it is when he typed nothing, or it was made from his text', () => {
     const v = new Versions('one\n\ntwo');
     expect(v.settle('one\n\ntwo', 'three', still)).toBe('three');
