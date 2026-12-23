@@ -9,7 +9,7 @@
   // The month view lists each day's tasks as chips, timed ones first; a chip
   // opens its task, and picking a day (or its "+N") opens it in the day view. Beside the
   // hour grid, tasks with no day can be dragged onto a day or a time.
-  // The Tracked switch lays the time he tracked over the grid as outlined
+  // The Logged switch lays the time he logged over the grid as outlined
   // blocks, so planned and actual sit side by side; opening one opens its task.
   import {
     Button,
@@ -182,7 +182,7 @@
       short={state.short}
       selected={state.selected}
     >
-      {#snippet icon()}<Icon name="timer" size="sm" />{/snippet}
+      {#snippet icon()}<Icon name="clock" size="sm" />{/snippet}
     </CalendarBlock>
   {:else}
     {@const done = habitOn(screen.session.replica, item.habit, item.date).done}
@@ -201,8 +201,8 @@
   >
     {#snippet actions()}
       {#if !month && !phone}
-        <ToggleButton size="sm" label="Tracked" bind:pressed={() => ui.calendarTracked, toggleTracked}>
-          {#snippet icon()}<Icon name="timer" />{/snippet}
+        <ToggleButton size="sm" label="Logged" bind:pressed={() => ui.calendarTracked, toggleTracked}>
+          {#snippet icon()}<Icon name="clock" />{/snippet}
         </ToggleButton>
         <ToggleButton size="sm" label="Not planned" bind:pressed={() => ui.calendarInbox, toggleInbox}>
           {#snippet icon()}<Icon name="list" />{/snippet}
@@ -281,7 +281,7 @@
             {/each}
           </ListGroup>
           {#if !unplanned.length && screen.session.loaded}
-            <EmptyState title="Nothing left to plan" description="Tasks with no plan day show up here, to drag onto the calendar." />
+            <EmptyState title="Nothing left to plan" description="Tasks with no day show up here, to drag onto the calendar." />
           {/if}
         </aside>
       {/if}

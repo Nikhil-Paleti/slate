@@ -49,7 +49,7 @@
     <span class="nums">
       {#if p.total}{percent(p)}% · {p.done} of {p.total} done{:else}No tasks yet{/if}{#if tracked > 0}{' · '}{formatLength(
           tracked,
-        )} tracked{/if}
+        )} logged{/if}
     </span>
     {#if others.length}· Also in {others.map((a) => a.name).join(' and ')}{/if}
     <!-- After the numbers, so a narrow row cuts the description, not how far along it is. -->

@@ -73,7 +73,7 @@
         {/snippet}
       </ListRow>
     </ul>
-    {#if f?.weekMs}<p class="week">{hoursText(f.weekMs)} this week</p>{/if}
+    {#if f?.weekMs}<p class="week">{hoursText(f.weekMs)} logged this week</p>{/if}
     {@render topics(space, list)}
     {#if loose}
       <ul>

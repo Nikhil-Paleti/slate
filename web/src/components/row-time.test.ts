@@ -41,8 +41,8 @@ describe('time on a list', () => {
     const side = mount(Sidebar, { target, props: { screen: s } });
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
-    expect(target.querySelector('[data-task="i1"] [aria-label="1h 30m tracked"]')?.textContent?.trim()).toBe('1h 30m');
-    expect(target.querySelector('[data-task="i2"] [aria-label$="tracked"]')).toBeNull();
+    expect(target.querySelector('[data-task="i1"] [aria-label="1h 30m logged"]')?.textContent?.trim()).toBe('1h 30m');
+    expect(target.querySelector('[data-task="i2"] [aria-label$="logged"]')).toBeNull();
     expect(target.querySelector('[aria-label*="imer"]')).toBeNull();
     unmount(list);
     unmount(side);

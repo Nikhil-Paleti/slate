@@ -105,10 +105,10 @@ describe('spaces page', () => {
     const { target, ui } = await setup();
     const home = block(target, 'home');
     expect(words(home)).toContain('A calm place');
-    expect(words(home.querySelector('.week'))).toBe('1h this week');
+    expect(words(home.querySelector('.week'))).toBe('1h logged this week');
     expect(topicNames(home)).toEqual(['Paint the hall']);
     // Spaced like the rest of the line, not "done· 1h".
-    expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m tracked');
+    expect(words(home.querySelector('.nums'))).toBe('50% · 1 of 2 done · 1h 00m logged');
     expect(words(home.querySelector('.desc'))).toBe('Two coats');
     expect(words(home)).toContain('1 task directly in Home');
     // Someday below, archived folded away, and how many have no space on top.

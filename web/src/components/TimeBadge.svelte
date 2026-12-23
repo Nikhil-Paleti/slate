@@ -52,7 +52,7 @@
     </Badge>
   </span>
 {:else if ms > 0}
-  <span class="time" aria-label="{formatLength(ms)} tracked">
+  <span class="time" aria-label="{formatLength(ms)} logged">
     <Badge size="sm" variant="outline">
       {#snippet icon()}<Icon name="clock" size="sm" />{/snippet}
       {formatLength(ms)}

@@ -98,7 +98,7 @@ describe('view', () => {
       agentEditText({ key: '', entity: 'task', id: 'a', field, agent: 'claude', value, prev, hadPrev: true, created, at: 1 });
     expect(text('made', true, undefined, true)).toBe('Made');
     expect(text('priority', 1, 3)).toBe('Priority raised');
-    expect(text('do_on', '2026-12-24')).toBe('Do on changed');
+    expect(text('do_on', '2026-12-24')).toBe('Day changed');
     expect(text('estimate', 60)).toBe('Estimate changed');
     expect(text('archived_at', 5)).toBe('Archived');
     expect(text('archived_at', null, 5)).toBe('Unarchived');

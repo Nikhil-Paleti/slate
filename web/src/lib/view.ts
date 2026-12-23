@@ -409,7 +409,7 @@ const FIELD_NAMES: Record<string, string> = {
   priority: 'Priority',
   labels: 'Labels',
   due: 'Due date',
-  do_on: 'Do on',
+  do_on: 'Day',
   do_at: 'Time',
   estimate: 'Estimate',
   space_id: 'Space',
