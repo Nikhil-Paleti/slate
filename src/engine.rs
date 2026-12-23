@@ -171,6 +171,7 @@ impl Engine {
                     tx: &tx,
                     clock: &mut clock,
                     author: &author,
+                    only: None,
                     ids: None,
                 };
                 let out = f(&mut w)?;
@@ -306,6 +307,8 @@ pub struct LocalWriter<'a> {
     tx: &'a Transaction<'a>,
     clock: &'a mut Clock,
     author: &'a Author,
+    /// Set by [`LocalWriter::keep_to`].
+    only: Option<Vec<String>>,
     /// Set by [`LocalWriter::derive_ids`]: new ids come from this prefix and
     /// a count instead of at random.
     ids: Option<(String, u32)>,
@@ -321,6 +324,18 @@ impl LocalWriter<'_> {
                 derived_id(prefix, *n)
             }
         }
+    }
+
+    /// Says which spaces the caller may use, for an agent limited to some:
+    /// what this write opens besides what it was asked to change stays in
+    /// them.
+    pub fn keep_to(&mut self, only: Option<Vec<String>>) {
+        self.only = only;
+    }
+
+    /// The spaces the caller is limited to, if it is.
+    pub fn only(&self) -> Option<&[String]> {
+        self.only.as_deref()
     }
 
     /// Makes every later [`LocalWriter::new_id`] in this write follow from

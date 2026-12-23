@@ -361,8 +361,9 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         _ => return Err(ToolError("key must be text".into())),
     };
     let run = move |w: &mut LocalWriter<'_>| -> anyhow::Result<Value> {
+        let names = Names::load(w.tx(), only.as_deref())?;
+        w.keep_to(names.only());
         if let Some(seed) = &key {
-            let names = Names::load(w.tx(), only.as_deref())?;
             if let Some(done) =
                 already_ran(w.tx(), &names, &id_prefix(seed)).map_err(anyhow::Error::new)?
             {
