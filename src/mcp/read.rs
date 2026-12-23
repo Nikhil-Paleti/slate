@@ -32,6 +32,7 @@ pub fn list_tasks_schema() -> Value {
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
             "do_on_after": { "type": "string", "description": "Only tasks set to be worked on on or after this date, YYYY-MM-DD. With do_on_before, a range, like what is planned this week." },
             "day": { "type": "string", "description": "Only tasks planned for this day (their do_on): YYYY-MM-DD, today or tomorrow. The today tool shows a day whole." },
+            "needs_plan": { "type": "boolean", "description": "true: only open tasks with no estimate or no day (subtasks aside: they're in their parent's plan)." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
@@ -104,6 +105,7 @@ impl Filter {
                 do_on_before: day.clone().or(arg("do_on_before").map(str::to_owned)),
                 due_after: arg("due_after").map(str::to_owned),
                 do_on_after: day.or(arg("do_on_after").map(str::to_owned)),
+                needs_plan: args["needs_plan"].as_bool(),
                 unestimated: args["unestimated"].as_bool(),
                 no_space: args["no_space"].as_bool(),
                 archived: arg("archived").map(str::to_owned),
@@ -116,6 +118,25 @@ impl Filter {
             space: arg("space").map(str::to_owned),
             parent: arg("parent").map(str::to_owned),
         })
+    }
+
+    /// How many notes the same filter would find, when it leaves them out and
+    /// they'd fit it: not when it asks for a status or for what only a task
+    /// has.
+    fn notes_left_out(&self, c: &Connection, default: bool) -> Result<i64, ToolError> {
+        if !default || self.q.notes.as_deref() != Some("exclude") || self.q.needs_plan == Some(true)
+        {
+            return Ok(0);
+        }
+        let q = ListQuery {
+            status: None,
+            notes: Some("only".into()),
+            limit: None,
+            ..self.q.clone()
+        };
+        let (sql, args) = tasks::list_sql(&q)?;
+        let count = format!("SELECT count(*) FROM ({sql})");
+        Ok(c.query_row(&count, rusqlite::params_from_iter(args), |r| r.get(0))?)
     }
 
     /// The tasks that match, as REST reads them, at most `limit` of them.
@@ -160,6 +181,8 @@ impl Filter {
 pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let limit = args["limit"].as_i64().unwrap_or(50).clamp(1, 200);
     let mut filter = Filter::parse(&args)?;
+    // Said nothing of a status, or asked for everything.
+    let any = args["status"].is_null() || args["status"] == "open" || args["status"] == "all";
     let only = ctx.spaces.clone();
     ctx.engine
         .db
@@ -176,7 +199,13 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 let parent = parent_key(c, &names, &mut parents, &i["parent_id"])?;
                 out.push(names.task(i, parent.as_deref(), false));
             }
-            Ok(Ok(json!({ "tasks": out, "more": more })))
+            let mut out = json!({ "tasks": out, "more": more });
+            match filter.notes_left_out(c, any) {
+                Ok(0) => {}
+                Ok(n) => out["notes_left_out"] = json!(n),
+                Err(e) => return Ok(Err(e)),
+            }
+            Ok(Ok(out))
         })
         .await?
 }
@@ -396,6 +425,44 @@ mod tests {
                 continue;
             }
             assert_eq!((&a["open_tasks"], &a["open_notes"]), (&json!(1), &json!(1)));
+        }
+    }
+
+    #[tokio::test]
+    async fn list_tasks_by_plan_and_day_and_says_what_it_leaves_out() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let plan = json!({"id": "00000003", "estimate": "30m", "do_on": "2026-12-28"});
+        tool(&app, "update_task", plan).await;
+        assert_eq!(ids(&app, json!({"needs_plan": true})).await, ["00000001"]);
+        assert_eq!(ids(&app, json!({"needs_plan": false})).await, ["00000003"]);
+        assert_eq!(ids(&app, json!({"day": "2026-12-28"})).await, ["00000003"]);
+        assert!(ids(&app, json!({"day": "2026-12-29"})).await.is_empty());
+        let both = json!({"day": "today", "do_on_after": "2026-12-01"});
+        let msg = tool_error(&app, "list_tasks", both).await;
+        assert!(msg.contains("not both"), "{msg}");
+
+        for title in ["Rust book", "Rust talk"] {
+            let note = json!({"title": title, "status": "none", "topic": "Launch"});
+            tool(&app, "create_task", note).await;
+        }
+        let left = async |args: Value| {
+            let out = tool(&app, "list_tasks", args).await;
+            out.get("notes_left_out").cloned()
+        };
+        assert_eq!(left(json!({})).await, Some(json!(2)));
+        assert_eq!(
+            left(json!({"topic": "Launch", "query": "book"})).await,
+            Some(json!(1))
+        );
+        for args in [
+            json!({"space": "Personal"}),
+            json!({"kind": "all"}),
+            json!({"kind": "note"}),
+            json!({"status": "done"}),
+            json!({"needs_plan": true}),
+        ] {
+            assert_eq!(left(args.clone()).await, None, "{args}");
         }
     }
 
