@@ -55,6 +55,22 @@ fn dates() {
 }
 
 #[test]
+fn spans() {
+    let today = today();
+    for c in cases("spans") {
+        let words: Vec<&str> = text(&c).split_whitespace().collect();
+        let got = dates::read_days(&words, today).filter(|(.., take)| *take == words.len());
+        let day = |d: Option<Date>| d.map(|d| d.to_string());
+        assert_eq!(day(got.map(|g| g.0)).as_deref(), c["from"].as_str(), "{c}");
+        assert_eq!(
+            day(got.and_then(|g| g.1)).as_deref(),
+            c["to"].as_str(),
+            "{c}"
+        );
+    }
+}
+
+#[test]
 fn priorities() {
     for c in cases("priorities") {
         assert_eq!(priority::parse(text(&c)), c["priority"].as_i64(), "{c}");

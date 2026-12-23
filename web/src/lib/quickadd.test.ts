@@ -55,6 +55,17 @@ describe('parseQuickAdd', () => {
     expect(parse('Pay rent fri').due).toBeNull();
   });
 
+  it('reads its first and last day, and colors them as one', () => {
+    const p = parse('Paint the shed 6h wed-fri due dec 24');
+    expect([p.title, p.estimate, p.doOn, p.doUntil, p.due]).toEqual(['Paint the shed', 360, '2026-12-09', '2026-12-11', '2026-12-24']);
+    expect(p.tokens.find((t) => t.kind === 'day')?.text).toBe('wed-fri');
+    // It never starts a title, and a repeat isn't one stretch of days.
+    expect(parse('Mon-fri hours').doOn).toBeNull();
+    expect(parse('Water the plants every mon-fri').doOn).toBeNull();
+    // Only the first day counts.
+    expect(parse('Pay rent fri or mon-tue')).toMatchObject({ doOn: '2026-12-11', doUntil: null });
+  });
+
   it('reads a day after "due" as the deadline', () => {
     let p = parse('Pay rent due next mon');
     expect([p.title, p.doOn, p.due]).toEqual(['Pay rent', null, '2026-12-14']);

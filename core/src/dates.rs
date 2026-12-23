@@ -136,6 +136,30 @@ pub fn read(words: &[&str], today: Date) -> Option<(Date, usize)> {
     None
 }
 
+/// Days in one word, joined by a dash: wed-fri, today-thu, 12/30-1/2. The
+/// second is the first such day from the first one on.
+fn range(word: &str, today: Date) -> Option<(Date, Date)> {
+    let (a, b) = word.split_once(['-', '–'])?;
+    let one = |w: &str, from| read(&[w], from).map(|(d, _)| d);
+    let from = one(a, today)?;
+    // today and tomorrow are what they are, wherever they stand.
+    let named = matches!(
+        b.to_ascii_lowercase().as_str(),
+        "today" | "tod" | "tomorrow" | "tmr" | "tmrw"
+    );
+    let to = one(b, if named { today } else { from })?;
+    (to >= from).then_some((from, to))
+}
+
+/// Like [`read`], for a day or several (wed-fri): the first, the last if
+/// there are several, and how many words it took.
+pub fn read_days(words: &[&str], today: Date) -> Option<(Date, Option<Date>, usize)> {
+    match range(words.first()?, today) {
+        Some((from, to)) => Some((from, Some(to).filter(|to| *to > from), 1)),
+        None => read(words, today).map(|(d, take)| (d, None, take)),
+    }
+}
+
 /// The day in `text`, which must be a day and nothing more.
 pub fn whole(text: &str, today: Date) -> Option<Date> {
     let words: Vec<&str> = text.split_whitespace().collect();

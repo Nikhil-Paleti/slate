@@ -5,7 +5,8 @@
 //!
 //!   45m 1h30   the estimate
 //!   day        the day to do it: today, tomorrow, fri, next fri, dec 11,
-//!              12/11, 2026-12-11
+//!              12/11, 2026-12-11; or the first and last in one word:
+//!              wed-fri, 12/30-1/2
 //!   due day    the deadline: due fri, due dec 11
 //!   time       3pm, 10:00 or at 3pm: that time on its day, today with none
 //!   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
@@ -34,6 +35,8 @@ pub struct Parsed {
     /// Minutes.
     pub estimate: Option<i64>,
     pub do_on: Option<Date>,
+    /// The last day, when the line says several.
+    pub do_until: Option<Date>,
     /// HH:MM.
     pub do_at: Option<String>,
     pub due: Option<Date>,
@@ -111,7 +114,7 @@ pub fn parse(text: &str, known: &Known<'_>) -> Parsed {
                 used[i] = true;
             }
         } else if i > 0 && !note {
-            if let Some(take) = planned(&words[i..], today, &mut out) {
+            if let Some(take) = planned(&words, i, today, &mut out) {
                 used[i..i + take].iter_mut().for_each(|u| *u = true);
                 i += take;
                 continue;
@@ -129,10 +132,11 @@ pub fn parse(text: &str, known: &Known<'_>) -> Parsed {
     out
 }
 
-/// Reads an estimate, a day, a deadline or a time at the start of `words`
-/// into `out`; returns how many words it took. Only the first of each
-/// counts, so a second one stays in the title.
-fn planned(words: &[&str], today: Date, out: &mut Parsed) -> Option<usize> {
+/// Reads an estimate, a day, a deadline or a time at `line[i]` into `out`;
+/// returns how many words it took. Only the first of each counts, so a
+/// second one stays in the title.
+fn planned(line: &[&str], i: usize, today: Date, out: &mut Parsed) -> Option<usize> {
+    let words = &line[i..];
     if let Some(m) = length(words[0]).filter(|_| out.estimate.is_none()) {
         out.estimate = Some(m);
         return Some(1);
@@ -143,8 +147,13 @@ fn planned(words: &[&str], today: Date, out: &mut Parsed) -> Option<usize> {
         return Some(take + 1);
     }
     if out.do_on.is_none() {
-        if let Some((day, take)) = dates::read(words, today) {
-            out.do_on = Some(day);
+        // "every mon-fri" isn't one stretch of days.
+        let days = match line[i - 1].eq_ignore_ascii_case("every") {
+            true => dates::read(words, today).map(|(d, take)| (d, None, take)),
+            false => dates::read_days(words, today),
+        };
+        if let Some((day, until, take)) = days {
+            (out.do_on, out.do_until) = (Some(day), until);
             return Some(take);
         }
     }
@@ -200,6 +209,7 @@ mod tests {
                 space: None,
                 estimate: Some(45),
                 do_on: Some(jiff::civil::date(2026, 12, 11)),
+                do_until: None,
                 do_at: None,
                 due: Some(jiff::civil::date(2026, 12, 24)),
             }
@@ -221,6 +231,18 @@ mod tests {
         assert_eq!(p.new_labels, ["planning"]);
         assert_eq!(p.priority, Some(1));
         assert_eq!(p.do_on, Some(jiff::civil::date(2026, 12, 14)));
+    }
+
+    #[test]
+    fn a_first_and_a_last_day() {
+        let day = |d| Some(jiff::civil::date(2026, 12, d));
+        let p = parse("Paint the shed 6h wed-fri");
+        assert_eq!(p.title, "Paint the shed");
+        assert_eq!((p.do_on, p.do_until), (day(9), day(11)));
+        for text in ["Mon-fri hours", "Water the plants every mon-fri"] {
+            let p = parse(text);
+            assert_eq!((p.title.as_str(), p.do_on, p.do_until), (text, None, None));
+        }
     }
 
     #[test]

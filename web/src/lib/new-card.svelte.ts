@@ -22,11 +22,11 @@ import { oneLine, visible } from './view';
 const PAUSE_MS = 400;
 
 /** What the words in a title can set. */
-type Fields = Pick<Task, 'topic_id' | 'space_id' | 'estimate' | 'do_on' | 'do_at' | 'due' | 'priority' | 'labels' | 'status'>;
+type Fields = Pick<Task, 'topic_id' | 'space_id' | 'estimate' | 'do_on' | 'do_until' | 'do_at' | 'due' | 'priority' | 'labels' | 'status'>;
 
 function fieldsOf(t: Task): Fields {
-  const { topic_id, space_id, estimate, do_on, do_at, due, priority, labels, status } = t;
-  return { topic_id, space_id, estimate, do_on, do_at, due, priority, labels, status };
+  const { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status } = t;
+  return { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status };
 }
 
 export class NewCard {
@@ -166,13 +166,15 @@ export class NewCard {
     if (done) for (const name of p.newLabels) labels.push(r.create('label', { name, color: labelColor(name) }));
     const estimate = p.estimate ?? was.estimate;
     // A time alone means today, unless the card has a day already.
-    const do_on = p.tokens.some((t) => t.kind === 'day') ? p.doOn : (was.do_on ?? p.doOn);
+    const says = p.tokens.some((t) => t.kind === 'day');
+    const do_on = says ? p.doOn : (was.do_on ?? p.doOn);
     this.#edit({
       title: p.title,
       topic_id: p.topic ? p.topic.id : p.space ? null : was.topic_id,
       space_id: p.space ? p.space.id : p.topic ? null : was.space_id,
       estimate,
       do_on,
+      do_until: says ? p.doUntil : was.do_until,
       do_at: p.doAt ?? was.do_at,
       due: p.due ?? was.due,
       priority: p.priority ?? was.priority,

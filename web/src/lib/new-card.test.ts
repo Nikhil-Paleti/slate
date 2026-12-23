@@ -11,6 +11,7 @@ import { fakeServer } from './test/fake-server';
 import { lastToast } from './test/toast';
 import type { AddTo } from './ui.svelte';
 import { Ui } from './ui.svelte';
+import { daysBetween } from './view';
 
 /** A Sunday, so "fri" is the 11th. */
 const FRI = '2026-12-11';
@@ -115,6 +116,20 @@ describe('a new card', () => {
     card.settle();
     expect(card.task).toMatchObject({ title: 'Renew the car registration', estimate: 45, do_on: FRI, do_at: '10:30' });
     expect([...r.labels.values()].length).toBe(1);
+  });
+
+  it('fills in the first and last day from the title, and takes the last back with it', async () => {
+    const { add } = await setup();
+    const card = add();
+    card.type('Paint the shed 6h wed-fri');
+    pause();
+    const { do_on, do_until } = card.task;
+    expect(daysBetween(do_on!, do_until!)).toBe(2);
+    expect(card.task).toMatchObject({ title: 'Paint the shed', estimate: 360, status: 'todo' });
+    expect(card.marks.length).toBe(2);
+    card.type('Paint the shed 6h wed');
+    card.settle();
+    expect(card.task).toMatchObject({ do_on, do_until: null });
   });
 
   it('makes a new label only once the title is done', async () => {
