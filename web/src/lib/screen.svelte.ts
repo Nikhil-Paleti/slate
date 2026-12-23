@@ -197,6 +197,14 @@ export class Screen {
     return home ? cardsOn(this.session.replica, canvasId(home.id)).map((c) => c.task) : [];
   });
 
+  /** Whether the page showing would list this, but for its filters. A canvas only fades what doesn't fit. */
+  hides(id: string): boolean {
+    if ((this.ui.page !== 'tasks' && !this.area) || this.ui.view === 'canvas') return false;
+    const has = (rows: readonly Task[]) => rows.some((t) => t.id === id);
+    if (this.ui.view !== 'notes') return has(this.pool) && !has(this.tasks);
+    return has(this.pageNotes) && !has(this.noted(this.pageNotes));
+  }
+
   /** The page's filters, less any a view doesn't offer. */
   private filtersIn(view: View): Filters {
     return Object.fromEntries(this.filterKinds(view).map((kind) => [kind, this.filters[kind] ?? []]));

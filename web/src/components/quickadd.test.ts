@@ -90,6 +90,28 @@ describe('quick-add', () => {
     unmount(comp);
   });
 
+  it('says so when the page’s filters hide the new task', async () => {
+    const { ui, comp } = await setup(QuickAdd, (ui) => {
+      ui.showInbox();
+      ui.showSpace('p');
+      ui.setFilters('inbox p', { priority: ['1'] });
+      ui.adding = '';
+    });
+    const add = (text: string) => {
+      type(titleField(), text);
+      titleField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+      flushSync();
+    };
+    add('Water the plants');
+    expect(lastToast()?.text).toBe('Created “Water the plants”. The filters on this page hide it.');
+    // Out of sight, it isn't the row the keys act on.
+    expect(ui.selected).toBeNull();
+    add('Pay the plumber !urgent');
+    expect(lastToast()?.text).toBe('Created “Pay the plumber”');
+    expect(ui.selected).not.toBeNull();
+    unmount(comp);
+  });
+
   it('colours what it read and creates the task in the space showing', async () => {
     const { target, session, ui, comp } = await setup(QuickAdd, (ui) => (ui.adding = ''));
     expect(document.querySelector('.crumb')?.textContent).toContain('Personal');
