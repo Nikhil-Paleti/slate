@@ -33,6 +33,9 @@ pub struct SettingsArgs {
     /// choice.
     #[arg(long, alias = "area-view", value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
     space_view: Option<String>,
+    /// The app's color on every device, or none for the app's own, blue.
+    #[arg(long, value_name = "COLOR", ignore_case = true, value_parser = ["blue", "violet", "magenta", "red", "orange", "yellow", "green", "cyan", "none"])]
+    theme: Option<String>,
 }
 
 /// Days in `90d`, `12w`, `6m` or `1y`; a month counts 30 days, a year 365.
@@ -66,16 +69,18 @@ fn show(v: &Value) -> String {
     };
     format!(
         "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
-         topics open in  {}\nspaces open in   {}",
+         topics open in  {}\nspaces open in  {}\ntheme           {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
         v["space_view"].as_str().unwrap_or("-"),
+        v["theme_color"].as_str().unwrap_or("-"),
     )
 }
 
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
 /// [--archive-after 90d|none] [--open-in page|side|none]
-/// [--topic-view list|board|canvas|none] [--space-view tasks|canvas|none]`:
+/// [--topic-view list|board|canvas|none] [--space-view tasks|canvas|none]
+/// [--theme green|none]`:
 /// shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
@@ -121,6 +126,7 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
         ("open_in", &a.open_in),
         ("topic_view", &a.topic_view),
         ("space_view", &a.space_view),
+        ("theme_color", &a.theme),
     ] {
         let Some(how) = given else { continue };
         let v = match how.to_ascii_lowercase() {
