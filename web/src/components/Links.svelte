@@ -4,6 +4,7 @@
   // links another one.
   import { Button, Combobox, Icon, ListGroup, ListRow, Select, StatusIcon } from 'mica';
   import { addLink, linksOf, removeLink, restoreLink, ROLE_NAMES, ROLES, type Role, type TaskLink } from '../lib/links';
+  import { quoted, titleOf } from '../lib/names';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
 
@@ -18,7 +19,7 @@
   const others = $derived(
     [...replica.tasks.values()]
       .filter((t) => !t.deleted && t.id !== task.id && !linked.has(t.id))
-      .map((t) => ({ value: t.id, label: t.title || 'Untitled', hint: screen.key(t), keywords: screen.key(t) })),
+      .map((t) => ({ value: t.id, label: titleOf(t), keywords: `${t.short_id ?? ''} ${t.old_id ?? ''}` })),
   );
 
   function link(otherId: string) {
@@ -33,7 +34,7 @@
 
   function remove(l: TaskLink) {
     removeLink(replica, l.link);
-    screen.ui.say(`Removed the link to ${screen.key(l.other)}`, () => restoreLink(replica, l.link));
+    screen.ui.say(`Removed the link to ${quoted(l.other)}`, () => restoreLink(replica, l.link));
   }
 </script>
 
@@ -45,11 +46,11 @@
           {#snippet leading()}
             {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status!} />{/if}
           {/snippet}
-          {l.other.title || 'Untitled'}
+          {titleOf(l.other)}
           <!-- How it's linked goes under the title, which needs the width. -->
-          {#snippet description()}{ROLE_NAMES[l.role]} <span class="key">{screen.key(l.other)}</span>{/snippet}
+          {#snippet description()}{ROLE_NAMES[l.role]}{/snippet}
           {#snippet end()}
-            <Button variant="ghost" size="sm" label="Remove the link to {screen.key(l.other)}" onclick={() => remove(l)}>
+            <Button variant="ghost" size="sm" label="Remove the link to {titleOf(l.other)}" onclick={() => remove(l)}>
               {#snippet icon()}<Icon name="close" />{/snippet}
             </Button>
           {/snippet}
@@ -92,10 +93,5 @@
   .add :global(.pick) {
     flex: 1;
     min-width: 0;
-  }
-
-  .key {
-    font-family: var(--mica-font-mono);
-    font-size: var(--mica-font-size-xs);
   }
 </style>

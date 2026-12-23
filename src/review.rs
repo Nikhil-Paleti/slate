@@ -21,28 +21,20 @@ struct Group {
     time_ms: i64,
 }
 
-/// The review of `[from, to)` (Unix ms). `space` narrows it to one space and
-/// `spaces` to some (an agent limited to them).
+/// The review of `[from, to)` (Unix ms), or of what's in the areas `only` in it, for
+/// an agent limited to them.
 pub fn review(
     c: &Connection,
     from: i64,
     to: i64,
-    space: Option<&str>,
-    spaces: Option<&[String]>,
+    only: Option<&[String]>,
 ) -> rusqlite::Result<Value> {
     let mut args: Vec<Sql> = vec![from.into(), to.into()];
-    let mut scope = String::from(" AND coalesce(s.deleted, 0) = 0");
-    if let Some(space) = space {
-        args.push(space.to_owned().into());
-        scope.push_str(&format!(" AND i.space_id = ?{}", args.len()));
-    }
-    if let Some(spaces) = spaces {
-        scope.push_str(" AND i.space_id IN (''");
-        for s in spaces {
-            args.push(s.clone().into());
-            scope.push_str(&format!(",?{}", args.len()));
-        }
-        scope.push(')');
+    let (mut work, mut topics) = (String::new(), String::new());
+    if let Some(only) = only {
+        args.push(json!(only).to_string().into());
+        work = format!(" AND {}", areas::task_in_any("i", "?3"));
+        topics = format!(" AND {}", areas::topic_in_any("i", "?3"));
     }
     let mut groups: BTreeMap<Home, Group> = BTreeMap::new();
 
@@ -50,9 +42,8 @@ pub fn review(
         "SELECT i.id, i.short_id, i.old_id, i.title, i.status, i.closed_at, i.project_id,
                 {main}
          FROM tasks i
-         LEFT JOIN spaces s ON s.id = i.space_id
          WHERE i.deleted = 0 AND i.kind = 'task' AND i.status IN ('done', 'canceled')
-           AND i.closed_at >= ?1 AND i.closed_at < ?2{scope}
+           AND i.closed_at >= ?1 AND i.closed_at < ?2{work}
          ORDER BY i.closed_at, i.id",
         main = areas::task_main("i")
     ))?;
@@ -78,9 +69,8 @@ pub fn review(
                 sum(max(0, min(e.ended_at, ?2) - max(e.started_at, ?1)))
          FROM timeentries e
          JOIN tasks i ON i.id = e.task_id AND i.deleted = 0
-         LEFT JOIN spaces s ON s.id = i.space_id
          WHERE e.deleted = 0 AND e.started_at IS NOT NULL
-           AND e.started_at < ?2 AND e.ended_at > ?1{scope}
+           AND e.started_at < ?2 AND e.ended_at > ?1{work}
          GROUP BY 1, 2",
         main = areas::task_main("i")
     ))?;
@@ -95,9 +85,8 @@ pub fn review(
     // Projects finished in the period, even with nothing else in it.
     let mut stmt = c.prepare(&format!(
         "SELECT i.id, {main}, i.closed_at FROM projects i
-         LEFT JOIN spaces s ON s.id = i.space_id
          WHERE i.deleted = 0 AND i.status = 'done'
-           AND i.closed_at >= ?1 AND i.closed_at < ?2{scope}",
+           AND i.closed_at >= ?1 AND i.closed_at < ?2{topics}",
         main = areas::topic_main("i")
     ))?;
     let finished: BTreeMap<String, i64> = stmt
