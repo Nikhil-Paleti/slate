@@ -137,6 +137,14 @@
   <GroupMenu {screen} {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
 {/snippet}
 
+{#snippet end()}
+  {#if canvas}
+    <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
+  {:else if !notes}
+    {@render grouping()}
+  {/if}
+{/snippet}
+
 <main class="list">
   <PageHeader title={screen.title} {breadcrumb}>
     {#snippet actions()}
@@ -161,15 +169,7 @@
     {/snippet}
     {#snippet below()}
       {#if screen.project}<TopicAreas {screen} topic={screen.project} />{/if}
-      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show}>
-        {#snippet end()}
-          {#if canvas}
-            <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
-          {:else if !notes && !(phone && !screen.project)}
-            {@render grouping()}
-          {/if}
-        {/snippet}
-      </ViewBar>
+      <ViewBar {screen} {phone} views={VIEWS} {view} onview={show} end={phone && !screen.project ? undefined : end} />
     {/snippet}
   </PageHeader>
 

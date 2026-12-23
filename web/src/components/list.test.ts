@@ -274,13 +274,13 @@ describe('list screen', () => {
     expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'label']);
     expect(chip('status')!.textContent?.trim()).toBe('Status');
 
-    press(chip('status')!.querySelector('button')!);
+    press(chip('status')!);
     pick('Done');
     expect(s.filters).toEqual({ status: ['done'] });
     // The menu stays open for a second one.
     pick('In progress');
     expect(s.filters).toEqual({ status: ['done', 'in_progress'] });
-    expect(chip('status')!.querySelector('button')!.getAttribute('aria-label')).toBe('Status: In progress, Done');
+    expect(chip('status')!.getAttribute('aria-label')).toBe('Status: In progress, Done');
     expect(s.tasks.map((t) => t.id)).toEqual(['i2']);
     const clearAll = () => [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Clear all');
     expect(clearAll()).toBeUndefined();

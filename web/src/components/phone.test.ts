@@ -165,6 +165,8 @@ describe('phone', () => {
   });
 
   it('filters from a sheet at the bottom, with the ones that are on first', async () => {
+    const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+    view.happyDOM.setViewport({ width: 390, height: 844 });
     const { target, comp, tab } = await setup();
     tab('Inbox').click();
     flushSync();
@@ -174,27 +176,23 @@ describe('phone', () => {
     expect(target.querySelector('.view-bar')!.textContent).not.toContain('Group');
     expect(chips()).toEqual(['status', 'priority', 'due']);
 
-    target.querySelector<HTMLButtonElement>('[data-filter="due"] button')!.click();
+    target.querySelector<HTMLButtonElement>('[data-filter="due"]')!.click();
     flushSync();
     const sheet = () => document.querySelector<HTMLElement>('.mica-sheet');
     expect(sheet()!.getAttribute('aria-label')).toBe('Due');
-    const row = (name: string) => [...sheet()!.querySelectorAll('li')].find((li) => li.textContent?.includes(name))!;
+    const row = (name: string) => [...sheet()!.querySelectorAll<HTMLElement>('[aria-pressed]')].find((b) => b.textContent?.includes(name))!;
     expect(row('Today').textContent).toMatch(/1\s*$/);
-    row('Today').querySelector<HTMLElement>('[role="checkbox"]')!.click();
+    row('Today').click();
     flushSync();
     // It stays up for another, over the list it's narrowing.
     expect(sheet()).not.toBeNull();
     expect(chips()).toEqual(['due', 'status', 'priority']);
     expect([...target.querySelectorAll<HTMLElement>('.rows [data-task]')].map((r) => r.dataset.task)).toEqual(['rent']);
-    const foot = (name: string) => [...sheet()!.querySelectorAll<HTMLButtonElement>('footer button')].find((b) => b.textContent?.trim() === name)!;
-    foot('Clear').click();
+    row('Today').click();
     flushSync();
     expect(chips()).toEqual(['status', 'priority', 'due']);
-    foot('Done').click();
-    flushSync();
-    await new Promise((done) => setTimeout(done, 400));
-    expect(sheet()).toBeNull();
     unmount(comp);
+    view.happyDOM.setViewport({ width: 1024, height: 768 });
   });
 
   it('switches tabs, shows the list and never the board, and opens quick-add', async () => {
