@@ -25,6 +25,7 @@ Litestream backups.
 | --- | --- |
 | `SLATE_ADDR` | `127.0.0.1:7878` (loopback only) |
 | `SLATE_DB` | `slate.db` |
+| `SLATE_FILES` | `files`, beside the database: pictures |
 | `SLATE_PROXY_SECRET_FILE` | required |
 | `SLATE_OWNER` | required |
 | `SLATE_USER_HEADER` | `Remote-User` |
@@ -45,6 +46,19 @@ deploy/build.sh       # a static x86_64 Linux binary, in Docker
 
 It builds the web app into the binary, so the server needs nothing else.
 Migrations run on start.
+
+## Backups
+
+Two things to keep: the database and the pictures' folder. Copy the
+database first, then the folder:
+
+```sh
+sqlite3 /var/lib/slate/slate.db ".backup backup/slate.db"
+rsync -a /var/lib/slate/files/ backup/files/
+```
+
+To restore, stop slate and put both back. Litestream copies only the
+database.
 
 ## The slate command
 

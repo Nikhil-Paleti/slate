@@ -488,7 +488,7 @@ impl From<ApiError> for ToolError {
             | ApiError::Forbidden(m)
             | ApiError::NotFound(m)
             | ApiError::Conflict(m) => m,
-            ApiError::Rejected(r) => r.message,
+            ApiError::Refused(_, r) | ApiError::Rejected(r) => r.message,
             ApiError::Unauthorized => "not signed in".into(),
             ApiError::CursorUnknown => "the server's data was restored; try again".into(),
             ApiError::OldClient(m) => m.into(),
