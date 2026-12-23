@@ -47,7 +47,11 @@ pub fn priority_name(p: i64) -> &'static str {
     }
 }
 
-fn status_cell(st: Style, s: &str) -> String {
+/// A task's status, or that it's a note.
+fn status_cell(st: Style, s: Option<&str>) -> String {
+    let Some(s) = s else {
+        return st.cyan("▪ Note");
+    };
     let (mark, paint): (&str, fn(&Style, &str) -> String) = match s {
         "backlog" => ("◌", Style::dim),
         "todo" => ("○", |_, s| s.to_owned()),
@@ -129,7 +133,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         let name = names.labels.get(id).map(String::as_str).unwrap_or(id);
         extra.push(st.magenta(&format!("#{name}")));
     }
-    if let Some(p) = i["project_id"].as_str() {
+    if let Some(p) = i["topic_id"].as_str() {
         let name = names.topics.get(p).map(String::as_str).unwrap_or(p);
         extra.push(st.cyan(&format!("@{}", name.replace(' ', ""))));
     }
@@ -154,8 +158,8 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         title = format!("{title}  {}", extra.join(" "));
     }
     vec![
-        st.bold(i["identifier"].as_str().unwrap_or("?")),
-        status_cell(st, i["status"].as_str().unwrap_or("")),
+        st.bold(i["short_id"].as_str().unwrap_or("?")),
+        status_cell(st, i["status"].as_str()),
         priority_cell(st, i["priority"].as_i64().unwrap_or(0)),
         title,
     ]
@@ -165,12 +169,23 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
 pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today: Date) -> String {
     let mut out = format!(
         "{}  {}\n",
-        st.bold(i["identifier"].as_str().unwrap_or("?")),
+        st.bold(i["short_id"].as_str().unwrap_or("?")),
         st.bold(i["title"].as_str().unwrap_or(""))
     );
+    let ids: Vec<String> = [
+        i["old_id"].as_str().map(|old| format!("was {old}")),
+        i["link"].as_str().map(str::to_owned),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !ids.is_empty() {
+        out.push_str(&st.dim(&ids.join("  ")));
+        out.push('\n');
+    }
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut facts = vec![
-        status_cell(st, i["status"].as_str().unwrap_or("")),
+        status_cell(st, i["status"].as_str()),
         priority_name(i["priority"].as_i64().unwrap_or(0)).to_owned(),
     ];
     if let Some(due) = i["due"].as_str() {
@@ -190,7 +205,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
         }
         None => {}
     }
-    if let Some(p) = i["project_id"].as_str() {
+    if let Some(p) = i["topic_id"].as_str() {
         facts.push(st.cyan(&format!(
             "@{}",
             names.topics.get(p).map(String::as_str).unwrap_or(p)
@@ -211,7 +226,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if !labels.is_empty() {
         facts.push(labels.join(" "));
     }
-    let spaces: Vec<&str> = i["areas"]
+    let spaces: Vec<&str> = i["spaces"]
         .as_array()
         .into_iter()
         .flatten()
@@ -226,7 +241,7 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if let Some(p) = parent {
         out.push_str(&st.dim(&format!(
             "Subtask of {} {}\n",
-            p["identifier"].as_str().unwrap_or("?"),
+            p["short_id"].as_str().unwrap_or("?"),
             p["title"].as_str().unwrap_or("")
         )));
     }
@@ -296,12 +311,12 @@ mod tests {
         let st = Style { on: false };
         let names = Names::new(&[json!({"id": "e", "name": "errand"})], &[]);
         let i = json!({
-            "identifier": "PER-3", "title": "Renew car registration", "status": "in_progress",
+            "short_id": "PER-3", "title": "Renew car registration", "status": "in_progress",
             "priority": 2, "labels": ["e"], "due": "2026-12-11", "do_on": "2026-12-09", "estimate": 90, "description": "Bring the **form**.\n",
-            "children": [{"identifier": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
+            "children": [{"short_id": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
             "checklist_items": [{"text": "Insurance card", "done": true}, {"text": "Smog check", "done": false}],
         });
-        let parent = json!({"identifier": "PER-1", "title": "Car"});
+        let parent = json!({"short_id": "PER-1", "title": "Car"});
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(
             detail(st, &i, Some(&parent), &names, today),
@@ -328,8 +343,8 @@ mod tests {
             &[json!({"id": "h", "name": "Home Stuff"})],
         );
         let i = json!({
-            "identifier": "PER-3", "title": "Renew car registration", "status": "todo",
-            "priority": 2, "labels": ["e"], "project_id": "h", "due": "2026-12-11",
+            "short_id": "PER-3", "title": "Renew car registration", "status": "todo",
+            "priority": 2, "labels": ["e"], "topic_id": "h", "due": "2026-12-11",
             "subtasks": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);

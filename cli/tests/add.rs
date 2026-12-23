@@ -8,13 +8,13 @@ fn seed() -> Server {
     s.space("life", "Life");
     s.api(
         "POST",
-        "/api/labels",
+        "/api/v2/labels",
         Some(json!({"id": "errand", "name": "errand", "color": "#ff0000"})),
     );
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "home", "name": "Home", "spaces": ["life"]})),
     );
     s
 }
@@ -29,10 +29,10 @@ fn adds_from_a_quick_add_line() {
             "--json",
         ])
         .json();
-    assert_eq!(task["identifier"], "PER-1");
+    assert_eq!(task["short_id"], "task-001");
     assert_eq!(task["title"], "Renew car registration");
     assert_eq!(task["priority"], 2);
-    assert_eq!(task["project_id"], "home");
+    assert_eq!(task["topic_id"], "home");
     assert_eq!(task["due"], "2030-01-04");
     assert_eq!(task["status"], "todo");
     assert_eq!(task["estimate"], 45);
@@ -41,7 +41,7 @@ fn adds_from_a_quick_add_line() {
     assert_eq!(labels[0], "errand");
     let made = s.api(
         "GET",
-        &format!("/api/labels/{}", labels[1].as_str().unwrap()),
+        &format!("/api/v2/labels/{}", labels[1].as_str().unwrap()),
         None,
     );
     assert_eq!(made["name"], "car");
@@ -58,9 +58,9 @@ fn text_output_and_flags() {
         .ok();
     assert_eq!(
         out,
-        "Added PER-1  ◐ In progress  Urgent  Call the bank  #errand @Home ~20m\n"
+        "Added task-001  ◐ In progress  Urgent  Call the bank  #errand @Home ~20m\n"
     );
-    let task = s.api("GET", "/api/tasks/PER-1", None);
+    let task = s.api("GET", "/api/v2/tasks/task-001", None);
     assert_eq!(task["description"], "");
 }
 
@@ -72,17 +72,17 @@ fn subtasks_sit_under_their_parent() {
         .slate(&[
             "add",
             "--parent",
-            "PER-1",
+            "task-001",
             "Write tests",
             "-d",
             "All of them",
             "--json",
         ])
         .json();
-    assert_eq!(task["identifier"], "PER-2");
+    assert_eq!(task["short_id"], "task-002");
     assert_eq!(task["description"], "All of them");
-    let parent = s.api("GET", "/api/tasks/PER-1", None);
-    assert_eq!(parent["children"][0]["identifier"], "PER-2");
+    let parent = s.api("GET", "/api/v2/tasks/task-001", None);
+    assert_eq!(parent["children"][0]["short_id"], "task-002");
 }
 
 #[test]
@@ -120,9 +120,8 @@ fn adds_and_lists_notes() {
             "--json",
         ])
         .json();
-    assert_eq!(note["kind"], "note");
-    assert_eq!(note["status"], "todo");
-    assert_eq!(note["project_id"], "home");
+    assert!(note["status"].is_null(), "that's what makes it a note");
+    assert_eq!(note["topic_id"], "home");
     s.slate(&["add", "Fix the gate 1h today"]).ok();
 
     let tasks = s.slate(&["ls", "--json"]).json();
@@ -145,13 +144,6 @@ fn adds_and_lists_notes() {
     );
     let run = s.slate(&["add", "Read", "--note", "-e", "1h"]);
     assert_eq!(run.code(), 2, "clap turns away an estimate on a note");
-    let run = s.slate(&["add", "Loose idea", "--note"]);
-    assert_eq!(run.code(), 1);
-    assert!(
-        run.stderr().contains("needs a topic or an area"),
-        "{}",
-        run.stderr()
-    );
     let empty = Server::new().slate(&["ls", "--notes"]).ok();
     assert!(empty.contains("No notes."), "{empty}");
 }
@@ -172,7 +164,7 @@ fn add_and_edit_a_time_of_day() {
         .json();
     assert_eq!(t["do_at"], "15:00");
     assert!(t["do_on"].is_string(), "a time alone means today");
-    let id = t["key"].as_str().unwrap_or("PER-1").to_owned();
+    let id = t["key"].as_str().unwrap_or("task-001").to_owned();
     let out = s.slate(&["show", &id]).ok();
     assert!(out.contains("at 15:00"), "{out}");
 
@@ -186,10 +178,13 @@ fn add_and_edit_a_time_of_day() {
 #[test]
 fn new_labels_come_with_the_task_or_not_at_all() {
     let s = seed();
-    // The task fails (a note needs a home), so the label isn't made.
-    let run = s.slate(&["add", "--note", "An idea #typo"]);
+    s.slate(&["add", "Ship v1 1h fri"]).ok();
+    s.slate(&["add", "Write tests", "--parent", "task-001"])
+        .ok();
+    // The task fails (a subtask can't have its own), so the label isn't made.
+    let run = s.slate(&["add", "An idea #typo", "--parent", "task-002"]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
-    let labels = s.api("GET", "/api/labels", None).to_string();
+    let labels = s.api("GET", "/api/v2/labels", None).to_string();
     assert!(!labels.contains("typo"), "{labels}");
 
     let run = s.slate(&["add", "Fix the gate 1h today #fence #errand"]);
@@ -228,7 +223,7 @@ fn a_task_needs_a_plan() {
     s.slate(&["add", "Swept the path", "--status", "done"]).ok();
     s.slate(&["add", "Sort the shed", "-e", "1h", "--on", "sat"])
         .ok();
-    s.slate(&["add", "Empty it", "--parent", "PER-2"]).ok();
+    s.slate(&["add", "Empty it", "--parent", "task-002"]).ok();
 }
 
 #[test]
@@ -237,6 +232,6 @@ fn a_line_can_name_a_space() {
     let task = s
         .slate(&["add", "Call mum 20m today @life", "--json"])
         .json();
-    assert_eq!(task["areas"], json!(["life"]));
+    assert_eq!(task["spaces"], json!(["life"]));
     assert_eq!(task["title"], "Call mum");
 }

@@ -69,7 +69,7 @@ fn show(v: &Value) -> String {
          topics open in  {}\nspaces open in   {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
-        v["area_view"].as_str().unwrap_or("-"),
+        v["space_view"].as_str().unwrap_or("-"),
     )
 }
 
@@ -120,7 +120,7 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     for (field, given) in [
         ("open_in", &a.open_in),
         ("topic_view", &a.topic_view),
-        ("area_view", &a.space_view),
+        ("space_view", &a.space_view),
     ] {
         let Some(how) = given else { continue };
         let v = match how.to_ascii_lowercase() {
@@ -130,9 +130,9 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
         body.insert(field.into(), v);
     }
     let out = if body.is_empty() {
-        ctx.api.get("/api/settings")?
+        ctx.api.get("/api/v2/settings")?
     } else {
-        ctx.api.patch("/api/settings", &Value::Object(body))?
+        ctx.api.patch("/api/v2/settings", &Value::Object(body))?
     };
     ctx.out.show(&out, || show(&out));
     Ok(())

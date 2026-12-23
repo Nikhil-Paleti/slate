@@ -39,7 +39,7 @@ fn gone(message: &str) -> Done {
 pub fn timers() -> Done {
     gone(
         "slate has no timers any more. When the work is done, add the time: \
-         slate time add PER-12 1h30",
+         slate time add 7k3m 1h30",
     )
 }
 

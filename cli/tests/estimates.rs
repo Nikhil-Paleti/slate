@@ -11,19 +11,17 @@ fn adds_and_edits_estimates_and_do_on() {
     assert_eq!(task["estimate"], 90);
     assert!(task["do_on"].is_string());
 
-    let task = s.slate(&["est", "PER-1", "45m", "--json"]).json();
+    let task = s.slate(&["est", "task-001", "45m", "--json"]).json();
     assert_eq!(task["tasks"][0]["estimate"], 45);
-    let run = s.slate(&["edit", "PER-1", "--est", "none"]);
-    assert_eq!(run.code(), 1, "Todo needs an estimate");
-    let task = s
-        .slate(&[
-            "edit", "PER-1", "--status", "backlog", "--est", "none", "--on", "none", "--json",
-        ])
-        .json();
-    assert!(task["estimate"].is_null());
-    assert!(task["do_on"].is_null());
+    let run = s.slate(&["edit", "task-001", "--est", "none"]);
+    assert_eq!(run.code(), 1, "a planned task keeps its plan");
+    assert!(
+        run.stderr().contains("an estimate and a day"),
+        "{}",
+        run.stderr()
+    );
 
-    let task = s.slate(&["start", "PER-1", "-e", "2h", "--json"]).json();
+    let task = s.slate(&["start", "task-001", "-e", "2h", "--json"]).json();
     assert_eq!(task["tasks"][0]["status"], "in_progress");
     assert_eq!(task["tasks"][0]["estimate"], 120);
 }
@@ -47,11 +45,7 @@ fn shows_today_and_unestimated() {
     s.slate(&["add", "Call the bank", "-e", "15m", "--on", "today"])
         .ok();
     let today = jiff::ZonedDateTime::now().date().to_string();
-    s.api(
-        "POST",
-        "/api/tasks",
-        Some(serde_json::json!({"space_id": "p", "title": "Clean the garage", "do_on": today})),
-    );
+    s.unplanned(serde_json::json!({"title": "Clean the garage", "do_on": today}));
     s.slate(&["add", "Plan the trip", "-e", "1h", "--on", "2099-01-01"])
         .ok();
 

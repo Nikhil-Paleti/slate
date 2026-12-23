@@ -3,12 +3,13 @@ mod common;
 use common::{Server, TOKEN};
 
 const PLAN: &str = r#"[
-  {"tool": "create_area", "args": {"name": "Rust", "state": "active"}},
-  {"tool": "create_topic", "args": {"space": "PER", "name": "Kernels", "areas": ["Rust"]}, "as": "k"},
+  {"tool": "create_space", "args": {"name": "Rust", "state": "active"}},
+  {"tool": "create_topic", "args": {"name": "Kernels", "spaces": ["Rust"]}, "as": "k"},
   {"tool": "create_task", "as": "t",
-   "args": {"space": "PER", "title": "Write a matmul kernel", "topic": "@k", "checklist": ["Naive"]}},
-  {"tool": "update_task", "args": {"id": "@t", "status": "in_progress", "estimate": "2h"}},
-  {"tool": "create_task", "args": {"space": "PER", "title": "Book a court"}}
+   "args": {"title": "Write a matmul kernel", "topic": "@k", "checklist": ["Naive"],
+            "estimate": "2h", "do_on": "2030-01-02"}},
+  {"tool": "update_task", "args": {"id": "@t", "status": "in_progress"}},
+  {"tool": "create_task", "args": {"title": "Book a court", "status": "none", "spaces": ["Rust"]}}
 ]"#;
 
 #[test]
@@ -33,9 +34,9 @@ fn apply_runs_steps_and_context_shows_each_space() {
         .ok();
     assert_eq!(
         out,
-        " 1. create_area  Rust\n 2. create_topic  Kernels\n \
-         3. create_task  PER-1 Write a matmul kernel\n \
-         4. update_task  PER-1 Write a matmul kernel\n 5. create_task  PER-2 Book a court\n"
+        " 1. create_space  Rust\n 2. create_topic  Kernels\n \
+         3. create_task  task-001 Write a matmul kernel\n \
+         4. update_task  task-001 Write a matmul kernel\n 5. create_task  task-002 Book a court\n"
     );
     let again = s
         .slate_with(
@@ -52,20 +53,20 @@ fn apply_runs_steps_and_context_shows_each_space() {
     let out = s.slate(&["context"]).ok();
     assert_eq!(
         out,
-        "2 open\n  doing  PER-1 Write a matmul kernel\n  spaces Rust\n  topics Kernels 0/1\n"
+        "1 open\n  doing  task-001 Write a matmul kernel\n  spaces Rust\n  topics Kernels 0/1\n"
     );
     let json = s.slate(&["context", "--json"]).json();
-    assert_eq!(json["spaces"][0]["key"], "PER");
+    assert_eq!(json["open_tasks"], 1);
 
     let bad = s.slate_with(
         &["apply"],
         &[("SLATE_TOKEN", TOKEN)],
-        Some(r#"{"steps": [{"tool": "update_task", "args": {"id": "PER-9", "title": "x"}}]}"#),
+        Some(r#"{"steps": [{"tool": "update_task", "args": {"id": "task-009", "title": "x"}}]}"#),
     );
     assert_eq!(bad.code(), 1);
     assert!(
         bad.stderr()
-            .contains("step 1 (update_task): no task \"PER-9\"; nothing was saved"),
+            .contains("step 1 (update_task): no task \"task-009\"; nothing was saved"),
         "{}",
         bad.stderr()
     );

@@ -123,7 +123,7 @@ pub fn list(ctx: &Ctx, a: ListArgs) -> Done {
         topics.retain(|p| closed(p) == a.closed);
     }
     let st = ctx.style;
-    let found = json!({ "projects": topics });
+    let found = json!({ "topics": topics });
     ctx.out.show(&found, || {
         if topics.is_empty() {
             return "No topics.".into();
@@ -176,7 +176,7 @@ fn close(ctx: &Ctx, topic: &str, close: bool) -> Done {
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
-        &format!("/api/projects/{}", enc(id)),
+        &format!("/api/v2/topics/{}", enc(id)),
         &json!({ "closed": close }),
     )?;
     let st = ctx.style;
@@ -195,8 +195,8 @@ fn show(ctx: &Ctx, topic: &str) -> Done {
     let topics = resolve::topics(ctx)?;
     let found = resolve::pick_topic(&topics, topic)?;
     let id = found["id"].as_str().unwrap_or_default();
-    let mut p = ctx.api.get(&format!("/api/projects/{}", enc(id)))?;
-    let notes = crate::notes::notes_of(ctx, "project", id)?;
+    let mut p = ctx.api.get(&format!("/api/v2/topics/{}", enc(id)))?;
+    let notes = crate::notes::notes_of(ctx, "topic", id)?;
     p["note_list"] = serde_json::json!(notes);
     let st = ctx.style;
     ctx.out.show(&p, || {
@@ -246,16 +246,15 @@ fn add(
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": resolve::home(ctx)?,
         "name": name,
         "status": status.map(topic_status).transpose()?.unwrap_or("active"),
         "position": order::after(last).unwrap_or_default(),
-        "areas": crate::spaces::ids(ctx, space)?,
+        "spaces": crate::spaces::ids(ctx, space)?,
     });
     if let Some(d) = description {
         body["description"] = json!(d);
     }
-    let made = ctx.api.post("/api/projects", &body)?;
+    let made = ctx.api.post("/api/v2/topics", &body)?;
     let st = ctx.style;
     ctx.out
         .show(&made, || format!("Added topic {}", st.bold(name)));
@@ -286,7 +285,7 @@ fn edit(
         body.insert("description".into(), json!(d));
     }
     if let Some(list) = spaces.apply(ctx, found)? {
-        body.insert("areas".into(), list);
+        body.insert("spaces".into(), list);
     }
     if body.is_empty() {
         return Err(
@@ -297,7 +296,7 @@ fn edit(
     let id = found["id"].as_str().unwrap_or_default();
     let updated = ctx
         .api
-        .patch(&format!("/api/projects/{}", enc(id)), &Value::Object(body))?;
+        .patch(&format!("/api/v2/topics/{}", enc(id)), &Value::Object(body))?;
     let st = ctx.style;
     ctx.out.show(&updated, || {
         format!(

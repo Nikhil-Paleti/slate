@@ -55,10 +55,12 @@ impl From<api::Error> for Fail {
                 exit: EXIT_AUTH,
             },
             api::Error::Api { code, .. } => Fail {
-                code: if code == "not_found" {
-                    "not_found"
-                } else {
-                    "api_error"
+                code: match code.as_str() {
+                    "not_found" => "not_found",
+                    "needs_plan" => "needs_plan",
+                    "old_client" => "old_client",
+                    "old_server" => "old_server",
+                    _ => "api_error",
                 },
                 message,
                 exit: EXIT_FAILED,

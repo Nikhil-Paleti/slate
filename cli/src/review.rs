@@ -70,7 +70,9 @@ pub fn review(ctx: &Ctx, a: ReviewArgs) -> Done {
         let end = Date::new(year, 12, 31).map_err(|_| Fail::new(format!("no year {year}")))?;
         (from, end.min(today))
     };
-    let found = ctx.api.get(&format!("/api/review?from={from}&to={to}"))?;
+    let found = ctx
+        .api
+        .get(&format!("/api/v2/review?from={from}&to={to}"))?;
     let st = ctx.style;
     ctx.out.show(&found, || text(st, &found, a.tasks));
     Ok(())
@@ -83,9 +85,9 @@ fn count(n: i64, one: &str, many: &str) -> String {
 fn text(st: Style, r: &Value, tasks: bool) -> String {
     let n = |k: &str| r[k].as_i64().unwrap_or(0);
     let mut head = vec![count(n("done"), "task done", "tasks done")];
-    if n("projects_finished") > 0 {
+    if n("topics_finished") > 0 {
         head.push(count(
-            n("projects_finished"),
+            n("topics_finished"),
             "topic finished",
             "topics finished",
         ));
@@ -100,8 +102,8 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
         r["to"].as_str().unwrap_or(""),
         head.join(", ")
     )];
-    for i in r["interests"].as_array().into_iter().flatten() {
-        let name = i["interest"]["name"].as_str().unwrap_or("No space");
+    for i in r["spaces"].as_array().into_iter().flatten() {
+        let name = i["space"]["name"].as_str().unwrap_or("No space");
         out.push(String::new());
         out.push(format!(
             "{}  {}",
@@ -112,13 +114,10 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
                 crate::time::length(i["time_ms"].as_i64().unwrap_or(0))
             ))
         ));
-        for p in i["projects"].as_array().into_iter().flatten() {
+        for p in i["topics"].as_array().into_iter().flatten() {
             let done = p["done"].as_array().cloned().unwrap_or_default();
-            let mut name = p["project"]["name"]
-                .as_str()
-                .unwrap_or("No topic")
-                .to_owned();
-            if p["project"]["finished_at"].is_i64() {
+            let mut name = p["topic"]["name"].as_str().unwrap_or("No topic").to_owned();
+            if p["topic"]["finished_at"].is_i64() {
                 name = format!("{name} {}", st.green("finished"));
             }
             out.push(format!(
@@ -133,7 +132,7 @@ fn text(st: Style, r: &Value, tasks: bool) -> String {
                 for t in &done {
                     out.push(format!(
                         "    {} {}",
-                        st.dim(t["identifier"].as_str().unwrap_or("")),
+                        st.dim(t["short_id"].as_str().unwrap_or("")),
                         t["title"].as_str().unwrap_or("")
                     ));
                 }
