@@ -205,17 +205,22 @@ fn parent_key(
     }
     let key = match c
         .query_row(
-            "SELECT space_id, number FROM tasks WHERE id = ?1",
+            "SELECT space_id, short_id FROM tasks WHERE id = ?1",
             [id],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<i64>>(1)?)),
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ))
+            },
         )
         .optional()?
     {
         None => Some(id.to_owned()),
-        Some((space, number)) => match space.as_deref().map(|s| names.space_key(s)) {
-            Some(Some(key)) => Some(number.map_or_else(|| id.to_owned(), |n| format!("{key}-{n}"))),
-            _ => None,
-        },
+        Some((space, short)) => space
+            .as_deref()
+            .and_then(|s| names.space_key(s))
+            .map(|_| short.unwrap_or_else(|| id.to_owned())),
     };
     seen.insert(id.to_owned(), key.clone());
     Ok(key)
@@ -225,7 +230,7 @@ pub fn get_task_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. WRK-12." }
+            "id": { "type": "string", "description": "The task's short id, e.g. 7k3m9x2q." }
         },
         "required": ["id"],
         "additionalProperties": false
@@ -235,7 +240,7 @@ pub fn get_task_schema() -> Value {
 /// `get_task`: one task in full, with its subtasks and checklist.
 pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
-        return Err(ToolError("id is required, e.g. WRK-12".into()));
+        return Err(ToolError("id is required, e.g. 7k3m9x2q".into()));
     };
     let only = ctx.spaces.clone();
     ctx.engine
@@ -264,7 +269,7 @@ pub fn task_view(
     let areas = crate::interests::of_task(c, task["id"].as_str().unwrap_or_default())?;
     out["areas"] = json!(areas);
     let mut stmt = c.prepare_cached(&format!(
-        "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.number",
+        "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
         *tasks::SELECT
     ))?;
     let all: Vec<Value> = stmt
@@ -344,28 +349,32 @@ mod tests {
     async fn list_tasks_filters_by_name() {
         let app = TestApp::new().await;
         seed(&app).await;
-        assert_eq!(ids(&app, json!({})).await, ["WRK-1", "PER-1"], "open only");
+        assert_eq!(
+            ids(&app, json!({})).await,
+            ["00000001", "00000003"],
+            "open only"
+        );
         assert_eq!(ids(&app, json!({"status": "all"})).await.len(), 3);
-        assert_eq!(ids(&app, json!({"status": ["done"]})).await, ["WRK-2"]);
-        assert_eq!(ids(&app, json!({"space": "personal"})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"status": ["done"]})).await, ["00000002"]);
+        assert_eq!(ids(&app, json!({"space": "personal"})).await, ["00000003"]);
         assert_eq!(
             ids(&app, json!({"space": "wrk", "label": "BUG"})).await,
-            ["WRK-1"]
+            ["00000001"]
         );
-        assert_eq!(ids(&app, json!({"label": "errand"})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"label": "errand"})).await, ["00000003"]);
         assert_eq!(
             ids(&app, json!({"topic": "launch", "status": "all"}))
                 .await
                 .len(),
             2
         );
-        assert_eq!(ids(&app, json!({"priority": "urgent"})).await, ["WRK-1"]);
-        assert_eq!(ids(&app, json!({"priority": "u"})).await, ["WRK-1"]);
-        assert_eq!(ids(&app, json!({"priority": "1"})).await, ["WRK-1"]);
-        assert_eq!(ids(&app, json!({"query": "groceries"})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"priority": "urgent"})).await, ["00000001"]);
+        assert_eq!(ids(&app, json!({"priority": "u"})).await, ["00000001"]);
+        assert_eq!(ids(&app, json!({"priority": "1"})).await, ["00000001"]);
+        assert_eq!(ids(&app, json!({"query": "groceries"})).await, ["00000003"]);
         assert_eq!(
             ids(&app, json!({"due_before": "2026-12-31"})).await,
-            ["PER-1"]
+            ["00000003"]
         );
         assert_eq!(
             ids(
@@ -373,7 +382,7 @@ mod tests {
                 json!({"due_after": "2026-12-01", "due_before": "2026-12-07"})
             )
             .await,
-            ["PER-1"]
+            ["00000003"]
         );
         assert!(
             ids(&app, json!({"due_after": "2026-12-08"}))
@@ -412,10 +421,10 @@ mod tests {
         .await;
         for area in ["Home", "Garden"] {
             let mut args = json!({"area": area});
-            assert_eq!(ids(&app, args.clone()).await, ["WRK-1"], "{area}");
+            assert_eq!(ids(&app, args.clone()).await, ["00000001"], "{area}");
             args["kind"] = json!("note");
-            assert_eq!(ids(&app, args).await, ["WRK-3"], "{area}");
-            for (words, id) in [("brand", "WRK-3"), ("login", "WRK-1")] {
+            assert_eq!(ids(&app, args).await, ["00000004"], "{area}");
+            for (words, id) in [("brand", "00000004"), ("login", "00000001")] {
                 let found = tool(&app, "search", json!({"query": words, "area": area})).await;
                 assert_eq!(found["results"][0]["id"], id, "{found}");
             }
@@ -430,13 +439,13 @@ mod tests {
     async fn list_tasks_by_interest_and_inbox() {
         let app = TestApp::new().await;
         seed(&app).await;
-        assert_eq!(ids(&app, json!({"no_area": true})).await, ["PER-1"]);
+        assert_eq!(ids(&app, json!({"no_area": true})).await, ["00000003"]);
         tool(&app, "create_area", json!({"name": "Errands"})).await;
         tool(&app, "create_area", json!({"name": "Shipping"})).await;
         tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "areas": ["Errands"]}),
+            json!({"id": "00000003", "areas": ["Errands"]}),
         )
         .await;
         tool(
@@ -449,8 +458,8 @@ mod tests {
             ids(&app, json!({"no_area": true})).await,
             Vec::<String>::new()
         );
-        assert_eq!(ids(&app, json!({"area": "errands"})).await, ["PER-1"]);
-        assert_eq!(ids(&app, json!({"area": "Shipping"})).await, ["WRK-1"]);
+        assert_eq!(ids(&app, json!({"area": "errands"})).await, ["00000003"]);
+        assert_eq!(ids(&app, json!({"area": "Shipping"})).await, ["00000001"]);
         let msg = tool_error(&app, "list_tasks", json!({"area": "Chess"})).await;
         assert!(msg.contains("no area \"Chess\""), "{msg}");
     }
@@ -479,16 +488,16 @@ mod tests {
                    "description": "Steps"}),
         )
         .await;
-        let a = tool(&app, "get_task", json!({"id": "wrk-1"})).await;
-        assert_eq!(a["id"], "WRK-1");
+        let a = tool(&app, "get_task", json!({"id": "00000001"})).await;
+        assert_eq!(a["id"], "00000001");
         assert_eq!(a["uid"], "a");
         assert_eq!(a["description"], "");
-        assert_eq!(a["children"][0]["id"], "WRK-3");
+        assert_eq!(a["children"][0]["id"], "00000004");
         assert_eq!(a["subtasks"]["total"], 1);
-        let child = tool(&app, "get_task", json!({"id": "WRK-3"})).await;
-        assert_eq!(child["parent"], "WRK-1");
+        let child = tool(&app, "get_task", json!({"id": "00000004"})).await;
+        assert_eq!(child["parent"], "00000001");
         assert_eq!(child["description"], "Steps");
-        assert_eq!(ids(&app, json!({"parent": "WRK-1"})).await, ["WRK-3"]);
+        assert_eq!(ids(&app, json!({"parent": "00000001"})).await, ["00000004"]);
         let msg = tool_error(&app, "get_task", json!({"id": "WRK-99"})).await;
         assert!(msg.contains("no task"), "{msg}");
     }
@@ -502,7 +511,7 @@ mod tests {
                 .unwrap(),
         ));
         seed(&app).await;
-        // PER-1 has a subtask in Work and a done one in Personal.
+        // 00000003 has a subtask in Work and a done one in Personal.
         for body in [
             json!({"id": "c1", "space_id": "w", "title": "File the receipt", "parent_id": "c"}),
             json!({"id": "c2", "space_id": "p", "title": "Buy milk", "parent_id": "c",
@@ -515,11 +524,11 @@ mod tests {
             assert_eq!(r["isError"], false, "{r}");
             serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
         };
-        let all = text(&tool_as(&app, "Claude", "get_task", json!({"id": "PER-1"})).await);
+        let all = text(&tool_as(&app, "Claude", "get_task", json!({"id": "00000003"})).await);
         assert_eq!(all["children"].as_array().unwrap().len(), 2);
         assert_eq!(all["subtasks"], json!({"total": 2, "done": 1}));
 
-        let some = text(&tool_as(&app, "n8n", "get_task", json!({"id": "PER-1"})).await);
+        let some = text(&tool_as(&app, "n8n", "get_task", json!({"id": "00000003"})).await);
         assert_eq!(some["children"].as_array().unwrap().len(), 1, "{some}");
         assert_eq!(some["children"][0]["title"], "Buy milk");
         assert_eq!(some["subtasks"], json!({"total": 1, "done": 1}));
@@ -532,9 +541,9 @@ mod tests {
             &ME,
         )
         .await;
-        let kid = text(&tool_as(&app, "Claude", "get_task", json!({"id": "PER-3"})).await);
-        assert_eq!(kid["parent"], "WRK-1");
-        let kid = text(&tool_as(&app, "n8n", "get_task", json!({"id": "PER-3"})).await);
+        let kid = text(&tool_as(&app, "Claude", "get_task", json!({"id": "00000006"})).await);
+        assert_eq!(kid["parent"], "00000001");
+        let kid = text(&tool_as(&app, "n8n", "get_task", json!({"id": "00000006"})).await);
         assert!(kid.get("parent").is_none_or(Value::is_null), "{kid}");
         let list = text(&tool_as(&app, "n8n", "list_tasks", json!({"status": "all"})).await);
         assert!(!list.to_string().contains("WRK-"), "{list}");

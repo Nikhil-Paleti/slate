@@ -261,14 +261,14 @@ mod tests {
         let t = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": true}),
+            json!({"id": "00000003", "archived": true}),
         )
         .await;
         assert_eq!(t["archived"], true);
         let live = tool(&app, "list_tasks", json!({})).await;
-        assert_eq!(ids(&live), ["WRK-1"]);
+        assert_eq!(ids(&live), ["00000001"]);
         let only = tool(&app, "list_tasks", json!({"archived": "only"})).await;
-        assert_eq!(ids(&only), ["PER-1"]);
+        assert_eq!(ids(&only), ["00000003"]);
 
         let p = tool(
             &app,
@@ -278,7 +278,7 @@ mod tests {
         .await;
         assert_eq!((&p["closed"], &p["status"]), (&json!(true), &json!("done")));
         let live = tool(&app, "list_tasks", json!({})).await;
-        assert!(ids(&live).is_empty(), "the topic took WRK-1 along");
+        assert!(ids(&live).is_empty(), "the topic took 00000001 along");
         let context = tool(&app, "get_context", json!({})).await;
         let work = &context["spaces"][0];
         assert_eq!(work["topics"], json!([]), "{work}");
@@ -296,7 +296,7 @@ mod tests {
         let t = tool(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": false}),
+            json!({"id": "00000003", "archived": false}),
         )
         .await;
         assert!(t.get("archived").is_none());
@@ -304,7 +304,7 @@ mod tests {
         let msg = tool_error(
             &app,
             "update_task",
-            json!({"id": "PER-1", "archived": "yes"}),
+            json!({"id": "00000003", "archived": "yes"}),
         )
         .await;
         assert!(msg.contains("true or false"), "{msg}");

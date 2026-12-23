@@ -71,7 +71,7 @@ fn short(i: &Value, now: i64) -> Value {
         "why": i["why"],
         "state": if i["state"] == "archived" { json!("closed") } else { i["state"].clone() },
         "spaces": i["spaces"],
-        "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
+        "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
             (None, Some(t)) => json!(t),
             _ => Value::Null,
@@ -365,7 +365,7 @@ mod tests {
         .await;
         assert_eq!(rl["state"], "active");
         assert_eq!(rl["spaces"], json!(["WRK"]));
-        assert_eq!(rl["next_step"], "WRK-1 Fix login bug");
+        assert_eq!(rl["next_step"], "00000001 Fix login bug");
         assert_eq!(rl["open_tasks"], 1);
 
         for name in ["Rust", "Kernels", "Bazel"] {
@@ -472,14 +472,17 @@ mod tests {
         let edit = async |set: Value| tool(&app, "update_task", set).await["areas"].clone();
         // One more, one off, and none.
         assert_eq!(
-            edit(json!({"id": "PER-2", "add_areas": ["Cooking"]})).await,
+            edit(json!({"id": "00000004", "add_areas": ["Cooking"]})).await,
             json!(["Rust", "Cooking"])
         );
         assert_eq!(
-            edit(json!({"id": "PER-2", "remove_areas": ["Rust"]})).await,
+            edit(json!({"id": "00000004", "remove_areas": ["Rust"]})).await,
             json!(["Cooking"])
         );
-        assert_eq!(edit(json!({"id": "PER-2", "areas": []})).await, json!([]));
+        assert_eq!(
+            edit(json!({"id": "00000004", "areas": []})).await,
+            json!([])
+        );
 
         let p = tool(
             &app,
@@ -490,14 +493,14 @@ mod tests {
         assert_eq!(p["areas"], json!(["Rust"]));
         // A task in the topic is in its areas, and in any put on by hand.
         assert_eq!(
-            edit(json!({"id": "WRK-1", "areas": ["Cooking"]})).await,
+            edit(json!({"id": "00000001", "areas": ["Cooking"]})).await,
             json!(["Rust", "Cooking"])
         );
         let both = tool(&app, "list_tasks", json!({"area": "Cooking"})).await;
-        assert_eq!(flat(&both, "tasks")[0]["id"], "WRK-1");
+        assert_eq!(flat(&both, "tasks")[0]["id"], "00000001");
         // The topic's own stays on; only the other comes off.
         assert_eq!(
-            edit(json!({"id": "WRK-1", "remove_areas": ["Rust", "Cooking"]})).await,
+            edit(json!({"id": "00000001", "remove_areas": ["Rust", "Cooking"]})).await,
             json!(["Rust"])
         );
         let e = tool_error(
