@@ -385,10 +385,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         None => None,
     };
     let estimate = match &a.estimate {
-        Some(e) => Some(crate::estimate::minutes(
-            e,
-            crate::estimate::day_of(ctx, &space_id, e)?,
-        )?),
+        Some(e) => Some(crate::estimate::minutes(e)?),
         None => None,
     };
     let mut do_on = match &a.on {
