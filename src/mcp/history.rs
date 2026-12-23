@@ -131,6 +131,9 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 /// Days a review covers when its first isn't given.
 const REVIEW_DAYS: i64 = 7;
 
+/// How many slipped tasks a review names, the longest first.
+const MOST_SLIPPED: usize = 10;
+
 /// `review`: the numbers the Review page shows.
 pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let day = |k: &str| args[k].as_str().filter(|s| !s.trim().is_empty());
@@ -155,6 +158,13 @@ pub async fn review(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = crate::review::review(c, &days, &before, today, names.only().as_deref())?;
             name_tasks(&mut out);
             busy_hours_only(&mut out["hours"]);
+            if let Some(slipped) = out["slipped"].as_array_mut() {
+                let more = slipped.len().saturating_sub(MOST_SLIPPED);
+                slipped.truncate(MOST_SLIPPED);
+                if more > 0 {
+                    out["slipped_more"] = more.into();
+                }
+            }
             Ok(out)
         })
         .await
