@@ -31,7 +31,8 @@
   const parent = $derived(screen.parentOf(task));
   /** Subtasks to tick in the card, canceled ones left out as in the count. */
   const kids = $derived(progress ? screen.childrenOf(task).filter((k) => k.status !== 'canceled') : []);
-  let unfolded = $state(false);
+  /** Whether he opened or folded them here; until then, his setting says. */
+  let unfolded = $state<boolean | null>(null);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
    * hovering it show the timer and archive buttons. */
@@ -91,7 +92,7 @@
 {/if}
 {#if progress}
   <div class="kids">
-    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {key}" bind:open={unfolded}>
+    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {key}" bind:open={() => unfolded ?? screen.expandSubtasks, (open) => (unfolded = open)}>
       {#each kids as kid (kid.id)}
         <ListRow size="sm" muted={kid.status === 'done'}>
           {#snippet leading()}
