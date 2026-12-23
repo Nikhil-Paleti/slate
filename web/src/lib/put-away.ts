@@ -2,6 +2,7 @@
 // page or panel, its row or card, the E key and the palette all come here,
 // so each says the same thing and gives the same Undo.
 import { archiveTask, unarchiveTask } from './actions';
+import { quoted } from './names';
 import type { Screen } from './screen.svelte';
 import type { Task } from './types';
 
@@ -18,7 +19,7 @@ export function archive(screen: Screen, tasks: readonly Task[]): void {
     if (ui.covered) ui.back();
     else ui.open = null;
   }
-  ui.say(`Archived ${live.length === 1 ? screen.key(live[0]!) : `${live.length} items`}`, () => {
+  ui.say(`Archived ${live.length === 1 ? quoted(live[0]!) : `${live.length} items`}`, () => {
     for (const id of ids) {
       const t = r.tasks.get(id);
       if (t) unarchiveTask(r, t);
@@ -30,5 +31,5 @@ export function archive(screen: Screen, tasks: readonly Task[]): void {
 export function toggleArchive(screen: Screen, task: Task): void {
   if (task.archived_at == null) return archive(screen, [task]);
   unarchiveTask(screen.session.replica, task);
-  screen.ui.say(`Brought back ${screen.key(task)}`);
+  screen.ui.say(`Brought back ${quoted(task)}`);
 }

@@ -46,8 +46,9 @@ describe('list screen', () => {
     const text = target.textContent ?? '';
     expect(text).toContain('Synced');
     expect(text).toContain('Perf dashboard');
-    expect(text).toContain('WRK-45');
     expect(text).toContain('Fix flaky test');
+    // Ids stay out of the list.
+    expect(text).not.toContain('WRK-');
     // Done starts folded.
     expect(text).not.toContain('Old thing');
     expect(target.querySelector('[data-task="i1"] [aria-label="Checklist 1 of 2 done"]')?.parentElement?.textContent?.trim()).toBe('1/2');
@@ -79,7 +80,7 @@ describe('list screen', () => {
     s.ui.open = 'i1';
     flushSync();
     expect(target.querySelectorAll('.mica-page-header .mica-kbd').length).toBe(0);
-    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New task')!;
+    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New card')!;
     button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
     button.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
     await vi.waitFor(() => expect(document.querySelector('.mica-shortcut-tip .mica-kbd')?.textContent).toContain('C'), 2000);
@@ -92,7 +93,7 @@ describe('list screen', () => {
     document.body.append(target);
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
-    const button = target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive ${s.key(s.session.replica.tasks.get('i1')!)}"]`)!;
+    const button = target.querySelector<HTMLButtonElement>(`[data-task="i1"] [aria-label="Archive Fix flaky test"]`)!;
     // At the end of the row, past the due date, not where a press opens the task.
     const due = target.querySelector('[data-task="i1"] .due')!;
     expect(due.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -148,7 +149,7 @@ describe('list screen', () => {
     view('List');
     expect([s.ui.pageTab, s.ui.layout]).toEqual(['tasks', 'list']);
 
-    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New task'))!;
+    const add = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('New card'))!;
     add.click();
     expect(s.ui.adding).toBe('');
     expect(s.ui.addTo).toBeNull();
@@ -184,11 +185,11 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No tasks yet');
+    expect(target.textContent).toContain('No cards yet');
     expect(target.querySelector('[role="progressbar"]')).toBeNull();
     expect(target.textContent).not.toContain('0%');
     const add = target.querySelector<HTMLButtonElement>('.mica-empty-state .primary')!;
-    expect(add.textContent).toContain('New task');
+    expect(add.textContent).toContain('New card');
     add.click();
     expect(s.ui.adding).toBe('');
     unmount(list);
@@ -215,7 +216,7 @@ describe('list screen', () => {
     // A note's row has no priority, ID or status, only its title and a day.
     expect(target.querySelector('.mica-priority-icon')).toBeNull();
     expect(target.textContent).not.toMatch(/WRK-/);
-    expect(target.textContent).not.toContain('New task');
+    expect(target.textContent).not.toContain('New card');
     // Under Notes, not "Open" like work, and the day says what it is.
     expect(target.querySelector('.mica-list-group-title')?.textContent).toContain('Notes');
     expect(target.querySelector('.day')?.textContent).toMatch(/^Edited /);
@@ -253,7 +254,7 @@ describe('list screen', () => {
     const list = mount(TaskList, { target, props: { screen: s } });
     flushSync();
 
-    expect(target.textContent).toContain('No tasks match');
+    expect(target.textContent).toContain('No cards match');
     target.querySelector<HTMLButtonElement>('.mica-empty-state button')!.click();
     flushSync();
     expect(s.filters).toEqual({});
@@ -274,7 +275,7 @@ describe('list screen', () => {
     const pick = (name: string) =>
       press([...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((m) => m.textContent?.includes(name))!);
     // No spaces, so nothing to filter by there.
-    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'due', 'label']);
+    expect([...target.querySelectorAll('[data-filter]')].map((c) => c.getAttribute('data-filter'))).toEqual(['status', 'priority', 'day', 'due', 'label']);
     expect(chip('status')!.textContent?.trim()).toBe('Status');
 
     press(chip('status')!);
@@ -363,7 +364,8 @@ describe('list screen', () => {
     flushSync();
     expect(s.ui.subtasks).toBe('separate');
     const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .mica-parent-line`)!;
-    expect(line.textContent).toContain('WRK-45');
+    expect(line.textContent).toContain('Fix flaky test');
+    expect(line.getAttribute('aria-label')).toBe('Subtask of Fix flaky test');
     line.click();
     expect(s.ui.open).toBe('i1');
     s.ui.subtasks = 'nested';
@@ -388,7 +390,7 @@ describe('list screen', () => {
       const row = target.querySelector<HTMLElement>('[data-task="i1"]')!;
       expect(row.classList).toContain('mica-column-row');
       expect(row.querySelector('.mica-column-row-cell.main')?.textContent?.trim()).toBe('Fix flaky test');
-      expect(row.textContent).toContain('WRK-45');
+      expect(row.textContent).not.toContain('WRK-');
       expect(row.querySelector('[aria-label="Checklist 1 of 2 done"]')).not.toBeNull();
 
       row.querySelector<HTMLButtonElement>('.open')!.click();
@@ -418,7 +420,7 @@ describe('task list while loading', () => {
     flushSync();
     const loading = target.querySelector('.mica-skeleton-rows');
     expect(loading?.getAttribute('role')).toBe('status');
-    expect(loading?.textContent).toContain('Loading your tasks');
+    expect(loading?.textContent).toContain('Loading your cards');
     unmount(list);
   });
 });

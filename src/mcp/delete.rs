@@ -29,7 +29,6 @@ pub fn delete_topic_schema() -> Value {
         "type": "object",
         "properties": {
             "topic": { "type": "string", "description": "The topic's name or id." },
-            "space": { "type": "string", "description": "Space key, only needed if two topics share the name." },
             "restore": { "type": "boolean", "description": "true brings a deleted one back with its tasks still in it. Default false." }
         },
         "required": ["topic"],
@@ -81,23 +80,24 @@ fn set_deleted(
     Ok(rest::update_in(w, entity, id, f)?)
 }
 
-/// The deleted task that had this short id or id, in a space the caller
-/// may see.
+/// The deleted task that had one of these ids, if the caller may see it.
 fn deleted_task(c: &Connection, names: &Names, given: &str) -> rusqlite::Result<Option<String>> {
     let Some(id) = crate::ids::find(c, given)? else {
         return Ok(None);
     };
-    let found: Option<(String, String)> = c
+    let areas: Option<String> = c
         .query_row(
-            "SELECT t.id, t.space_id FROM tasks t JOIN spaces s ON s.id = t.space_id
-             WHERE t.deleted = 1 AND s.deleted = 0 AND t.id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            &format!(
+                "SELECT {} FROM tasks t WHERE t.deleted = 1 AND t.id = ?1",
+                crate::areas::task_all("t")
+            ),
+            [&id],
+            |r| r.get(0),
         )
         .optional()?;
-    Ok(found
-        .filter(|(_, space)| names.space_key(space).is_some())
-        .map(|(id, _)| id))
+    Ok(areas
+        .filter(|a| names.sees(&serde_json::from_str(a).unwrap_or_default()))
+        .map(|_| id))
 }
 
 /// `delete_task`.
@@ -132,30 +132,30 @@ pub async fn delete_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
 }
 
-/// The deleted topic or habit with this name or id in a space the caller may
-/// see: the last one deleted, if several had the name.
+/// The deleted topic or habit with this name or id, if the caller may see
+/// it: the last one deleted, if several had the name.
 fn deleted_named(
     c: &Connection,
     names: &Names,
     entity: Entity,
     given: &str,
-    space: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
+    let areas = match entity {
+        Entity::Project => crate::areas::topic_all("p"),
+        _ => "json_array(p.interest_id)".to_owned(),
+    };
     let rows: Vec<(String, String)> = c
         .prepare_cached(&format!(
-            "SELECT p.id, p.space_id FROM {} p JOIN spaces s ON s.id = p.space_id
-             WHERE p.deleted = 1 AND s.deleted = 0 AND (?2 IS NULL OR p.space_id = ?2)
-               AND (p.id = ?1 OR lower(p.name) = lower(?1))
+            "SELECT p.id, {areas} FROM {} p
+             WHERE p.deleted = 1 AND (p.id = ?1 OR lower(p.name) = lower(?1))
              ORDER BY p.updated_at DESC, p.id",
             entity.table()
         ))?
-        .query_map(rusqlite::params![given, space], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?
+        .query_map([given], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     Ok(rows
         .into_iter()
-        .find(|(_, space)| names.space_key(space).is_some())
+        .find(|(_, areas)| names.sees(&serde_json::from_str(areas).unwrap_or_default()))
         .map(|(id, _)| id))
 }
 
@@ -167,17 +167,13 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         return Err(ToolError("topic is required: its name or id".into()));
     }
     in_write(ctx, move |w, names| {
-        let space = match args["space"].as_str() {
-            Some(s) => Some(names.space(s)?.id.clone()),
-            None => None,
-        };
         if restore {
-            let id = deleted_named(w.tx(), names, Entity::Project, &given, space.as_deref())?
+            let id = deleted_named(w.tx(), names, Entity::Project, &given)?
                 .ok_or_else(|| ToolError(format!("no deleted topic {given:?}")))?;
             set_deleted(w, Entity::Project, &id, false)?;
             return Ok(super::projects::project_view(w.tx(), &id)?);
         }
-        let topic = names.project(&given, space.as_deref())?;
+        let topic = names.project(&given)?;
         set_deleted(w, Entity::Project, &topic.id, true)?;
         Ok(json!({ "deleted": topic.name, "id": topic.id }))
     })
@@ -193,7 +189,7 @@ pub async fn delete_habit(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
     in_write(ctx, move |w, names| {
         if restore {
-            let id = deleted_named(w.tx(), names, Entity::Habit, &given, None)?
+            let id = deleted_named(w.tx(), names, Entity::Habit, &given)?
                 .ok_or_else(|| ToolError(format!("no deleted habit {given:?}")))?;
             set_deleted(w, Entity::Habit, &id, false)?;
             return super::habits::new_habit_view(w.tx(), &id);
@@ -216,7 +212,7 @@ pub async fn delete_frame(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         return Err(ToolError("frame is required: its name or id".into()));
     }
     let (home, name) = in_write(ctx, move |w, names| {
-        let (home, name) = super::canvas::home(w.tx(), names, &args)?;
+        let (home, name) = super::canvas::home(names, &args)?;
         let canvas = home.canvas_id();
         let id = if restore {
             w.tx()
@@ -304,7 +300,7 @@ mod tests {
     async fn an_agent_deletes_only_in_its_spaces() {
         let mut app = TestApp::with_proxy().await;
         app.router = app.router.layer(axum::Extension(
-            "n8n=PER;Claude=*"
+            "n8n=Personal;Claude=*"
                 .parse::<crate::mcp::AgentSpaces>()
                 .unwrap(),
         ));

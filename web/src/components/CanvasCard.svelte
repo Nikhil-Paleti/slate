@@ -1,7 +1,7 @@
 <script lang="ts">
   // A task or note as a card on a canvas, showing less as the canvas zooms
   // out. In full: its status (ringed in its priority's color) or note mark,
-  // key and time; title; a note's Markdown and the site it points to; labels,
+  // and time; title; a note's Markdown and the site it points to; labels,
   // how far its subtasks and checklist are, and how many of its links go off
   // the canvas; where it lives and when it's due. Compact: status and title.
   // The overview: its title alone, readable.
@@ -18,6 +18,7 @@
   import OffCanvasLinks from './OffCanvasLinks.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
+  import { titleOf } from '../lib/names';
 
   let {
     screen,
@@ -48,7 +49,6 @@
   } = $props();
 
   const pictures = usePictures();
-  const key = $derived(screen.key(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
@@ -101,7 +101,6 @@
     <span class="top">
       {#if note}<Icon name="note" size="lg" />{:else}<StatusIcon status={task.status!} priority={task.priority} />{/if}
       {#if detail === 'full'}
-        <span class="key">{key}</span>
         {#if !note}
           <span class="end">
             <TimeBadge
@@ -109,7 +108,7 @@
               time={screen.timeOf(task)}
               running={false}
               estimate={task.estimate}
-              label="Time on {key}"
+              label="Time on {titleOf(task)}"
             />
           </span>
         {/if}
@@ -158,12 +157,6 @@
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
-  }
-
-  .key {
-    font-family: var(--mica-font-mono);
-    font-size: var(--mica-font-size-xs);
-    color: var(--mica-on-surface-variant);
   }
 
   /* Long titles end in "…" after a few lines, and in the overview after two. */

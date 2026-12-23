@@ -223,12 +223,9 @@ mod tests {
     }
 
     async fn fill(app: TestApp) -> TestApp {
-        app.post(
-            "/api/spaces",
-            json!({"id": "p", "name": "Personal", "key": "PER"}),
-        )
-        .await;
-        app.loose_topic("home", "p", "Home").await;
+        app.post("/api/interests", json!({"id": "p", "name": "Personal"}))
+            .await;
+        app.loose_topic("home", "Home").await;
         for (id, title, parent) in [
             ("a", "Paint", Value::Null),
             ("b", "Sand", json!("a")),
@@ -237,7 +234,7 @@ mod tests {
             let (status, body) = app
                 .post(
                     "/api/tasks",
-                    json!({"id": id, "space_id": "p", "title": title,
+                    json!({"id": id, "title": title,
                            "parent_id": parent, "project_id": "home"}),
                 )
                 .await;
