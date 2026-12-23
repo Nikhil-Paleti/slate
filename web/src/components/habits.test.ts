@@ -2,7 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
-import { addDays, habitDay, nextHue } from '../lib/habits';
+import { addDays, habitDay } from '../lib/habits';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -82,6 +82,8 @@ describe('habits page', () => {
     session.replica.edit('habit', 'read', { icon: 'book', color: 'blue' });
     flushSync();
     expect(row('Read').querySelector('.mica-icon-chip svg')).not.toBeNull();
+    // A color saved before everything was in one theme doesn't show.
+    expect(row('Read').innerHTML).not.toContain('label-blue');
     expect(row('Water').querySelector('.mica-icon-chip')!.textContent!.trim()).toBe('W');
 
     row('Water').querySelector<HTMLElement>('.ring')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
@@ -125,13 +127,12 @@ describe('habits page', () => {
       [...document.querySelectorAll<HTMLButtonElement>('.days button')].find((b) => b.textContent?.trim() === d)!;
     dayButton('Tue').click();
     dayButton('Thu').click();
-    const hue = nextHue(session.replica.habits.values());
     pick(document.querySelector<HTMLElement>('[role="dialog"] [aria-label^="Icon"]')!, 'Dumbbell');
     flushSync();
     document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     flushSync();
     const run = [...session.replica.habits.values()].find((h) => h.name === 'Run')!;
-    expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today, color: hue, icon: 'dumbbell' });
+    expect(run).toMatchObject({ space_id: 'p', schedule: { days: [1, 3, 5] }, target: 1, starts: today, color: '', icon: 'dumbbell' });
     expect(run.position > 'b').toBe(true);
     expect(names(target)).toEqual(['Read', 'Water', 'Run']);
     unmount(comp);
@@ -260,8 +261,6 @@ describe('habit panel', () => {
     expect(session.replica.habits.get('read')!.schedule).toEqual({ days: [2, 3, 4, 5] });
     expect(day('Mon').getAttribute('aria-pressed')).toBe('false');
     const button = (t: string) => [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === t)!;
-    pick(panelTarget.querySelector<HTMLElement>('#h-color')!, 'Pink');
-    expect(session.replica.habits.get('read')!.color).toBe('pink');
     pick(panelTarget.querySelector<HTMLElement>('#h-icon')!, 'Book');
     expect(session.replica.habits.get('read')!.icon).toBe('book');
     pick(panelTarget.querySelector<HTMLElement>('#h-icon')!, 'First letter');

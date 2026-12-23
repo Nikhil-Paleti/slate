@@ -2,6 +2,7 @@
   // What goes on a board card; mica's Board draws the card around it.
   import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, StatusIcon, TimerToggle } from 'mica';
   import { setStatus } from '../lib/actions';
+  import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
   import { toggleTimer } from '../lib/time';
   import type { Task } from '../lib/types';
@@ -81,7 +82,7 @@
   <span class="foot">
     {#if home}
       <span class="project" title={home.topic ? 'Topic' : 'Area'}>
-        <Icon name={home.icon} color={home.color} />
+        <Icon name={home.icon} color={THEME} />
         <span class="name">{home.name}</span>
       </span>
     {/if}
