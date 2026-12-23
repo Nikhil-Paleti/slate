@@ -387,15 +387,6 @@ function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const PROJECT_COLORS = ['--indigo', '--orange', '--teal', '--pink', '--purple', '--green', '--blue'];
-
-/** Projects have no colour field; each gets a steady one from its id. */
-export function projectColor(id: string): string {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `var(${PROJECT_COLORS[h % PROJECT_COLORS.length]})`;
-}
-
 const FIELD_NAMES: Record<string, string> = {
   title: 'Title',
   description: 'Description',
