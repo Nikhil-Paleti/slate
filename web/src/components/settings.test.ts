@@ -75,6 +75,26 @@ describe('settings', () => {
     unmount(comp);
   });
 
+  it('limits pictures and removes unused ones only once he says so', async () => {
+    const { session, comp } = await setup();
+    const section = document.querySelector<HTMLElement>('section[aria-label="Pictures"]')!;
+    expect(section.textContent).toContain('a picture can be any size');
+    expect(section.textContent).toContain('every picture is kept');
+    const [size, days] = section.querySelectorAll<HTMLInputElement>('input');
+    for (const [input, value] of [[size!, '1'], [days!, '30']] as const) {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new FocusEvent('blur'));
+    }
+    flushSync();
+    expect(settingsOf(session.replica)).toMatchObject({ file_max_mb: 1, remove_files_after_days: 30 });
+    expect(section.textContent).toContain("over 1 MB can't be added");
+    expect(section.textContent).toContain('for 30 days is removed for good');
+    const big = new Blob([new Uint8Array(1024 * 1024 + 1)], { type: 'image/png' });
+    expect(() => session.pictures.add(big)).toThrow('over 1 MB');
+    unmount(comp);
+  });
+
   it('opens tasks and notes as a full page until he picks the side bar', async () => {
     const { session, comp } = await setup();
     const row = () => document.querySelector<HTMLElement>('section[aria-label="Tasks and notes"]')!;
@@ -190,7 +210,7 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
     expect(showing()).toEqual(['Tasks and notes']);
     names()[2]!.click();
     flushSync();
@@ -202,7 +222,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Tasks and notes', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
     unmount(comp);
   });
 

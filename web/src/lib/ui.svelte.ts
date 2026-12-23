@@ -21,7 +21,7 @@ export type View = Layout;
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
-export type SettingsSection = 'tasks' | 'spaces' | 'day' | 'theme' | 'archive' | 'device';
+export type SettingsSection = 'tasks' | 'spaces' | 'day' | 'theme' | 'archive' | 'pictures' | 'device';
 const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'spaces', 'day', 'theme', 'archive', 'device'];
 /** The phone's tabs. A topic's page is under Spaces there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'spaces';

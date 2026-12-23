@@ -9,11 +9,11 @@ const png = (name: string, type = 'image/png') => new File([new Uint8Array(4)], 
 
 function setup(text: string, { withPictures = true, maxMb = null as number | null } = {}) {
   const api = { send: vi.fn(async (_id: string, _name: string, _blob: Blob) => {}), get: async () => null };
-  const pictures = withPictures ? new Pictures(new MemoryFiles(), api) : undefined;
+  const pictures = withPictures ? new Pictures(new MemoryFiles(), api, () => {}, () => maxMb) : undefined;
   const onsave = vi.fn();
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(EditMarkdown, { target, props: { text, pictures, onsave, maxMb } });
+  const comp = mount(EditMarkdown, { target, props: { text, pictures, onsave } });
   flushSync();
   const box = target.querySelector('textarea')!;
   box.focus();

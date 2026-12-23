@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { archiveDaysOf, spaceViewOf, expandSubtasksOf, isClock, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
+import { spaceViewOf, expandSubtasksOf, isClock, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf, wholeNumber } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -85,9 +85,9 @@ describe('settings', () => {
     for (const bad of [0, -3, 1.5, 3654]) expect(setArchiveAfter(r, bad)).toBe(false);
     expect(setArchiveAfter(r, null)).toBe(true);
     expect(settingsOf(r).archive_after_days).toBeNull();
-    expect(archiveDaysOf(' 30 ')).toBe(30);
-    expect(archiveDaysOf('')).toBeNull();
-    for (const bad of ['0', 'abc', '2.5', '9999']) expect(archiveDaysOf(bad)).toBeUndefined();
+    expect(wholeNumber(' 30 ', 3653)).toBe(30);
+    expect(wholeNumber('', 3653)).toBeNull();
+    for (const bad of ['0', 'abc', '2.5', '9999']) expect(wholeNumber(bad, 3653)).toBeUndefined();
   });
 
   it('keep subtasks folded until he turns that off', () => {

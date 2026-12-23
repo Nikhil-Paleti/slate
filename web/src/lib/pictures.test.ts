@@ -79,10 +79,10 @@ describe('pictures', () => {
   });
 
   it('takes only pictures, up to his limit', () => {
-    const p = new Pictures(new MemoryFiles(), server());
+    const p = new Pictures(new MemoryFiles(), server(), () => {}, () => 1);
     expect(() => p.add(new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' }))).toThrow('slate takes PNG');
-    expect(() => p.add(png('big.png', 1024 * 1024 + 1), 1)).toThrow('over 1 MB');
-    p.add(png('fits.png', 1024 * 1024), 1);
+    expect(() => p.add(png('big.png', 1024 * 1024 + 1))).toThrow('over 1 MB');
+    p.add(png('fits.png', 1024 * 1024));
   });
 
   it('fetches a picture once and looks again for one that was not there', async () => {

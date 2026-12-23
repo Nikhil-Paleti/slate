@@ -3,20 +3,22 @@
   // open and whether their subtasks show, the view
   // topics and spaces open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
-  // the day strips), the app's color, how long after closing work is archived for him,
+  // the day strips), the app's color, how long after closing work is archived for him, how
+  // large a picture may be and how long an unused one is kept,
   // whether this device keeps a copy, the sync state, and sign out. Signing
   // out wipes the device's copy, then goes to the login service's sign-out
   // page; with none set on the server, there's no Sign out. On a computer the
   // section names are on the left and one section shows beside them; where
   // there's no room for both, like on a phone, it's one long page.
-  import { AccentPicker, Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TextField, TimeField, breakpoints, type IconName } from 'mica';
+  import { AccentPicker, Button, Dialog, Icon, ListRow, NavItem, NavSection, PageHeader, SegmentedControl, Select, Subhead, Switch, TimeField, breakpoints, type IconName } from 'mica';
   import { tick, untrack, type Snippet } from 'svelte';
   import '../lib/glyphs';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, WEEK_DAYS, archiveDaysOf, spaceViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setFileMax, setOpenIn, setRemoveFilesAfter, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
   import type { SpaceView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
+  import NumberSetting from './NumberSetting.svelte';
 
   let { screen, phone = false }: { screen: Screen; phone?: boolean } = $props();
   const ui = $derived(screen.ui);
@@ -29,6 +31,7 @@
     day: { title: 'Your day', icon: 'today' },
     theme: { title: 'Theme', icon: 'sun' },
     archive: { title: 'Archive', icon: 'archive' },
+    pictures: { title: 'Pictures', icon: 'camera' },
     device: { title: 'This device', icon: 'cloud' },
   };
   const sections = Object.keys(TITLES) as SettingsSection[];
@@ -54,17 +57,9 @@
     { value: 'canvas', label: 'Canvas' },
   ];
   const archiveAfter = $derived(settingsOf(session.replica).archive_after_days);
-  /** The delay as typed; it saves when the field loses focus or on Enter. */
-  let archiveText = $state(untrack(() => String(settingsOf(screen.session.replica).archive_after_days ?? '')));
-  let archiveBad = $state(false);
-
-  function saveArchive() {
-    const days = archiveDaysOf(archiveText);
-    archiveBad = days === undefined;
-    if (days === undefined) return;
-    setArchiveAfter(session.replica, days);
-    archiveText = String(days ?? '');
-  }
+  const fileMax = $derived(settingsOf(session.replica).file_max_mb);
+  const removeAfter = $derived(settingsOf(session.replica).remove_files_after_days);
+  const inDays = (n: number) => (n === 1 ? '1 day' : `${n} days`);
   const days = WEEK_DAYS.map((label, value) => ({ value, label }));
   const host = typeof location === 'undefined' ? 'slate' : location.host;
 
@@ -232,36 +227,40 @@
 {/snippet}
 
 {#snippet archive()}
-  <ListRow>
-    Archive closed work after
-    {#snippet description()}
-      {#if archiveBad}
-        <span role="alert">Use a whole number of days from 1 to {MAX_ARCHIVE_DAYS}.</span>
-      {:else}
-        {archiveAfter
-          ? `Done and canceled tasks, notes and topics are archived ${archiveAfter === 1 ? '1 day' : `${archiveAfter} days`} after they close. Open work never is.`
-          : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
-      {/if}
-    {/snippet}
-    {#snippet end()}
-      <TextField
-        size="sm"
-        label="Days before closed work is archived"
-        hideLabel
-        inputmode="numeric"
-        class="days"
-        bind:value={archiveText}
-        invalid={archiveBad}
-        onblur={saveArchive}
-        onkeydown={(e: KeyboardEvent) => e.key === 'Enter' && saveArchive()}
-      >
-        {#snippet end()}days{/snippet}
-      </TextField>
-      {#if archiveAfter}
-        <Button variant="ghost" size="sm" onclick={() => ((archiveText = ''), saveArchive())}>Clear</Button>
-      {/if}
-    {/snippet}
-  </ListRow>
+  <NumberSetting
+    title="Archive closed work after"
+    label="Days before closed work is archived"
+    unit="days"
+    max={MAX_ARCHIVE_DAYS}
+    value={archiveAfter}
+    about={archiveAfter
+      ? `Done and canceled tasks, notes and topics are archived ${inDays(archiveAfter)} after they close. Open work never is.`
+      : 'Not set, so nothing is archived for you. Setting it archives closed work older than that right away.'}
+    onsave={(days) => setArchiveAfter(session.replica, days)}
+  />
+{/snippet}
+
+{#snippet pictures()}
+  <NumberSetting
+    title="Largest picture"
+    label="Largest picture in MB"
+    unit="MB"
+    max={MAX_FILE_MB}
+    value={fileMax}
+    about={fileMax ? `A picture over ${fileMax} MB can't be added to a description.` : 'Not set, so a picture can be any size.'}
+    onsave={(mb) => setFileMax(session.replica, mb)}
+  />
+  <NumberSetting
+    title="Remove unused pictures after"
+    label="Days before an unused picture is removed"
+    unit="days"
+    max={MAX_ARCHIVE_DAYS}
+    value={removeAfter}
+    about={removeAfter
+      ? `A picture no description or notes have shown for ${inDays(removeAfter)} is removed for good.`
+      : 'Not set, so every picture is kept.'}
+    onsave={(days) => setRemoveFilesAfter(session.replica, days)}
+  />
 {/snippet}
 
 {#snippet device()}
@@ -329,6 +328,7 @@
       {@render section('day', day)}
       {@render section('theme', theme)}
       {@render section('archive', archive)}
+      {@render section('pictures', pictures)}
       {@render section('device', device)}
     </div>
   </div>
@@ -432,7 +432,7 @@
     padding-block: var(--mica-space-2);
   }
 
-  .body :global(.days) {
+  .body :global(.number) {
     width: 7rem;
   }
 

@@ -52,13 +52,26 @@ export const WEEK_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
 /** The longest auto-archive delay the server takes, in days (ten years). */
 export const MAX_ARCHIVE_DAYS = 3653;
 
-/** Reads a typed delay in days: a whole number from 1 to the most, blank for none, or undefined if it can't be one. */
-export function archiveDaysOf(text: string): number | null | undefined {
+/** The highest limit on a picture's size the server takes, in MB. */
+export const MAX_FILE_MB = 10_000;
+
+/** Reads a typed setting: a whole number from 1 to `max`, blank for none, or undefined if it can't be one. */
+export function wholeNumber(text: string, max: number): number | null | undefined {
   const t = text.trim();
   if (!t) return null;
   if (!/^\d+$/.test(t)) return undefined;
   const n = +t;
-  return n >= 1 && n <= MAX_ARCHIVE_DAYS ? n : undefined;
+  return n >= 1 && n <= max ? n : undefined;
+}
+
+/** Sets or clears the largest picture he lets in, in MB. */
+export function setFileMax(r: Replica, mb: number | null): void {
+  if ((settingsOf(r).file_max_mb ?? null) !== mb) r.edit('setting', SETTINGS_ID, { file_max_mb: mb });
+}
+
+/** Sets or clears how many days a picture nothing shows is kept. */
+export function setRemoveFilesAfter(r: Replica, days: number | null): void {
+  if ((settingsOf(r).remove_files_after_days ?? null) !== days) r.edit('setting', SETTINGS_ID, { remove_files_after_days: days });
 }
 
 /** Sets or clears how many days after closing work is archived; false for a number the server won't take. */
