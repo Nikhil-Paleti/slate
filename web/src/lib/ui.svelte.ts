@@ -309,9 +309,9 @@ export class Ui {
   moving = $state(false);
   /** The ⌘K palette is open. */
   palette = $state(false);
-  /** The quick-add box is open, starting with this text. */
+  /** Asks for a new card with this text in its title: the app opens its page and clears this. */
   adding = $state<string | null>(null);
-  /** What the next quick-add starts with. */
+  /** What that card starts with. */
   addTo = $state<AddTo | null>(null);
   /** A habit to create next: its page opens its new-item dialog and clears this. */
   creating = $state<'habit' | null>(null);

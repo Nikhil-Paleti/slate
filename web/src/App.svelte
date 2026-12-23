@@ -22,7 +22,6 @@
   import TodayPage from './components/TodayPage.svelte';
   import CalendarPage from './components/CalendarPage.svelte';
   import UpcomingPage from './components/UpcomingPage.svelte';
-  import QuickAdd from './components/QuickAdd.svelte';
   import Settings from './components/Settings.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import SortPage from './components/SortPage.svelte';
@@ -36,6 +35,7 @@
   import { openInOf, settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, isNote, type Task, type TaskStatus, type Priority } from './lib/types';
   import { moveTask, topicChoices } from './lib/move';
+  import { openNewCard } from './lib/new-card.svelte';
   import { setUpOffline } from './lib/offline';
   import { Levels, type Past } from './lib/past';
   import { toggleArchive } from './lib/put-away';
@@ -84,7 +84,9 @@
   /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
   let docked = $state(false);
 
-  const openTask = $derived(ui.open ? session.replica.tasks.get(ui.open) : undefined);
+  /** The new card on the page, which isn't among the tasks until something is in it. */
+  const newCard = $derived(screen.newCard?.id === ui.open ? screen.newCard : null);
+  const openTask = $derived(newCard ? newCard.task : ui.open ? session.replica.tasks.get(ui.open) : undefined);
   const openHabit = $derived.by(() => {
     const h = ui.habit ? session.replica.habits.get(ui.habit) : undefined;
     return h && !h.deleted ? h : undefined;
@@ -93,8 +95,8 @@
     const i = ui.space ? session.replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : undefined;
   });
-  /** The open task shows over the whole page: always on a phone, elsewhere unless he picked the side bar. */
-  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || openInOf(session.replica) === 'page'));
+  /** The open task shows over the whole page: always on a phone or for a new card, elsewhere unless he picked the side bar. */
+  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || !!newCard || openInOf(session.replica) === 'page'));
   /** The page is out of sight and reach, under a task or Settings. */
   const hidden = $derived(covered || ui.settings !== null);
   $effect.pre(() => {
@@ -184,9 +186,9 @@
   });
 
   const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M and E act on: the open one, else the row selected on this page; none under Settings. */
+  /** The task S, P, M and E act on: the open one, else the row selected on this page; none under Settings or on a new card with nothing in it. */
   const target = $derived(
-    ui.settings ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
+    ui.settings || (newCard && (!newCard.made || newCard.kind === 'habit')) ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
   );
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -245,6 +247,28 @@
     else levels.sync(depth, path());
   }
 
+  // C, a button or the palette asks for a new card: its page opens.
+  $effect(() => {
+    const text = ui.adding;
+    if (text === null) return;
+    untrack(() => {
+      const from = ui.addTo;
+      ui.adding = null;
+      ui.addTo = null;
+      openNewCard(screen, text, from);
+    });
+  });
+
+  // Whichever way its page is left, a new card is done.
+  $effect(() => {
+    const card = screen.newCard;
+    if (!card || ui.open === card.id) return;
+    untrack(() => {
+      card.leave();
+      screen.newCard = null;
+    });
+  });
+
   // A deleted task closes its panel.
   $effect(() => {
     if (ui.open && (!openTask || openTask.deleted)) ui.show(null);
@@ -274,12 +298,11 @@
     // ⌘K (Ctrl+K off the Mac) works from anywhere, even while typing.
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      ui.adding = null;
       ui.palette = !ui.palette;
       return;
     }
     if (isTyping(e) || !plain(e) || e.defaultPrevented || picking || ui.moving || planning.asked) return;
-    if (ui.palette || ui.adding !== null || ui.editingSpace) return;
+    if (ui.palette || ui.editingSpace) return;
     if (ui.settings && e.key === 'Escape') {
       ui.settings = null;
       e.preventDefault();
@@ -377,7 +400,7 @@
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
-<svelte:window {onkeydown} {onpopstate} />
+<svelte:window {onkeydown} {onpopstate} onpagehide={() => screen.newCard?.settle()} />
 
 {#if phone.current}
   <Phone {screen} open={openTask} {place} onstep={step} />
@@ -467,8 +490,6 @@
 
 {#if ui.palette}
   <CommandPalette {screen} />
-{:else if ui.adding !== null}
-  <QuickAdd {screen} />
 {:else if ui.ask}
   {#key ui.ask}<TopicDialogs {screen} ask={ui.ask} />{/key}
 {/if}
