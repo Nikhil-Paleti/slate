@@ -31,6 +31,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
                     "open_in": r.get::<_, Option<String>>("open_in")?,
                     "topic_view": r.get::<_, Option<String>>("topic_view")?,
                     "area_view": r.get::<_, Option<String>>("area_view")?,
+                    "theme_color": r.get::<_, Option<String>>("theme_color")?,
                 }))
             },
         )
@@ -38,7 +39,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
     Ok(row.unwrap_or_else(|| {
         json!({
             "evening_at": null, "week_start": null, "archive_after_days": null,
-            "open_in": null, "topic_view": null, "area_view": null,
+            "open_in": null, "topic_view": null, "area_view": null, "theme_color": null,
         })
     }))
 }
@@ -81,7 +82,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "area_view": null, "theme_color": null})
         );
 
         let (status, s) = app
@@ -194,5 +195,11 @@ mod tests {
             (&json!("list"), &json!("tasks"))
         );
         assert_eq!(s["open_in"], "side", "the rest stay");
+
+        let theme = json!({"theme_color": "green"});
+        let (_, s) = app
+            .request(Method::PATCH, "/api/settings", Some(theme))
+            .await;
+        assert_eq!(s["theme_color"], "green");
     }
 }

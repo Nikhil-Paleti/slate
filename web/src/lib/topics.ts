@@ -75,7 +75,7 @@ export function makeArea(r: Replica, p: Project): { id: string; undo: () => void
       why: '',
       notes: p.description,
       state: 'active',
-      color: main?.color ?? '',
+      color: p.color || (main?.color ?? ''),
       deleted: false,
       position: between(last, null) ?? '',
     });

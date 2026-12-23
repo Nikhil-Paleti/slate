@@ -7,7 +7,7 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
-import { setOpenIn } from './lib/settings';
+import { setOpenIn, setThemeColor } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
 import { toastSettled } from './lib/test/toast';
@@ -59,6 +59,95 @@ afterEach(() => {
   document.body.innerHTML = '';
   localStorage.clear();
   history.replaceState(null, '', '/');
+});
+
+describe('the theme', () => {
+  const shown = () => document.documentElement.dataset.micaAccent;
+  const kept = () => localStorage.getItem('slate.themeColor');
+  /** Garden, which is red, with the topic Beds in it, and Music, with no color. */
+  const areas = (r: Session['replica']) => {
+    r.edit('interest', 'garden', { name: 'Garden', state: 'active', position: 'a', color: 'red' });
+    r.edit('interest', 'music', { name: 'Music', state: 'active', position: 'b' });
+    r.edit('project', 'beds', { space_id: 'p', name: 'Beds', interest_id: 'garden', status: 'active', position: 'a' });
+    r.edit('task', 'soil', { space_id: 'p', title: 'Bring in the soil', project_id: 'beds', number: 8 });
+  };
+
+  it("is an area's own color while it or a topic in it is open, and the one from Settings everywhere else", async () => {
+    const { ui, session } = await setup();
+    areas(session.replica);
+    setThemeColor(session.replica, 'green');
+    const seen: [string, string | undefined][] = [];
+    for (const [name, show] of [
+      ['inbox', () => ui.showView('inbox')],
+      ['area', () => ui.showInterest('garden')],
+      ['settings over it', () => (ui.settings = 'theme')],
+      ['area again', () => (ui.settings = null)],
+      ['areas', () => ui.showInterests()],
+      ['topic', () => ui.showProject('beds')],
+      ['a task in it', () => (ui.open = 'soil')],
+      ['inbox again', () => ui.showView('inbox')],
+      ['the same task from there', () => (ui.open = 'soil')],
+      ['an area with no color', () => ui.showInterest('music')],
+    ] as const) {
+      show();
+      flushSync();
+      seen.push([name, shown()]);
+    }
+    expect(seen).toEqual([
+      ['inbox', 'green'],
+      ['area', 'red'],
+      ['settings over it', 'green'],
+      ['area again', 'red'],
+      ['areas', 'green'],
+      ['topic', 'red'],
+      ['a task in it', 'red'],
+      ['inbox again', 'green'],
+      ['the same task from there', 'green'],
+      ['an area with no color', 'green'],
+    ]);
+  });
+
+  it("is a topic's own color over its area's", async () => {
+    const { ui, session } = await setup();
+    areas(session.replica);
+    session.replica.edit('project', 'beds', { color: 'teal' });
+    ui.showProject('beds');
+    flushSync();
+    expect(shown()).toBe('cyan');
+    ui.showInterest('garden');
+    flushSync();
+    expect(shown()).toBe('red');
+  });
+
+  it("starts a computer in the open page's color and a phone in the one from Settings", async () => {
+    const wide = await setup();
+    areas(wide.session.replica);
+    wide.ui.showInterest('garden');
+    flushSync();
+    expect([shown(), kept()]).toEqual(['red', 'red']);
+    unmount(comp!);
+    const { ui, session } = await setup(390);
+    areas(session.replica);
+    ui.showInterest('garden');
+    flushSync();
+    expect([shown(), kept()]).toEqual(['red', 'blue']);
+    // Today is a tab over the area's page on a phone.
+    ui.tab = 'today';
+    flushSync();
+    expect(shown()).toBe('blue');
+  });
+
+  it('is the one color he picked, on every page, and blue before that', async () => {
+    const { session, ui } = await setup();
+    expect(shown()).toBe('blue');
+    setThemeColor(session.replica, 'green');
+    flushSync();
+    expect(shown()).toBe('green');
+    ui.showHabits();
+    flushSync();
+    expect(shown()).toBe('green');
+    expect(kept()).toBe('green');
+  });
 });
 
 describe('pages', () => {

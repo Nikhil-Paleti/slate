@@ -236,6 +236,26 @@ describe('area page', () => {
     unmount(comp);
   });
 
+  it('gives an area a color of its own, and takes it back', async () => {
+    const { session, ui, comp } = await interestPage();
+    ui.editingInterest = true;
+    flushSync();
+    const picker = () => document.querySelector<HTMLElement>('.own-color')!;
+    const color = (name: string) => picker().querySelector<HTMLElement>(`[role="radio"][aria-label="${name}"]`)!;
+    const clear = () => [...picker().querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Clear color');
+    expect(picker().querySelector('[aria-checked="true"]')).toBeNull();
+    expect(clear()).toBeUndefined();
+    color('Cyan').click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.color).toBe('teal');
+    expect(color('Cyan').getAttribute('aria-checked')).toBe('true');
+    clear()!.click();
+    flushSync();
+    expect(session.replica.interests.get('k')!.color).toBe('');
+    expect(picker().querySelector('[aria-checked="true"]')).toBeNull();
+    unmount(comp);
+  });
+
   it('edits why it matters, and closes and reopens it from the dialog', async () => {
     const { session, ui, comp } = await interestPage();
     ui.editingInterest = true;
