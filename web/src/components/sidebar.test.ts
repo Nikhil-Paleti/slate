@@ -8,7 +8,6 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import Sidebar from './Sidebar.svelte';
-import WeekMeter from './WeekMeter.svelte';
 
 async function setup() {
   const server = fakeServer();
@@ -140,7 +139,6 @@ describe('sidebar', () => {
       ['Track', 'Habits', 'Review'],
       ['Areas', '1 topic to sort'],
     ]);
-    expect(target.querySelector('.week')).toBeNull();
     target.querySelector<HTMLElement>('button[aria-label="Search"]')!.click();
     expect(ui.palette).toBe(true);
     const archive = () => target.querySelector<HTMLElement>('button[aria-label="Archive"]')!;
@@ -149,47 +147,6 @@ describe('sidebar', () => {
     expect(ui.page).toBe('archive');
     expect(archive().getAttribute('aria-current')).toBe('page');
     unmount(comp);
-  });
-
-  it('shows the week, warns past his hours, and points to Settings where none are set', async () => {
-    const { ui, comp, screen } = await setup();
-    unmount(comp);
-    const target = document.createElement('div');
-    let shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w'], label: 'Work' } });
-    flushSync();
-    const r = screen.session.replica;
-    const week = () => target.querySelector<HTMLElement>('.week')!;
-    expect(week().dataset.spaces).toBe('w');
-    expect(week().textContent).toContain('No hours set');
-    button(week(), 'Set your hours').click();
-    expect(ui.settings).toBe('spaces');
-
-    // 10h in progress and 2h done of it, against 8h: 2h over, never blocked.
-    screen.now = new Date(2026, 11, 9, 12);
-    const now = screen.now.getTime();
-    r.edit('space', 'w', { weekly_min: 480 });
-    r.edit('task', 'i1', { status: 'in_progress', estimate: 600 });
-    r.edit('timeentry', 'e1', { task_id: 'i1', started_at: now - 120 * 60_000, ended_at: now });
-    r.edit('task', 'i2', { space_id: 'w', status: 'in_progress' });
-    flushSync();
-    const meter = week().querySelector<HTMLElement>('.mica-capacity-meter')!;
-    expect(meter.classList).toContain('over');
-    expect(meter.textContent).toContain('2h of 8h');
-    expect(meter.textContent).toContain('2h over');
-    expect(week().textContent).toContain('1 planned task without an estimate');
-    // Hours are changed in Settings, not here.
-    expect([...week().querySelectorAll('button')]).toEqual([]);
-
-    // All adds the spaces up into one meter.
-    r.edit('space', 'p', { weekly_min: 120 });
-    unmount(shown);
-    shown = mount(WeekMeter, { target, props: { screen, spaceIds: ['w', 'p'], label: 'All spaces' } });
-    flushSync();
-    expect(target.querySelectorAll('.week').length).toBe(1);
-    expect(week().dataset.spaces).toBe('w p');
-    expect(week().textContent).toContain('All spaces');
-    expect(week().textContent).toContain('2h of 10h');
-    unmount(shown);
   });
 
   it('shows sync as a status dot that announces changes', async () => {

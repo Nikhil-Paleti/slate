@@ -25,7 +25,7 @@
   const sync = $derived(session.sync);
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
-    spaces: { title: 'Spaces and hours', icon: 'layers' },
+    spaces: { title: 'Spaces', icon: 'layers' },
     tasks: { title: 'Tasks and notes', icon: 'checklist' },
     areas: { title: 'Areas and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },

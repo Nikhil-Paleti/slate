@@ -260,8 +260,6 @@ export function commands(screen: Screen, newTask: (text: string) => void, query 
     keys: ['?'],
     run: () => (ui.keyHints = !ui.keyHints),
   });
-  for (const s of screen.spaces)
-    out.push({ id: `hours-${s.id}`, label: `Set hours for ${s.name}`, group: 'Settings', run: () => (ui.hours = s.id) });
   out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = 'spaces') });
   return out;
 }

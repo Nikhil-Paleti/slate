@@ -218,28 +218,6 @@ describe('habit panel', () => {
     unmount(comp);
   });
 
-  it('sets how long each time takes, and says what that is a week', async () => {
-    const { session, panelTarget, panel, comp } = await open();
-    const habit = () => session.replica.habits.get('read')!;
-    expect(habit().minutes).toBeNull();
-    expect(panelTarget.textContent).toContain("Until it's set, the habit isn't counted in the week.");
-    [...panelTarget.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === '30m')!.click();
-    flushSync();
-    expect(habit().minutes).toBe(30);
-    // Every day, once a day: seven half hours.
-    expect(panelTarget.textContent).toContain('3h 30m a week, as scheduled.');
-
-    const input = [...panelTarget.querySelectorAll<HTMLInputElement>('input')].find((i) => i.value === '30m')!;
-    input.value = '25h';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    flushSync();
-    expect(habit().minutes).toBe(30);
-    expect(panelTarget.textContent).toContain('One time can take up to a day.');
-    unmount(panel);
-    unmount(comp);
-  });
-
   it('edits the schedule and target, archives and deletes', async () => {
     const { session, ui, panelTarget, panel, comp } = await open();
     pick(panelTarget.querySelector<HTMLElement>('#h-often')!, '3× a week');

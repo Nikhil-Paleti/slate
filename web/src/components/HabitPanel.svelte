@@ -5,7 +5,6 @@
     ConfirmDialog,
     Button,
     DateField,
-    DurationPicker,
     Field,
     Icon,
     IconChip,
@@ -20,7 +19,6 @@
     TextField,
     ToggleButton,
     WeekdayBars,
-    formatDuration,
     type GridDay,
   } from 'mica';
   import { editHabit } from '../lib/actions';
@@ -43,7 +41,6 @@
   import type { Screen } from '../lib/screen.svelte';
   import IconSelect from './IconSelect.svelte';
   import type { Habit, Schedule } from '../lib/types';
-  import { sessions } from '../lib/week';
 
   let { screen, habit }: { screen: Screen; habit: Habit } = $props();
   const replica = $derived(screen.session.replica);
@@ -58,7 +55,6 @@
   let body: HTMLElement | undefined = $state();
   /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
-  let minutesError = $state('');
   /** Delete asks first: a habit takes its check-ins with it. */
   let confirming = $state(false);
 
@@ -231,21 +227,6 @@
           }}
         />
       </div>
-      <DurationPicker
-        label="Each time takes"
-        size="sm"
-        presets={[10, 15, 30, 45, 60, 90]}
-        value={habit.minutes ?? undefined}
-        dayMinutes={0}
-        description={habit.minutes === null
-          ? "Until it's set, the habit isn't counted in the week."
-          : `${formatDuration(sessions(habit.schedule) * habit.target * habit.minutes)} a week, as scheduled.`}
-        error={minutesError || undefined}
-        onchange={(v) => {
-          minutesError = v !== undefined && v > 24 * 60 ? 'One time can take up to a day.' : '';
-          if (!minutesError) editHabit(replica, habit, { minutes: v ?? null });
-        }}
-      />
       {#if often === 'days'}
         <Field label="Days" mode="group">
           {#snippet children()}

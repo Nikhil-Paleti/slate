@@ -5,12 +5,11 @@
 
 import { taskAreas, topicAreas } from './areas';
 import { closedAt } from './archive';
-import { addDays, habitDay } from './habits';
+import { addDays, habitDay, dayStartMs } from './habits';
 import { sortedInterests } from './interests';
 import type { Replica } from './replica.svelte';
 import { isNote, type Interest, type Project, type Task } from './types';
 import { isoDate, type SpaceChoice } from './view';
-import { dayStartMs } from './week';
 
 /** The periods the page offers, and a custom one. */
 export type Period = 'year' | 'last_year' | 'months_6' | 'months_12' | 'custom';

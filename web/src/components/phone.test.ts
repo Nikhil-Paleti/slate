@@ -61,11 +61,6 @@ describe('phone', () => {
     expect(text).toContain('Pay rent');
     expect(text).toContain('Paint the fence');
     expect(text).not.toContain('Someday idea');
-    // Tasks come first and the week last, so the day's work is on the first screen.
-    const parts = [...target.querySelector('.today')!.children].map((el) => el.className);
-    expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeGreaterThanOrEqual(0);
-    expect(parts.findIndex((c) => c.includes('mica-list-group'))).toBeLessThan(parts.findIndex((c) => c.includes('weeks')));
-    expect(parts.at(-1)).toContain('weeks');
     unmount(comp);
   });
 
@@ -137,21 +132,6 @@ describe('phone', () => {
     [...plate.querySelectorAll('button')].find((b) => /^Move (all )?to tomorrow$/.test(b.textContent!.trim()))!.click();
     flushSync();
     expect(groups().some((g) => g.textContent?.includes('Still on your plate'))).toBe(false);
-    unmount(comp);
-  });
-
-  it('shows the week on Today, and points to Settings for its hours', async () => {
-    const { ui, session, target, comp } = await setup();
-    const week = target.querySelector<HTMLElement>('.today .weeks')!;
-    expect(week.textContent).toContain('This week');
-    expect(week.textContent).toContain('No hours set');
-    [...week.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Set your hours')!.click();
-    flushSync();
-    expect(ui.settings).toBe('spaces');
-    const space = [...session.replica.spaces.values()][0]!;
-    session.replica.edit('space', space.id, { weekly_min: 2400 });
-    flushSync();
-    expect(week.textContent).toContain('of 40h');
     unmount(comp);
   });
 

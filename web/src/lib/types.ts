@@ -64,10 +64,6 @@ export interface Space extends Base {
   name: string;
   key: string;
   position: string;
-  /** Minutes he has for the space in a week; null until he sets them. */
-  weekly_min: number | null;
-  /** Minutes in his working day here, so an estimate can be in days; null until set. */
-  day_min: number | null;
 }
 
 export interface Label extends Base {
@@ -91,8 +87,6 @@ export interface Interest extends Base {
   /** A mica icon name, or '' for a plain dot. */
   icon: string;
   position: string;
-  /** Minutes a week for it, per space id, like { "<space id>": 240 }; null for none. */
-  budget: Record<string, number> | null;
 }
 
 export interface Project extends Base {
@@ -164,8 +158,6 @@ export interface Habit extends Base {
   color: string;
   /** A mica icon name like 'book', or '' for a plain dot. */
   icon: string;
-  /** How long one session takes, in minutes; null until he sets it. */
-  minutes: number | null;
 }
 
 /** One habit on one day. Its id is `<habit id>_<yyyymmdd>`. */
@@ -308,7 +300,7 @@ export interface LoggedChange extends Change {
 export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const base = { id, deleted: false, created: 0, updated: 0 };
   const rows: Rows = {
-    space: { ...base, name: '', key: '', position: '', weekly_min: null, day_min: null },
+    space: { ...base, name: '', key: '', position: '' },
     label: { ...base, space_id: null, name: '', color: '' },
     interest: {
       ...base,
@@ -319,7 +311,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       color: '',
       icon: '',
       position: '',
-      budget: null,
     },
     project: {
       ...base,
@@ -368,7 +359,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       position: '',
       color: '',
       icon: '',
-      minutes: null,
     },
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
