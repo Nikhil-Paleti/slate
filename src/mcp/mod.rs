@@ -13,6 +13,7 @@ pub(crate) mod batch;
 mod budget;
 mod bulk;
 mod canvas;
+mod changes;
 mod checklist;
 pub(crate) mod context;
 mod delete;

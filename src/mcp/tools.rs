@@ -7,8 +7,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    INVALID_PARAMS, batch, budget, bulk, canvas, checklist, context, delete, habits, history,
-    interests, links, projects, read, renamed, settings, spaces, time, write,
+    INVALID_PARAMS, batch, budget, bulk, canvas, changes, checklist, context, delete, habits,
+    history, interests, links, projects, read, renamed, settings, spaces, time, write,
 };
 use crate::auth::Caller;
 use crate::engine::Engine;
@@ -76,6 +76,25 @@ pub const TOOLS: &[Tool] = &[
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "get_task_history",
+        title: "Show what agents changed",
+        description: "What agents changed on a task or note, newest first: the field, the value before and after, \
+        which agent, when, and its state: stands, undone, or changed once something newer was \
+        written over it. The owner's own changes aren't listed.",
+        schema: changes::task_history_schema,
+        writes: false,
+        destructive: false,
+    },
+    Tool {
+        name: "undo_change",
+        title: "Undo an agent's change",
+        description: "Puts one change from get_task_history back to the value before it, if it still stands. \
+        Use it when the owner wants a change by an agent undone. Returns the task in full.",
+        schema: changes::undo_change_schema,
+        writes: true,
         destructive: false,
     },
     Tool {
@@ -675,6 +694,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "list_spaces" => read::list_spaces(ctx).await,
         "list_tasks" => read::list_tasks(ctx, args).await,
         "get_task" => read::get_task(ctx, args).await,
+        "get_task_history" => changes::task_history(ctx, args).await,
+        "undo_change" => changes::undo_change(ctx, args).await,
         "create_task" => write::create_task(ctx, args).await,
         "update_task" => write::update_task(ctx, args).await,
         "delete_task" => delete::delete_task(ctx, args).await,

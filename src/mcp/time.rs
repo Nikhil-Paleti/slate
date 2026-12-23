@@ -83,7 +83,7 @@ fn minutes(ms: i64) -> i64 {
     (ms + 30_000) / 60_000
 }
 
-fn local(ms: i64) -> Value {
+pub(super) fn local(ms: i64) -> Value {
     match Timestamp::from_millisecond(ms) {
         Ok(t) => json!(
             server_zone()
