@@ -20,7 +20,7 @@ use crate::timer::{LIVE, NOW_MS, duration_sql};
 /// work, so no count of tasks, next step or hour sees them.
 static TASKS: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "SELECT t.id, t.space_id, t.status, t.number, t.title, t.position,
+        "SELECT t.id, t.space_id, t.status, t.short_id, t.old_id, t.title, t.position,
                 t.created_at, t.completed_at, {} AS put_away
          FROM tasks t WHERE t.deleted = 0 AND t.kind = 'task' AND {}",
         task_put_away("t"),
@@ -124,8 +124,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
     let next = c
         .query_row(
             &format!(
-                "SELECT x.id, s.key, x.number, x.title FROM ({tasks}) x
-                 LEFT JOIN spaces s ON s.id = x.space_id
+                "SELECT x.id, x.short_id, x.old_id, x.title FROM ({tasks}) x
                  WHERE x.status NOT IN ('done', 'canceled') AND NOT x.put_away
                  ORDER BY CASE x.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
                           x.position, x.created_at
@@ -134,14 +133,10 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
             ),
             [id],
             |r| {
-                let key: Option<String> = r.get(1)?;
-                let number: Option<i64> = r.get(2)?;
                 Ok(json!({
                     "id": r.get::<_, String>(0)?,
-                    "identifier": match (key, number) {
-                        (Some(k), Some(n)) if !k.is_empty() => Some(format!("{k}-{n}")),
-                        _ => None,
-                    },
+                    "short_id": r.get::<_, Option<String>>(1)?,
+                    "old_id": r.get::<_, Option<String>>(2)?,
                     "title": r.get::<_, String>(3)?,
                 }))
             },

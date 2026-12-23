@@ -8,7 +8,7 @@ use jiff::civil::Date;
 use serde_json::{Value, json};
 
 use crate::out::{Done, Fail, Style, table};
-use crate::resolve::{self, enc, squash};
+use crate::resolve::{enc, squash};
 use crate::{Ctx, dates, order};
 
 const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -77,9 +77,9 @@ pub struct AddArgs {
     #[arg(long)]
     icon: Option<String>,
 
-    /// An area it's for (see slate areas).
-    #[arg(short, long, alias = "interest", short_alias = 'i')]
-    area: Option<String>,
+    /// A space it's for (see slate spaces).
+    #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
+    space: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -125,7 +125,7 @@ fn today_or(text: Option<&str>) -> Result<Date, Fail> {
 /// Every habit, archived ones included when asked,
 /// with streaks as of `today`.
 fn habits(ctx: &Ctx, archived: bool, today: Date) -> Result<Vec<Value>, Fail> {
-    let mut path = format!("/api/habits?today={today}");
+    let mut path = format!("/api/v2/habits?today={today}");
     if archived {
         path.push_str("&archived=all");
     }
@@ -291,7 +291,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         notes,
         color,
         icon,
-        area,
+        space,
     } = a;
     let name = name.trim();
     if name.is_empty() {
@@ -331,7 +331,6 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
         .max()
         .unwrap_or("");
     let mut body = json!({
-        "space_id": resolve::home(ctx)?,
         "name": name,
         "schedule": schedule,
         "target": target.unwrap_or(1),
@@ -347,10 +346,12 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(i) = icon {
         body["icon"] = json!(i);
     }
-    if let Some(i) = area {
-        body["interest_id"] = crate::areas::flag(ctx, &i)?;
+    if let Some(i) = space {
+        body["space_id"] = crate::spaces::flag(ctx, &i)?;
     }
-    let made = ctx.api.post(&format!("/api/habits?today={today}"), &body)?;
+    let made = ctx
+        .api
+        .post(&format!("/api/v2/habits?today={today}"), &body)?;
     let st = ctx.style;
     ctx.out.show(&made, || {
         format!(
@@ -363,7 +364,7 @@ fn add(ctx: &Ctx, a: AddArgs) -> Done {
 }
 
 /// The server's rule for an icon name, checked here for a plainer error.
-fn valid_icon(s: &str) -> bool {
+pub fn valid_icon(s: &str) -> bool {
     s.len() <= 32
         && s.starts_with(|c: char| c.is_ascii_lowercase())
         && s.bytes()
@@ -385,8 +386,10 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
     let then = if date == today {
         habit.clone()
     } else {
-        ctx.api
-            .get(&format!("/api/habits/{}?today={date}&history=0", enc(id)))?
+        ctx.api.get(&format!(
+            "/api/v2/habits/{}?today={date}&history=0",
+            enc(id)
+        ))?
     };
     let count = then["stats"]["today"]["count"].as_i64().unwrap_or(0);
     let target = habit["target"].as_i64().unwrap_or(1);
@@ -399,7 +402,7 @@ fn tick(ctx: &Ctx, d: &Day, how: Tick) -> Done {
         Tick::Undo => json!({ "count": 0, "skipped": false }),
     };
     let after = ctx.api.put(
-        &format!("/api/habits/{}/checkins/{date}?today={today}", enc(id)),
+        &format!("/api/v2/habits/{}/checkins/{date}?today={today}", enc(id)),
         &body,
     )?;
     let st = ctx.style;
@@ -428,7 +431,7 @@ fn archive(ctx: &Ctx, w: &Which, archived: bool) -> Done {
     let habit = find(ctx, w, today)?;
     let id = habit["id"].as_str().unwrap_or_default();
     let updated = ctx.api.patch(
-        &format!("/api/habits/{}?today={today}", enc(id)),
+        &format!("/api/v2/habits/{}?today={today}", enc(id)),
         &json!({ "archived": archived }),
     )?;
     let st = ctx.style;
@@ -467,7 +470,7 @@ fn log(ctx: &Ctx, w: &Which, weeks: u16) -> Done {
     // From the Monday `weeks` weeks back to today.
     let back = i64::from(today.weekday().to_monday_zero_offset()) + 7 * (i64::from(weeks) - 1);
     let full = ctx.api.get(&format!(
-        "/api/habits/{}?today={today}&history={}",
+        "/api/v2/habits/{}?today={today}&history={}",
         enc(id),
         back + 1
     ))?;

@@ -2,7 +2,6 @@
 // match the server's columns so a pulled change maps straight onto a row.
 
 export type Entity =
-  | 'space'
   | 'label'
   | 'interest'
   | 'project'
@@ -18,7 +17,6 @@ export type Entity =
   | 'frame'
   | 'areaitem';
 export const ENTITIES: readonly Entity[] = [
-  'space',
   'label',
   'interest',
   'project',
@@ -60,21 +58,14 @@ interface Base {
   updated: number;
 }
 
-export interface Space extends Base {
-  name: string;
-  key: string;
-  position: string;
-}
-
 export interface Label extends Base {
-  space_id: string | null;
   name: string;
   color: string;
 }
 
 /**
- * Something he keeps getting better at, like Rust or pickleball. It has no
- * space: its projects, tasks and habits carry interest_id and their own space.
+ * Something he keeps getting better at, like Rust or pickleball. Its
+ * projects, tasks and habits carry interest_id.
  */
 export interface Interest extends Base {
   name: string;
@@ -90,7 +81,6 @@ export interface Interest extends Base {
 }
 
 export interface Project extends Base {
-  space_id: string | null;
   interest_id: string | null;
   name: string;
   description: string;
@@ -105,7 +95,6 @@ export interface Project extends Base {
 }
 
 export interface Task extends Base {
-  space_id: string | null;
   project_id: string | null;
   parent_id: string | null;
   /** Its own interest; a task in a project takes the project's instead. */
@@ -117,8 +106,10 @@ export interface Task extends Base {
   labels: string[];
   due: string | null;
   position: string;
-  /** Set by the server: the 12 in WRK-12. */
-  number: number | null;
+  /** Its id for people and agents: 8 random characters, made with it (see short-id.ts). Set once. */
+  short_id: string | null;
+  /** The id it had before random ones, like PER-12, which still finds it. Only the server writes it. */
+  old_id: string | null;
   /** When status last became done, from that change's clock. */
   completed: number | null;
   /** When status first became done or canceled, from that change's clock. */
@@ -143,7 +134,6 @@ export function isNote(t: Pick<Task, 'kind'>): boolean {
 export type Schedule = { every: 'day' } | { days: number[] } | { per_week: number };
 
 export interface Habit extends Base {
-  space_id: string | null;
   interest_id: string | null;
   name: string;
   notes: string;
@@ -260,7 +250,6 @@ export interface AreaItem extends Base {
 export const SETTINGS_ID = 'me';
 
 export interface Rows {
-  space: Space;
   label: Label;
   interest: Interest;
   project: Project;
@@ -300,8 +289,7 @@ export interface LoggedChange extends Change {
 export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
   const base = { id, deleted: false, created: 0, updated: 0 };
   const rows: Rows = {
-    space: { ...base, name: '', key: '', position: '' },
-    label: { ...base, space_id: null, name: '', color: '' },
+    label: { ...base, name: '', color: '' },
     interest: {
       ...base,
       name: '',
@@ -314,7 +302,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     project: {
       ...base,
-      space_id: null,
       interest_id: null,
       name: '',
       description: '',
@@ -326,7 +313,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     task: {
       ...base,
-      space_id: null,
       project_id: null,
       parent_id: null,
       interest_id: null,
@@ -337,7 +323,8 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       labels: [],
       due: null,
       position: '',
-      number: null,
+      short_id: null,
+      old_id: null,
       completed: null,
       closed: null,
       archived_at: null,
@@ -348,7 +335,6 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     },
     habit: {
       ...base,
-      space_id: null,
       interest_id: null,
       name: '',
       notes: '',

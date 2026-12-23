@@ -5,27 +5,19 @@ use serde_json::json;
 
 fn seed() -> Server {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     s.api(
         "POST",
-        "/api/labels",
+        "/api/v2/labels",
         Some(json!({"id": "errand", "name": "errand", "color": "#ff0000"})),
     );
     s.api(
         "POST",
-        "/api/projects",
-        Some(json!({"id": "home", "space_id": "p", "name": "Home", "areas": ["life"]})),
+        "/api/v2/topics",
+        Some(json!({"id": "home", "name": "Home", "spaces": ["life"]})),
     );
-    s.api(
-        "POST",
-        "/api/tasks",
-        Some(json!({"id": "a", "space_id": "p", "title": "Pay rent", "labels": ["errand"], "due": "2030-01-04", "description": "old notes"})),
-    );
-    s.api(
-        "POST",
-        "/api/tasks",
-        Some(json!({"id": "b", "space_id": "p", "title": "Fix the sink"})),
-    );
+    s.task(json!({"id": "a", "title": "Pay rent", "labels": ["errand"], "due": "2030-01-04", "description": "old notes"}));
+    s.task(json!({"id": "b", "title": "Fix the sink"}));
     s
 }
 
@@ -35,7 +27,7 @@ fn edits_fields() {
     let task = s
         .slate(&[
             "edit",
-            "PER-1",
+            "task-001",
             "-t",
             "Pay March rent",
             "--status",
@@ -56,31 +48,34 @@ fn edits_fields() {
     assert_eq!(task["title"], "Pay March rent");
     assert_eq!(task["status"], "in_progress");
     assert_eq!(task["priority"], 1);
-    assert_eq!(task["project_id"], "home");
+    assert_eq!(task["topic_id"], "home");
     assert_eq!(task["due"], "2030-01-04", "untouched");
     let labels = task["labels"].as_array().unwrap();
     assert_eq!(labels.len(), 1);
     let made = s.api(
         "GET",
-        &format!("/api/labels/{}", labels[0].as_str().unwrap()),
+        &format!("/api/v2/labels/{}", labels[0].as_str().unwrap()),
         None,
     );
     assert_eq!(made["name"], "bills");
 
     let task = s
         .slate(&[
-            "edit", "per-1", "--due", "none", "--topic", "none", "--json",
+            "edit", "task-001", "--due", "none", "--topic", "none", "--json",
         ])
         .json();
     assert_eq!(task["due"], serde_json::Value::Null);
-    assert_eq!(task["project_id"], serde_json::Value::Null);
+    assert_eq!(task["topic_id"], serde_json::Value::Null);
 
-    let out = s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
-    assert!(out.starts_with("Updated PER-2"), "{out}");
-    assert_eq!(s.api("GET", "/api/tasks/PER-2", None)["parent_id"], "a");
-    s.slate(&["edit", "PER-2", "--parent", "none"]).ok();
+    let out = s.slate(&["edit", "task-002", "--parent", "task-001"]).ok();
+    assert!(out.starts_with("Updated task-002"), "{out}");
     assert_eq!(
-        s.api("GET", "/api/tasks/PER-2", None)["parent_id"],
+        s.api("GET", "/api/v2/tasks/task-002", None)["parent_id"],
+        "a"
+    );
+    s.slate(&["edit", "task-002", "--parent", "none"]).ok();
+    assert_eq!(
+        s.api("GET", "/api/v2/tasks/task-002", None)["parent_id"],
         serde_json::Value::Null
     );
 }
@@ -88,7 +83,7 @@ fn edits_fields() {
 #[test]
 fn edit_needs_a_change_and_good_values() {
     let s = seed();
-    let run = s.slate(&["edit", "PER-1"]);
+    let run = s.slate(&["edit", "task-001"]);
     assert_eq!(run.code(), 1);
     assert!(
         run.stderr().contains("nothing to change"),
@@ -96,13 +91,13 @@ fn edit_needs_a_change_and_good_values() {
         run.stderr()
     );
 
-    let run = s.slate(&["edit", "PER-1", "-p", "huge"]);
+    let run = s.slate(&["edit", "task-001", "-p", "huge"]);
     assert_eq!(run.stderr(), "slate: unknown priority \"huge\"\n");
 
-    let run = s.slate(&["edit", "PER-9", "-p", "high"]);
-    assert_eq!(run.stderr(), "slate: no task PER-9\n");
+    let run = s.slate(&["edit", "task-009", "-p", "high"]);
+    assert_eq!(run.stderr(), "slate: no task task-009\n");
 
-    let run = s.slate(&["edit", "PER-1", "--unlabel", "nope"]);
+    let run = s.slate(&["edit", "task-001", "--unlabel", "nope"]);
     assert_eq!(run.stderr(), "slate: no label \"nope\"\n");
 }
 
@@ -110,7 +105,7 @@ fn edit_needs_a_change_and_good_values() {
 fn edits_the_description_in_the_editor() {
     let s = seed();
     let run = s.slate_with(
-        &["edit", "PER-1", "-e", "--json"],
+        &["edit", "task-001", "--editor", "--json"],
         &[
             ("SLATE_TOKEN", common::TOKEN),
             ("EDITOR", "sed -i s/old/new/"),
@@ -121,14 +116,14 @@ fn edits_the_description_in_the_editor() {
 
     // Saving without changes leaves it alone.
     let run = s.slate_with(
-        &["edit", "PER-1", "-e"],
+        &["edit", "task-001", "--editor"],
         &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "true")],
         None,
     );
-    assert!(run.ok().starts_with("Unchanged PER-1"));
+    assert!(run.ok().starts_with("Unchanged task-001"));
 
     let run = s.slate_with(
-        &["edit", "PER-1", "-e"],
+        &["edit", "task-001", "--editor"],
         &[("SLATE_TOKEN", common::TOKEN), ("EDITOR", "false")],
         None,
     );
@@ -139,86 +134,97 @@ fn edits_the_description_in_the_editor() {
 #[test]
 fn status_shortcuts() {
     let s = seed();
-    let found = s.slate(&["done", "PER-1", "PER-2", "--json"]).json();
+    let found = s.slate(&["done", "task-001", "task-002", "--json"]).json();
     let tasks = found["tasks"].as_array().unwrap();
     assert_eq!(tasks.len(), 2);
     assert!(tasks.iter().all(|i| i["status"] == "done"));
 
-    let run = s.slate(&["start", "PER-2"]);
+    s.unplanned(json!({"title": "Oil the hinges"}));
+    let run = s.slate(&["start", "task-003"]);
     assert_eq!(run.code(), 1, "In progress needs an estimate");
-    let out = s.slate(&["start", "PER-2", "-e", "1h"]).ok();
-    assert!(out.starts_with("PER-2  ◐"), "{out}");
-    s.slate(&["cancel", "PER-1"]).ok();
-    assert_eq!(s.api("GET", "/api/tasks/PER-1", None)["status"], "canceled");
-    s.slate(&["reopen", "PER-1"]).ok();
+    let out = s.slate(&["start", "task-003", "-e", "1h"]).ok();
+    assert!(out.starts_with("task-003  ◐"), "{out}");
+    let day = &s.api("GET", "/api/v2/tasks/task-003", None)["do_on"];
+    assert!(day.is_string(), "starting it is planning it for today");
+    s.slate(&["cancel", "task-001"]).ok();
     assert_eq!(
-        s.api("GET", "/api/tasks/PER-1", None)["status"],
-        "backlog",
-        "no estimate"
+        s.api("GET", "/api/v2/tasks/task-001", None)["status"],
+        "canceled"
     );
+    s.slate(&["reopen", "task-001"]).ok();
+    assert_eq!(
+        s.api("GET", "/api/v2/tasks/task-001", None)["status"],
+        "todo"
+    );
+    s.slate(&["add", "Swept", "--status", "done"]).ok();
+    let out = s.slate(&["reopen", "task-004"]).ok();
+    assert!(out.contains("Backlog"), "it has no plan: {out}");
 
-    let run = s.slate(&["done", "PER-1", "PER-9"]);
-    assert_eq!(run.stderr(), "slate: no task PER-9\n");
+    let run = s.slate(&["done", "task-001", "task-009"]);
+    assert_eq!(run.stderr(), "slate: no task task-009\n");
 }
 
 #[test]
 fn rm_asks_first() {
     let s = seed();
-    let run = s.slate(&["rm", "PER-1"]);
+    let run = s.slate(&["rm", "task-001"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("--yes"), "{}", run.stderr());
-    s.api("GET", "/api/tasks/PER-1", None);
+    s.api("GET", "/api/v2/tasks/task-001", None);
 
-    let out = s.slate(&["rm", "PER-1", "PER-2", "-y"]).ok();
-    assert_eq!(out, "Deleted PER-1, PER-2\n");
-    let run = s.slate(&["show", "PER-1"]);
+    let out = s.slate(&["rm", "task-001", "task-002", "-y"]).ok();
+    assert_eq!(out, "Deleted task-001, task-002\n");
+    let run = s.slate(&["show", "task-001"]);
     assert_eq!(run.code(), 1);
 
     let s = seed();
-    let found = s.slate(&["delete", "-y", "PER-2", "--json"]).json();
-    assert_eq!(found, json!({"deleted": ["PER-2"]}));
+    let found = s.slate(&["delete", "-y", "task-002", "--json"]).json();
+    assert_eq!(found, json!({"deleted": ["task-002"]}));
 }
 
 #[test]
 fn turns_a_task_into_a_note_and_back() {
     let s = seed();
-    // A note needs a topic or an area to live on.
-    let run = s.slate(&["edit", "PER-2", "--note"]);
-    assert_eq!(run.code(), 1);
-    assert!(
-        run.stderr().contains("needs a topic or an area"),
-        "{}",
-        run.stderr()
-    );
     let note = s
-        .slate(&["edit", "PER-2", "--note", "--topic", "home", "--json"])
+        .slate(&["edit", "task-002", "--note", "--topic", "home", "--json"])
         .json();
-    assert_eq!(note["kind"], "note");
-    let open = s.slate(&["ls", "--json"]).json();
+    assert!(note["status"].is_null());
+    assert_eq!(note["estimate"], 30, "its plan stays");
+    let open = s.slate(&["ls", "--tasks", "--json"]).json();
     assert!(!open.to_string().contains("Fix the sink"), "{open}");
 
-    let task = s.slate(&["edit", "PER-2", "--task", "--json"]).json();
-    assert_eq!(task["kind"], "task");
+    let task = s.slate(&["edit", "task-002", "--task", "--json"]).json();
+    assert_eq!(
+        task["status"], "todo",
+        "planned already, so it needs nothing"
+    );
+    let note = s
+        .slate(&["edit", "task-002", "--status", "none", "--json"])
+        .json();
+    assert!(note["status"].is_null());
+    s.slate(&["edit", "task-002", "--status", "todo"]).ok();
 
     // A task with a subtask can't become a note; the server says why.
-    s.slate(&["edit", "PER-2", "--parent", "PER-1"]).ok();
-    let run = s.slate(&["edit", "PER-1", "--note"]);
+    s.slate(&["edit", "task-002", "--parent", "task-001"]).ok();
+    let run = s.slate(&["edit", "task-001", "--note"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("subtask"), "{}", run.stderr());
-    let run = s.slate(&["edit", "PER-1", "--note", "--task"]);
+    let run = s.slate(&["edit", "task-001", "--note", "--task"]);
     assert_eq!(run.code(), 2);
 }
 
 #[test]
 fn new_labels_come_with_the_change_or_not_at_all() {
     let s = seed();
-    // The change fails (a note needs a home), so the label isn't made.
-    let run = s.slate(&["edit", "PER-2", "--note", "-l", "typo"]);
+    s.slate(&["add", "Buy a washer", "--parent", "task-002"])
+        .ok();
+    // The change fails (a note has no subtasks), so the label isn't made.
+    let run = s.slate(&["edit", "task-002", "--note", "-l", "typo"]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
-    let labels = s.api("GET", "/api/labels", None).to_string();
+    let labels = s.api("GET", "/api/v2/labels", None).to_string();
     assert!(!labels.contains("typo"), "{labels}");
 
-    let run = s.slate(&["edit", "PER-2", "-l", "bills", "-l", "errand"]);
+    let run = s.slate(&["edit", "task-002", "-l", "bills", "-l", "errand"]);
     let out = run.ok();
     assert!(out.contains("#bills"), "{out}");
     assert!(out.contains("#errand"), "{out}");

@@ -12,13 +12,11 @@ import Sidebar from './Sidebar.svelte';
 async function setup() {
   const server = fakeServer();
   let t = 1000;
-  const put = (entity: 'space' | 'task' | 'project', id: string, fields: Record<string, unknown>) => {
+  const put = (entity: 'task' | 'project', id: string, fields: Record<string, unknown>) => {
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
-  put('project', 'home', { space_id: 'w', name: 'Home', position: 'a' });
-  put('task', 'i1', { space_id: 'w', title: 'Profile the sweep', number: 1 });
+  put('project', 'home', { name: 'Home', position: 'a' });
+  put('task', 'i1', { title: 'Profile the sweep', old_id: 'WRK-1' });
   localStorage.clear();
   const session = new Session({
     storage: localStorage,
@@ -65,29 +63,6 @@ describe('sidebar', () => {
     unmount(comp);
   });
 
-  it('switches space from the switcher at the top and shows no totals', async () => {
-    const { ui, target, comp } = await setup();
-    const switcher = target.querySelector<HTMLElement>('.mica-switcher')!;
-    expect(switcher.getAttribute('aria-label')).toBe('Switch space: Work');
-    const pick = (name: string) => {
-      switcher.click();
-      flushSync();
-      const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-      expect(rows.map((r) => r.querySelector('.mica-menu-label')?.textContent)).toEqual(['Work', 'Personal', 'All spaces']);
-      rows.find((r) => r.querySelector('.mica-menu-label')?.textContent === name)!.click();
-      flushSync();
-    };
-    pick('Personal');
-    expect(ui.space).toBe('p');
-    pick('All spaces');
-    expect(ui.space).toBe('all');
-    pick('Work');
-    expect(ui.space).toBe('w');
-    expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
-    expect(target.querySelector('[aria-current="page"] .count')).toBeNull();
-    unmount(comp);
-  });
-
   it('opens Today, Upcoming and the Calendar, which it keeps across a reload', async () => {
     const { ui, target, comp } = await setup();
     button(target, 'Today').click();
@@ -109,9 +84,9 @@ describe('sidebar', () => {
   it('has one Inbox, which keeps the filters it was left with', async () => {
     const { ui, target, comp, screen } = await setup();
     const r = screen.session.replica;
-    r.edit('task', 'i2', { space_id: 'w', title: 'Filed', project_id: 'home' });
-    r.edit('task', 'i3', { space_id: 'w', title: 'Done already', status: 'done' });
-    r.edit('task', 'i4', { space_id: 'p', title: 'Call the bank' });
+    r.edit('task', 'i2', { title: 'Filed', project_id: 'home' });
+    r.edit('task', 'i3', { title: 'Done already', status: 'done' });
+    r.edit('task', 'i4', { title: 'Call the bank' });
     flushSync();
     const inbox = () => [...target.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.includes('Inbox'))!;
     expect(inbox().querySelector('.mica-nav-item-count')).toBeNull();
@@ -121,10 +96,10 @@ describe('sidebar', () => {
     inbox().click();
     flushSync();
     expect(target.querySelector('[aria-current="page"]')?.textContent).toContain('Inbox');
-    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i3']);
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i3', 'i4']);
     expect(ui.page).toBe('tasks');
     screen.filter({});
-    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i2', 'i3']);
+    expect(screen.tasks.map((t) => t.id)).toEqual(['i1', 'i2', 'i3', 'i4']);
     unmount(comp);
   });
 

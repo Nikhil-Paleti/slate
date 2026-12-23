@@ -6,36 +6,32 @@ use serde_json::json;
 #[test]
 fn topics_with_progress() {
     let s = Server::new();
-    s.area("life", "Life");
+    s.space("life", "Life");
     let made = s
-        .slate(&["topic", "add", "Kitchen redo", "-a", "life", "--json"])
+        .slate(&["topic", "add", "Kitchen redo", "-s", "life", "--json"])
         .json();
     assert_eq!(made["status"], "active");
     assert_eq!(made["position"], "i");
     let second = s
         .slate(&[
-            "topic", "add", "Taxes", "--status", "planned", "-a", "life", "--json",
+            "topic", "add", "Taxes", "--status", "planned", "-s", "life", "--json",
         ])
         .json();
     assert_eq!(second["position"], "r", "goes after the first");
 
-    let run = s.slate(&["topic", "add", "taxes", "-a", "life"]);
+    let run = s.slate(&["topic", "add", "taxes", "-s", "life"]);
     assert_eq!(run.stderr(), "slate: there's already a topic \"taxes\"\n");
 
     let id = made["id"].as_str().unwrap();
     for (n, status) in [("a", "done"), ("b", "todo"), ("c", "canceled")] {
-        s.api(
-            "POST",
-            "/api/tasks",
-            Some(json!({"id": n, "space_id": "p", "title": n, "project_id": id, "status": status, "estimate": 30})),
-        );
+        s.task(json!({"id": n, "title": n, "topic_id": id, "status": status, "estimate": 30}));
     }
     let out = s.slate(&["topics"]).ok();
     assert_eq!(
         out,
         "Kitchen redo  active   1/2 █████░░░░░ 50%\nTaxes         planned  no tasks\n"
     );
-    let out = s.slate(&["projects"]).ok();
+    let out = s.slate(&["topics"]).ok();
     assert!(out.starts_with("Kitchen redo"), "{out}");
 
     let edited = s
@@ -80,4 +76,21 @@ fn labels() {
     assert_eq!(json["labels"].as_array().unwrap().len(), 2);
     // Scripts that asked for a shared one still can.
     s.slate(&["label", "add", "home", "--shared"]).ok();
+}
+
+/// What the server does with it is for the server's own tests.
+#[test]
+fn makes_a_topic_a_space() {
+    let s = Server::new();
+    s.space("life", "Life");
+    let body = json!({"id": "launch", "name": "Launch", "spaces": ["life"]});
+    s.api("POST", "/api/v2/topics", Some(body));
+    let make = ["topic", "make-space", "lau"];
+    assert_eq!(
+        s.slate(&[&make[..], &["--json"]].concat()).json(),
+        json!({"make_space_from_topic": {"topic": "launch"}})
+    );
+    assert_eq!(s.slate(&make).ok(), "Launch is a space now, not a topic\n");
+    let run = s.slate(&["topic", "make-space", "nope"]);
+    assert!(run.stderr().contains("no topic"), "{}", run.stderr());
 }

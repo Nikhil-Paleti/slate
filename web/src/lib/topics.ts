@@ -10,11 +10,11 @@ import { between, placeAt } from './order';
 import type { Replica } from './replica.svelte';
 import type { Interest, Project, Task } from './types';
 
-/** A new topic at the end of its space's list, in these areas, the main one first. Null with no name or no area. */
-export function createTopic(r: Replica, spaceId: string, name: string, areas: readonly string[]): string | null {
+/** A new topic at the end of the list, in these areas, the main one first. Null with no name or no area. */
+export function createTopic(r: Replica, name: string, areas: readonly string[]): string | null {
   if (!areas.length) return null;
   const all = [...r.projects.values()].sort((a, b) => (a.position < b.position ? -1 : 1));
-  const id = createProject(r, spaceId, name, all);
+  const id = createProject(r, name, all);
   if (id) setAreas(r, 'project', id, areas);
   return id;
 }

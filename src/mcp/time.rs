@@ -26,7 +26,7 @@ pub fn log_time_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "id": { "type": "string", "description": "The task's short id, e.g. PER-12." },
+            "id": { "type": "string", "description": "The task's short id, e.g. 7k3m9x2q." },
             "minutes": { "type": "integer", "minimum": 1, "maximum": MAX_MINUTES,
                          "description": "How long the work took." },
             "ended": { "type": "string",
@@ -54,7 +54,7 @@ fn minutes(ms: i64) -> i64 {
     (ms + 30_000) / 60_000
 }
 
-fn local(ms: i64) -> Value {
+pub(super) fn local(ms: i64) -> Value {
     match Timestamp::from_millisecond(ms) {
         Ok(t) => json!(
             server_zone()
@@ -213,30 +213,42 @@ pub async fn time_report(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await??;
 
     // Time by task, most first, with the part agents logged.
-    let mut by: Vec<(Value, Value, i64, i64)> = Vec::new();
+    struct Row {
+        id: Value,
+        title: Value,
+        space: Value,
+        ms: i64,
+        agents: i64,
+    }
+    let mut by: Vec<Row> = Vec::new();
     for e in &entries {
         let key = e["task"].clone();
         let ms = e["in_range_ms"].as_i64().unwrap_or_default();
         let agents = if e["agent"].is_string() { ms } else { 0 };
-        match by.iter_mut().find(|(k, ..)| *k == key) {
+        match by.iter_mut().find(|r| r.id == key) {
             Some(row) => {
-                row.2 += ms;
-                row.3 += agents;
+                row.ms += ms;
+                row.agents += agents;
             }
-            None => by.push((key, e["task_title"].clone(), ms, agents)),
+            None => by.push(Row {
+                id: key,
+                title: e["task_title"].clone(),
+                space: json!(e["space_id"].as_str().and_then(|s| names.space_key(s))),
+                ms,
+                agents,
+            }),
         }
     }
-    by.sort_by_key(|b| std::cmp::Reverse(b.2));
-    let agent_ms: i64 = by.iter().map(|b| b.3).sum();
+    by.sort_by_key(|r| std::cmp::Reverse(r.ms));
+    let agent_ms: i64 = by.iter().map(|r| r.agents).sum();
     let listed: Vec<Value> = entries.iter().take(MAX_REPORT_ENTRIES).map(entry).collect();
     // Time by space (Work, Personal), each with its tasks.
     let tasks: Vec<Value> = by
         .iter()
-        .map(|(id, title, ms, agents)| {
-            let space = id.as_str().and_then(|i| i.rsplit_once('-')).map(|(k, _)| k);
-            let mut t = json!({ "id": id, "title": title, "minutes": minutes(*ms), "space": space, "ms": ms });
-            if *agents > 0 {
-                t["agent_minutes"] = json!(minutes(*agents));
+        .map(|r| {
+            let mut t = json!({ "id": r.id, "title": r.title, "minutes": minutes(r.ms), "space": r.space, "ms": r.ms });
+            if r.agents > 0 {
+                t["agent_minutes"] = json!(minutes(r.agents));
             }
             t
         })
@@ -284,10 +296,10 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         for name in ["start_timer", "stop_timer", "get_timer"] {
-            let msg = tool_error(&app, name, json!({"id": "WRK-1"})).await;
+            let msg = tool_error(&app, name, json!({"id": "00000001"})).await;
             assert!(msg.contains("log_time"), "{name}: {msg}");
         }
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert!(task.get("time").is_none(), "nothing was timed: {task}");
     }
 
@@ -298,15 +310,15 @@ mod tests {
         let out = tool(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 90, "note": "pairing"}),
+            json!({"id": "00000001", "minutes": 90, "note": "pairing"}),
         )
         .await;
         assert_eq!(out["logged"]["minutes"], 90);
         assert_eq!(out["logged"]["note"], "pairing");
-        tool(&app, "log_time", json!({"id": "PER-1", "minutes": 20})).await;
-        tool(&app, "log_time", json!({"id": "WRK-1", "minutes": 10})).await;
+        tool(&app, "log_time", json!({"id": "00000003", "minutes": 20})).await;
+        tool(&app, "log_time", json!({"id": "00000001", "minutes": 10})).await;
 
-        let task = tool(&app, "get_task", json!({"id": "WRK-1"})).await;
+        let task = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(task["time"]["minutes"], 100);
         // Logged "now" may fall before today's 4 AM, so report on both days.
         let today = crate::habits::server_today();
@@ -322,7 +334,7 @@ mod tests {
         assert_eq!(r["spaces"][0]["minutes"], 100);
         assert_eq!(
             r["spaces"][0]["tasks"][0],
-            json!({"id": "WRK-1", "title": "Fix login bug", "minutes": 100})
+            json!({"id": "00000001", "title": "Fix login bug", "minutes": 100})
         );
         assert_eq!(r["spaces"][1]["key"], "PER");
         assert_eq!(r["spaces"][1]["minutes"], 20);
@@ -330,24 +342,24 @@ mod tests {
         let r = tool(
             &app,
             "time_report",
-            json!({"from": yesterday.to_string(), "to": today.to_string(), "id": "PER-1"}),
+            json!({"from": yesterday.to_string(), "to": today.to_string(), "id": "00000003"}),
         )
         .await;
         assert_eq!(r["total_minutes"], 20);
 
-        let msg = tool_error(&app, "log_time", json!({"id": "WRK-1", "minutes": 0})).await;
+        let msg = tool_error(&app, "log_time", json!({"id": "00000001", "minutes": 0})).await;
         assert!(msg.contains("minutes"), "{msg}");
         let msg = tool_error(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 5, "ended": "2099-01-01T10:00"}),
+            json!({"id": "00000001", "minutes": 5, "ended": "2099-01-01T10:00"}),
         )
         .await;
         assert!(msg.contains("future"), "{msg}");
         let msg = tool_error(
             &app,
             "log_time",
-            json!({"id": "WRK-1", "minutes": 5, "ended": "teatime"}),
+            json!({"id": "00000001", "minutes": 5, "ended": "teatime"}),
         )
         .await;
         assert!(msg.contains("YYYY-MM-DDTHH:MM"), "{msg}");
@@ -362,7 +374,7 @@ mod tests {
         let out = tool(
             &app,
             "log_time",
-            json!({"id": "PER-1", "minutes": 45, "ended": "2026-12-01T10:00"}),
+            json!({"id": "00000003", "minutes": 45, "ended": "2026-12-01T10:00"}),
         )
         .await;
         assert_eq!(out["logged"]["started"], "2026-12-01T09:15");
@@ -385,8 +397,8 @@ mod tests {
                 .unwrap_or_else(|_| r["content"][0]["text"].clone())
         };
         for (name, args) in [
-            ("log_time", json!({"id": "WRK-1", "minutes": 5})),
-            ("time_report", json!({"id": "WRK-1"})),
+            ("log_time", json!({"id": "00000001", "minutes": 5})),
+            ("time_report", json!({"id": "00000001"})),
         ] {
             let r = tool_as(&app, "n8n", name, args.clone()).await;
             assert_eq!(r["isError"], true, "{name} {args}: {r}");
@@ -395,7 +407,7 @@ mod tests {
             &app,
             "Claude",
             "log_time",
-            json!({"id": "WRK-1", "minutes": 30}),
+            json!({"id": "00000001", "minutes": 30}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
@@ -403,7 +415,7 @@ mod tests {
             &app,
             "n8n",
             "log_time",
-            json!({"id": "PER-1", "minutes": 5}),
+            json!({"id": "00000003", "minutes": 5}),
         )
         .await;
         assert_eq!(r["isError"], false, "{r}");
@@ -426,8 +438,7 @@ mod tests {
                 serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap()
             }
         };
-        let log =
-            |minutes: i64| json!({"id": "WRK-1", "minutes": minutes, "ended": "2026-12-01T12:00"});
+        let log = |minutes: i64| json!({"id": "00000001", "minutes": minutes, "ended": "2026-12-01T12:00"});
         let mine = run("-", "log_time", log(60)).await;
         assert!(mine["logged"].get("agent").is_none(), "{mine}");
         let r = run("Claude", "log_time", log(20)).await;

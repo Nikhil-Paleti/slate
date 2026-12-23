@@ -21,12 +21,10 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
     for (const [field, value] of Object.entries(fields)) server.add({ entity, id, field, value, hlc: hlc(t++) });
   };
   const now = Date.now();
-  put('space', 'w', { name: 'Work', key: 'WRK', position: 'a' });
-  put('space', 'p', { name: 'Personal', key: 'PER', position: 'b' });
   put('interest', 'k', { name: 'Kernels', why: 'Write fast GPU code', notes: 'GPU **kernels**', state: 'active', position: 'a' });
-  put('project', 'flash', { space_id: 'w', name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
-  put('task', 't1', { space_id: 'w', project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', number: 7 });
-  put('task', 't2', { space_id: 'p', interest_id: 'k', title: 'Read the CUDA book', status: 'todo', number: 3 });
+  put('project', 'flash', { name: 'Flash attention', interest_id: 'k', status: 'active', position: 'a' });
+  put('task', 't1', { project_id: 'flash', title: 'Tile the softmax', status: 'in_progress', old_id: 'WRK-7' });
+  put('task', 't2', { interest_id: 'k', title: 'Read the CUDA book', status: 'todo', old_id: 'PER-3' });
   put('timeentry', 'e1', { task_id: 't1', started_at: now - 3 * HOUR, ended_at: now - HOUR });
   prep?.(put);
   localStorage.clear();
@@ -39,7 +37,6 @@ async function interestPage(prep?: (put: (entity: Entity, id: string, fields: Re
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.showSpace('all');
   ui.showInterest('k');
   // These tests read its lists; it opens on its canvas.
   ui.pageTab = 'tasks';
@@ -120,9 +117,9 @@ describe('area page', () => {
 
   it('lists its open tasks by topic, loose ones last, and adds one under it', async () => {
     const { target, ui, comp } = await interestPage((put) => {
-      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('task', 'done1', { space_id: 'p', interest_id: 'k', title: 'Old chapter', status: 'done', number: 4 });
-      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'A link', kind: 'note', number: 5 });
+      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { interest_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
+      put('task', 'n1', { interest_id: 'k', title: 'A link', kind: 'note', old_id: 'PER-5' });
     });
     const groups = [...target.querySelectorAll('.tasks .mica-list-group')];
     const titles = groups.map((g) => g.querySelector('.mica-list-group-title')?.textContent?.trim());
@@ -147,8 +144,8 @@ describe('area page', () => {
 
   it('filters its tasks, and brings done ones in when asked', async () => {
     const { target, screen, comp } = await interestPage((put) => {
-      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('task', 'done1', { space_id: 'p', interest_id: 'k', title: 'Old chapter', status: 'done', number: 4 });
+      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('task', 'done1', { interest_id: 'k', title: 'Old chapter', status: 'done', old_id: 'PER-4' });
     });
     const titles = () => [...target.querySelectorAll('.tasks .mica-list-group-title')].map((t) => t.textContent?.trim());
     const count = (name: string) => screen.filterOptions('status').find((o) => o.name === name)?.count;
@@ -203,13 +200,13 @@ describe('area page', () => {
   it('shows the notes of the area and of its topics, by topic, and adds one', async () => {
     const { target, ui, comp } = await interestPage((put) => {
       put('interest', 'papers', { name: 'Papers', state: 'active', position: 'b' });
-      put('project', 'quiet', { space_id: 'w', name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
-      put('project', 'put-away', { space_id: 'w', name: 'Put away', interest_id: 'k', status: 'active', position: 'c', archived_at: 5 });
+      put('project', 'quiet', { name: 'Quiet one', interest_id: 'k', status: 'active', position: 'b' });
+      put('project', 'put-away', { name: 'Put away', interest_id: 'k', status: 'active', position: 'c', archived_at: 5 });
       put('areaitem', 'flash-papers', { interest_id: 'papers', project_id: 'flash' });
-      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', number: 5 });
-      put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
-      put('task', 'n3', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
-      put('task', 'n4', { space_id: 'w', project_id: 'put-away', title: 'Gone with it', kind: 'note', number: 10 });
+      put('task', 'n1', { interest_id: 'k', title: 'CUTLASS docs', kind: 'note', old_id: 'PER-5' });
+      put('task', 'n2', { project_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
+      put('task', 'n3', { project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
+      put('task', 'n4', { project_id: 'put-away', title: 'Gone with it', kind: 'note', old_id: 'WRK-10' });
     });
     const tab = (name: string) => [...target.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === name)!;
     tab('Notes').click();
@@ -234,9 +231,9 @@ describe('area page', () => {
 
   it('filters its notes by label, and by nothing else', async () => {
     const { target, ui, screen, comp } = await interestPage((put) => {
-      put('label', 'l', { space_id: 'w', name: 'gpu', color: '#4b4acf' });
-      put('task', 'n1', { space_id: 'p', interest_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], number: 5 });
-      put('task', 'n2', { space_id: 'w', project_id: 'flash', title: 'Paper link', kind: 'note', number: 8 });
+      put('label', 'l', { name: 'gpu', color: '#4b4acf' });
+      put('task', 'n1', { interest_id: 'k', title: 'CUTLASS docs', kind: 'note', labels: ['l'], old_id: 'PER-5' });
+      put('task', 'n2', { project_id: 'flash', title: 'Paper link', kind: 'note', old_id: 'WRK-8' });
     });
     screen.filter({ status: ['in_progress'] });
     ui.showAs('notes');
@@ -260,8 +257,8 @@ describe('area page', () => {
 
   it('says which topic a done note is from under its title', async () => {
     const { target, ui, comp } = await interestPage((put) => {
-      put('task', 'n1', { space_id: 'w', project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', number: 9 });
-      put('task', 'n2', { space_id: 'w', interest_id: 'k', title: 'Old link', kind: 'note', status: 'done', number: 10 });
+      put('task', 'n1', { project_id: 'flash', title: 'Old draft', kind: 'note', status: 'done', old_id: 'WRK-9' });
+      put('task', 'n2', { interest_id: 'k', title: 'Old link', kind: 'note', status: 'done', old_id: 'WRK-10' });
     });
     ui.pageTab = 'notes';
     flushSync();
@@ -277,8 +274,8 @@ describe('area page', () => {
   it('names only the other areas of a topic closed on its page', async () => {
     const { target, comp } = await interestPage((put) => {
       put('interest', 'm', { name: 'Music', state: 'active', position: 'b' });
-      put('project', 'own', { space_id: 'w', name: 'Only here', interest_id: 'k', status: 'done', position: 'b' });
-      put('project', 'both', { space_id: 'w', name: 'In two', interest_id: 'k', status: 'done', position: 'c' });
+      put('project', 'own', { name: 'Only here', interest_id: 'k', status: 'done', position: 'b' });
+      put('project', 'both', { name: 'In two', interest_id: 'k', status: 'done', position: 'c' });
       put('areaitem', 'both-m', { interest_id: 'm', project_id: 'both' });
     });
     const group = [...target.querySelectorAll<HTMLElement>('.mica-list-group')].find((g) => g.textContent?.includes('Closed topics'))!;
@@ -292,7 +289,7 @@ describe('area page', () => {
 
   it('lists its habits under the header, each opening its habit', async () => {
     const { target, ui, comp } = await interestPage((put) => {
-      put('habit', 'h1', { space_id: 'p', name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
+      put('habit', 'h1', { name: 'Read a paper', interest_id: 'k', schedule: { per_week: 3 }, target: 1, position: 'a' });
     });
     const habit = [...target.querySelectorAll<HTMLButtonElement>('.habits button')];
     expect(habit.map((b) => b.querySelector('.mica-button-text')?.textContent?.trim() ?? b.textContent?.trim())).toEqual(['Read a paper']);

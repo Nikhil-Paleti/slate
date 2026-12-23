@@ -3,7 +3,7 @@ import { blank, type Task } from './types';
 import { upcoming } from './upcoming';
 
 const NOW = new Date(2026, 11, 6, 9);
-const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), space_id: 'p', ...f });
+const task = (id: string, f: Partial<Task>): Task => ({ ...blank('task', id), ...f });
 
 describe('upcoming', () => {
   it('groups what is dated from today on by day, each task on its plan day or else its due day', () => {

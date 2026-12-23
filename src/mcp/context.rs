@@ -215,7 +215,7 @@ fn interest(i: &Value) -> Value {
     json!({
         "id": i["id"],
         "name": i["name"],
-        "next_step": match (next["identifier"].as_str(), next["title"].as_str()) {
+        "next_step": match (next["short_id"].as_str(), next["title"].as_str()) {
             (Some(id), Some(t)) => json!(format!("{id} {t}")),
             (None, Some(t)) => json!(t),
             _ => Value::Null,
@@ -229,8 +229,7 @@ fn interest(i: &Value) -> Value {
 /// A space's tasks in progress, most urgent first.
 fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, bool)> {
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT s.key, t.number, t.title, t.priority, t.due FROM tasks t
-         JOIN spaces s ON s.id = t.space_id
+        "SELECT t.short_id, t.title, t.priority, t.due FROM tasks t
          WHERE t.space_id = ?1 AND t.deleted = 0 AND t.kind = 'task' AND t.status = 'in_progress'
            AND NOT {}
          ORDER BY CASE t.priority WHEN 0 THEN 5 ELSE t.priority END, t.position, t.created_at
@@ -239,13 +238,11 @@ fn in_progress(c: &Connection, space_id: &str) -> rusqlite::Result<(Vec<Value>, 
     ))?;
     let mut rows: Vec<Value> = stmt
         .query_map(rusqlite::params![space_id, IN_PROGRESS_SHOWN + 1], |r| {
-            let key: String = r.get(0)?;
-            let number: i64 = r.get(1)?;
             Ok(json!({
-                "id": format!("{key}-{number}"),
-                "title": r.get::<_, String>(2)?,
-                "priority": priority_name(r.get(3)?),
-                "due": r.get::<_, Option<String>>(4)?,
+                "id": r.get::<_, String>(0)?,
+                "title": r.get::<_, String>(1)?,
+                "priority": priority_name(r.get(2)?),
+                "due": r.get::<_, Option<String>>(3)?,
             }))
         })?
         .collect::<Result<_, _>>()?;
@@ -267,7 +264,7 @@ mod tests {
         tool(
             &app,
             "update_task",
-            json!({"id": "WRK-1", "status": "in_progress", "estimate": "2h"}),
+            json!({"id": "00000001", "status": "in_progress", "estimate": "2h"}),
         )
         .await;
         tool(
@@ -300,10 +297,10 @@ mod tests {
         assert_eq!(work["key"], "WRK");
         assert_eq!(work["topics"][0]["name"], "Launch");
         assert_eq!(work["topics"][0]["areas"], json!(["Kernels"]));
-        assert_eq!(work["no_area"], 0, "WRK-1 is in Launch");
+        assert_eq!(work["no_area"], 0, "00000001 is in Launch");
         assert_eq!(work["labels"], json!(["bug"]));
         assert_eq!(work["open_tasks"], 1);
-        assert_eq!(work["in_progress"][0]["id"], "WRK-1");
+        assert_eq!(work["in_progress"][0]["id"], "00000001");
         assert_eq!(work["in_progress"][0]["priority"], "urgent");
         assert_eq!(work["areas"][0]["name"], "Kernels");
         assert_eq!(work["habits"], json!([]));
