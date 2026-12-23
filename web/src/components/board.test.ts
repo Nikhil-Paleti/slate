@@ -143,6 +143,13 @@ describe('board', () => {
     flushSync();
     expect(session.replica.tasks.get('k1')!.status).toBe('done');
     expect(ui.open).toBeNull();
+    // Still in the card, to untick. With a Done column on the board it goes there, naming its parent.
+    expect(card.querySelectorAll('[role="checkbox"]')).toHaveLength(2);
+    screen.filter({ status: ['todo', 'done'] });
+    flushSync();
+    expect(card.querySelectorAll('[role="checkbox"]')).toHaveLength(0);
+    expect(target.querySelector('[data-card="k1"] .mica-parent-line')!.textContent).toContain('WRK-4');
+    screen.filter({});
 
     ui.subtasks = 'separate';
     session.replica.edit('task', 'k1', { status: 'todo' });
