@@ -109,6 +109,8 @@ export const schema = new Schema({
   },
   // In the order they wrap each other.
   marks: {
+    /** A letter typed with a \ before it: only itself, never a mark. It lasts while the page is open. */
+    literal: { inclusive: false, excludes: '', toDOM: () => ['span', 0] },
     link: {
       /** `title` shows on hover. `picture`: it's written as one, but on a site and not kept in slate. */
       attrs: { href: { validate: 'string' }, title: { default: '', validate: 'string' }, picture: { default: false, validate: 'boolean' } },

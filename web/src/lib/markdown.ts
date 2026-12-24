@@ -13,14 +13,22 @@
 // address here, only its id, for what draws it to look up; one on another
 // site is shown as a link.
 
+/** Where something is in the text it was read from, and how many letters open and close it. */
+export interface Place {
+  from: number;
+  to: number;
+  opens: number;
+  closes: number;
+}
+
 export type Inline =
   | { kind: 'text'; text: string }
-  | { kind: 'code'; text: string }
-  | { kind: 'strong' | 'em' | 'strike'; inside: Inline[] }
+  | { kind: 'code'; text: string; at: Place }
+  | { kind: 'strong' | 'em' | 'strike'; inside: Inline[]; at: Place }
   /** `bare`: an address on its own in the text. `picture`: written as one, but it isn't kept in slate. */
-  | { kind: 'link'; href: string; title?: string; inside: Inline[]; bare?: boolean; picture?: boolean }
+  | { kind: 'link'; href: string; title?: string; inside: Inline[]; bare?: boolean; picture?: boolean; at?: Place }
   | { kind: 'break' }
-  | { kind: 'picture'; file: string; alt: string };
+  | { kind: 'picture'; file: string; alt: string; at: Place };
 
 export interface ListItem {
   /** Whether its box is ticked, or null where it has none. */
@@ -88,7 +96,7 @@ export function filesIn(text: string): string[] {
   return [...new Set([...text.matchAll(/\(slate-file:([\w-]{1,64})\)/g)].map((m) => m[1]!))];
 }
 
-const PUNCTUATION = /[!-/:-@[-`{-~]/;
+export const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const TICKS = /`+/y;
 const ADDRESS = /https?:\/\/[^\s<`]+/iy;
 const MAIL = /[\w.+-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.[a-z0-9_-]*[a-z0-9](?![\w@-])/iy;
@@ -106,6 +114,9 @@ function at(re: RegExp, s: string, i: number): RegExpExecArray | null {
 /** Text without the \ before its marks, and with what its &…; stand for. */
 const unescaped = (s: string): string =>
   s.replace(/\\([!-/:-@[-`{-~])|&(?:#\w+|\w+);/g, (all, mark?: string) => mark ?? entity(at(ENTITY, all, 0)) ?? all);
+
+/** What &copy; or &#169; stands for. */
+export const letterNamed = (s: string): string | null => entity(at(ENTITY, s, 0));
 
 function entity(m: RegExpExecArray | null): string | null {
   if (!m) return null;
@@ -133,6 +144,8 @@ const labelOf = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase
 interface Marks {
   kind: 'marks';
   char: string;
+  /** Where the first of them is. */
+  from: number;
   left: number;
   opens: boolean;
   closes: boolean;
@@ -189,7 +202,8 @@ export function readInline(s: string, targets: Targets = NONE): Inline[] {
       if (end > i + run.length) {
         const code = s.slice(i + run.length, end).replace(/\n/g, ' ');
         // A space inside both ends is only there to keep a ` off the marks.
-        push({ kind: 'code', text: /^ .*[^ ].* $/.test(code) || /^ [^ ] $/.test(code) ? code.slice(1, -1) : code });
+        const pad = /^ .*[^ ].* $/.test(code) || /^ [^ ] $/.test(code) ? 1 : 0;
+        push({ kind: 'code', text: code.slice(pad, code.length - pad), at: { from: i, to: end + run.length, opens: run.length + pad, closes: run.length + pad } });
         i = end + run.length;
       } else {
         text += run;
@@ -200,7 +214,7 @@ export function readInline(s: string, targets: Targets = NONE): Inline[] {
     if (c === '<' && i < lastTag) {
       const m = at(ANGLED, s, i);
       const href = m && safeUrl(m[2] ? `mailto:${m[2]}` : encoded(m[1]!));
-      if (m && href) push({ kind: 'link', href, inside: [{ kind: 'text', text: m[1] ?? m[2]! }] });
+      if (m && href) push({ kind: 'link', href, inside: [{ kind: 'text', text: m[1] ?? m[2]! }], at: { from: i, to: i + m[0].length, opens: 1, closes: 1 } });
       const all = m ?? at(HTML, s, i);
       if (all) {
         // What's in it isn't read, but a line in it still ends.
@@ -233,7 +247,8 @@ export function readInline(s: string, targets: Targets = NONE): Inline[] {
       const start = brackets.pop()!;
       const open = out[start] as Bracket;
       const to = open.off ? null : target(s, i + 1, s.slice(open.from, i), targets);
-      const found = to && (open.picture ? pictureAt(to, plainText(s.slice(open.from, i), targets)) : linkAt(to));
+      const place = to && { from: open.from - (open.picture ? 2 : 1), to: to.end, opens: open.picture ? 2 : 1, closes: to.end - i };
+      const found = place && (open.picture ? pictureAt(to, place, plainText(s.slice(open.from, i), targets)) : linkAt(to, place));
       if (!found) {
         text += ']';
         i++;
@@ -323,16 +338,16 @@ function addressed(s: string, i: number): Target | null {
   return { to: unescaped(m[1] ?? m[2]!), title: title ? unescaped(title[1] ?? title[2] ?? title[3]!) : '', end: end + 1 };
 }
 
-const linkAt = ({ to, title }: Target): Extract<Inline, { kind: 'link' }> | null => {
+const linkAt = ({ to, title }: Target, at: Place): Extract<Inline, { kind: 'link' }> | null => {
   const href = linkTo(to);
-  return href ? { kind: 'link', href, ...(title && { title }), inside: [] } : null;
+  return href ? { kind: 'link', href, ...(title && { title }), inside: [], at } : null;
 };
 
 /** A picture kept in slate, or a link to one that isn't. */
-function pictureAt(to: Target, alt: string): Inline | null {
+function pictureAt(to: Target, at: Place, alt: string): Inline | null {
   const file = /^slate-file:([\w-]{1,64})$/.exec(to.to);
-  if (file) return { kind: 'picture', file: file[1]!, alt };
-  const link = linkAt(to);
+  if (file) return { kind: 'picture', file: file[1]!, alt, at };
+  const link = linkAt(to, at);
   return link && { ...link, picture: true, inside: [{ kind: 'text', text: alt || link.href }] };
 }
 
@@ -378,7 +393,7 @@ function marksAt(s: string, i: number, char: string, n: number): Marks | null {
   let closes = !isSpace(before) && (loose || !isMark(before) || isSpace(after) || isMark(after));
   // snake_case stays as it is.
   if (char === '_') [opens, closes] = [opens && (!closes || isMark(before)), closes && (!opens || isMark(after))];
-  return opens || closes ? { kind: 'marks', char, left: n, opens, closes } : null;
+  return opens || closes ? { kind: 'marks', char, from: i, left: n, opens, closes } : null;
 }
 
 /** Matches opening marks to closing ones, nearest first, the way CommonMark does. */
@@ -411,8 +426,9 @@ function pair(list: Found[]): Inline[] {
       const inside = plain(out.splice(k + 1));
       o.left -= n;
       x.left -= n;
+      x.from += n;
       if (!o.left) out.pop();
-      out.push({ kind: x.char === '~' ? 'strike' : n === 2 ? 'strong' : 'em', inside });
+      out.push({ kind: x.char === '~' ? 'strike' : n === 2 ? 'strong' : 'em', inside, at: { from: o.from + o.left, to: x.from, opens: n, closes: n } });
     }
     if (x.left) out.push(x);
   }
