@@ -38,7 +38,7 @@ export const schema = new Schema({
     /** `done` is null for an item with no box. */
     list_item: {
       attrs: { done: { default: null, validate: 'boolean|null' } },
-      content: 'paragraph block*',
+      content: 'block+',
       defining: true,
       parseDOM: [
         {

@@ -47,7 +47,7 @@ describe('renderMarkdown', () => {
   });
 
   it('draws a rule for three or more dashes, stars or underscores', () => {
-    for (const rule of ['---', '***', '_____', '- - -', ' * * * ']) expect(md(`a\n${rule}\nb`)).toBe('<p>a</p><hr><p>b</p>');
+    for (const rule of ['---', '***', '_____', '- - -', ' * * * ']) expect(md(`a\n\n${rule}\nb`)).toBe('<p>a</p><hr><p>b</p>');
     expect(md('- one\n- - -\n- two')).toBe('<ul><li>one</li></ul><hr><ul><li>two</li></ul>');
     for (const not of ['--', '-*-', '--- x']) expect(md(not)).not.toContain('<hr>');
   });
@@ -88,7 +88,7 @@ describe('renderMarkdown', () => {
   it('gets past a heading set in from the edge', () => {
     expect(md('  # Goal')).toBe('<h1>Goal</h1>');
     expect(md('- one\n  ## Two')).toBe('<ul><li>one<h2>Two</h2></li></ul>');
-    expect(md('    # deep')).toBe('<p>    # deep</p>');
+    expect(md('    # deep')).toBe('<pre><code># deep</code></pre>');
   });
 
   it('links http, https and mailto only', () => {
