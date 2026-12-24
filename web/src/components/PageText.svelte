@@ -17,6 +17,7 @@
   import { PICTURE_TYPES } from '../lib/pictures.svelte';
   import { usePictures } from '../lib/show-pictures.svelte';
   import { show, Versions } from '../lib/write/arrive';
+  import { colors } from '../lib/write/colors';
   import { drawn } from '../lib/write/drawn';
   import { typing } from '../lib/write/keys';
   import { autoLinks } from '../lib/write/links';
@@ -171,7 +172,7 @@
     view = new EditorView(place, {
       state: EditorState.create({
         doc: readDoc(first),
-        plugins: [hint, sourceMarks, autoLinks, evenTables, drawn, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
+        plugins: [hint, sourceMarks, autoLinks, evenTables, drawn, colors, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
       }),
       nodeViews: pieces(pictures),
       attributes: () => ({ class: `mica-prose${large ? ' large' : ''}`, role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-placeholder': placeholder }),
