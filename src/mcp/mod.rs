@@ -86,7 +86,9 @@ something to keep that isn't a step to do yet, like a link, an idea or a course.
 create_task and status none, which needs no plan, find them with list_tasks and kind note, and \
 give one a status, an estimate and a day with update_task once it becomes work. Notes take no \
 time, and task lists and counts skip them. A description can show pictures: add_file \
-adds one, and get_file shows you the one behind slate-file:ID. create_task refuses a near duplicate of an open \
+adds one, and get_file shows you the one behind slate-file:ID. Something to do \
+over and over, like bills every month, is one task with repeats, not a row of them; a habit is \
+for what the owner tracks a streak of. create_task refuses a near duplicate of an open \
 task and names it, so you rarely need to search first. For more than one change, use batch: up to \
 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to \
 it with add_checklist_items and tick items with update_checklist_item. Two tasks or notes can be \

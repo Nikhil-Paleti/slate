@@ -35,6 +35,7 @@ pub fn list_tasks_schema() -> Value {
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "related_to": { "type": "string", "description": "A task's or note's short id, for what is related to it." },
             "blocked": { "type": "boolean", "description": "true: only open tasks that another open task blocks, named in blocked_by; false: leaves those out." },
+            "repeating": { "type": "boolean", "description": "true: only open tasks that repeat; false: leaves those out." },
             "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic or space. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
@@ -107,6 +108,7 @@ impl Filter {
                 do_on_after: day.or(arg("do_on_after").map(str::to_owned)),
                 needs_plan: args["needs_plan"].as_bool(),
                 blocked: args["blocked"].as_bool(),
+                repeating: args["repeating"].as_bool(),
                 unestimated: args["unestimated"].as_bool(),
                 no_space: args["no_space"].as_bool(),
                 archived: arg("archived").map(str::to_owned),

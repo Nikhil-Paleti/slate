@@ -291,6 +291,11 @@ impl Names {
                 o.insert("do_at".into(), i["do_at"].clone());
             }
         }
+        for field in ["repeats", "next_on", "missed_on"] {
+            if !i[field].is_null() {
+                o.insert(field.into(), i[field].clone());
+            }
+        }
         if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("checklist".into(), i["checklist"].clone());
         }
