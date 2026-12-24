@@ -77,7 +77,8 @@ function line(list: Inline[]): Node[] {
   return trim(Fragment.from(out));
 }
 
-function trim(content: Fragment): Node[] {
+/** Text and pictures without the spaces around them. */
+export function trim(content: Fragment): Node[] {
   const out = [...content.content];
   const cut = (at: number, re: RegExp) => {
     const n = out.at(at);
@@ -96,15 +97,19 @@ function trim(content: Fragment): Node[] {
 /** Where the [words] go that the page being written says so of. */
 let targets: Targets = new Map();
 
-/** The page as Markdown, all of it written one way. */
-export function writeDoc(doc: Node): string {
+export function targetsIn(doc: Node): Targets {
   const found = new Map<string, { href: string; title: string }>();
   doc.descendants((n) => {
     const d = n.type === nodes.definition ? definition(n.textContent) : null;
     if (d && !found.has(d.label)) found.set(d.label, d);
     return !n.isTextblock;
   });
-  targets = found;
+  return found;
+}
+
+/** The page as Markdown, all of it written one way. */
+export function writeDoc(doc: Node): string {
+  targets = targetsIn(doc);
   return blockLines(doc).join('\n');
 }
 
@@ -238,7 +243,7 @@ type Way = (typeof WAYS)[number];
 
 /** A line of text and pictures as Markdown: the plainest that reads back as the same. */
 function inlineText(content: readonly Node[], { cell = false, guard = (s) => s, strict = false }: { cell?: boolean; guard?: (s: string) => string; strict?: boolean } = {}): string {
-  const all = settle(trim(Fragment.from(content as Node[])));
+  const all = settle(trim(Fragment.from(join(content.map((n) => n.mark(marks.literal.removeFromSet(n.marks)))))));
   if (!all.length) return '';
   // A bar in a cell is written \|, which cells() takes off before anything else.
   const put = (s: string) => guard(cell ? s.replace(/\|/g, '\\|') : s);
@@ -257,7 +262,7 @@ function inlineText(content: readonly Node[], { cell = false, guard = (s) => s, 
   return put(inlineIn(join(all.map((n) => n.mark([]))), { bare: false, esc: true, em: '*' }));
 }
 
-/** The same text with a space's marks only where the words on both sides have them, so no mark starts or ends on one. */
+/** The same text without a space's marks where the words beside it don't both have them, so no mark starts or ends on one. */
 function settle(list: readonly Node[]): readonly Node[] {
   const isCode = (n: Node) => !!marks.code.isInSet(n.marks);
   const bits = list.flatMap((n) => (n.isText && !isCode(n) ? [...n.text!.matchAll(/\s+|\S+/g)].map(([t]) => schema.text(t, n.marks)) : [n]));
@@ -267,8 +272,7 @@ function settle(list: readonly Node[]): readonly Node[] {
     if (!blank(n)) return void out.push(n);
     const before = out.at(-1);
     const after = bits.slice(i + 1).find((b) => !blank(b));
-    const own = (m: Mark) => m.type !== marks.link && m.type !== marks.strike ? true : m.isInSet(n.marks);
-    out.push(n.mark((before?.marks ?? []).filter((m) => m.type !== marks.code && after && m.isInSet(after.marks) && own(m))));
+    out.push(n.mark((before?.marks ?? []).filter((m) => m.type !== marks.code && after && m.isInSet(after.marks) && m.isInSet(n.marks))));
   });
   return join(out);
 }
