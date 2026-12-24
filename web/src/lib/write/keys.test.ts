@@ -113,6 +113,15 @@ describe('typing on the page', () => {
     }
   });
 
+  it('makes a callout, and a quote again with Backspace', () => {
+    page();
+    type('> [!tip]\nRead it');
+    expect(says()).toBe('> [!TIP]\n> Read it');
+    page('> [!TIP]\n> ¦Read it');
+    type('\b');
+    expect(says()).toBe('> Read it');
+  });
+
   it('takes math as it is, and dollars as dollars', () => {
     for (const [typed, text, math] of [
       ['So $a_1*b_2*c$ and *x* ', 'So $a_1*b_2*c$ and *x*', ['$a_1*b_2*c$']],

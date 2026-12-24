@@ -9,7 +9,7 @@ import { keymap } from 'prosemirror-keymap';
 import type { Node, ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
 import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state';
-import { MATH_BLOCK, RULE, definition } from '../markdown';
+import { CALLOUT, MATH_BLOCK, RULE, definition } from '../markdown';
 import { drawnKeys } from './drawn';
 import { inlineRule, secondThoughts } from './marks';
 import { marks, nodes } from './schema';
@@ -91,6 +91,13 @@ const enter: Command = (state, dispatch, view) => {
       dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $from.before() + 2)).scrollIntoView());
       return true;
     }
+    // [!NOTE] at the start of a quote makes it a callout.
+    const callout = CALLOUT.exec(text);
+    if (!isLiteral && callout && $from.node(-1).type === nodes.blockquote && !$from.index(-1)) {
+      const tr = state.tr.setNodeAttribute($from.before(-1), 'callout', callout[1]!.toLowerCase());
+      dispatch?.(tr.delete($from.start(), $from.end()).scrollIntoView());
+      return true;
+    }
     // $$ starts math, and $$x^2$$ is all of it.
     const math = parent.childCount === 1 ? MATH_BLOCK.exec(text) : null;
     if (!isLiteral && math && !math[2] && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.code_block)) {
@@ -127,6 +134,12 @@ const backspace: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset > 0) return false;
   const { parent } = $from;
+  // A callout is a quote again first.
+  const box = $from.depth > 1 && !$from.index(-1) ? $from.node(-1) : null;
+  if (box?.type === nodes.blockquote && box.attrs.callout) {
+    dispatch?.(state.tr.setNodeAttribute($from.before(-1), 'callout', null));
+    return true;
+  }
   if (parent.type === nodes.heading || (parent.type === nodes.code_block && !parent.childCount)) return setBlockType(nodes.paragraph)(state, dispatch);
   const item = around($from, nodes.list_item);
   if (!item || $from.depth !== item + 1 || $from.index(item) > 0) return false;

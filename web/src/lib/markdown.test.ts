@@ -156,6 +156,12 @@ describe('renderMarkdown', () => {
     expect(md('<b title="*x*">*y*</b>')).toBe('<p>&lt;b title=&quot;*x*&quot;&gt;<em>y</em>&lt;/b&gt;</p>');
   });
 
+  it('makes a quote that says so a callout', () => {
+    expect(md('> [!NOTE]\n> Read *this*\n> - a')).toBe('<blockquote class="callout note"><p class="callout-title">Note</p><p>Read <em>this</em></p><ul><li>a</li></ul></blockquote>');
+    expect(md('> [!Warning]  \n>\n> b')).toContain('class="callout warning"');
+    for (const not of ['> [!NOTE] same line', '> [!OTHER]\n> x', '> x\n> [!NOTE]', '[!NOTE]\nx']) expect(md(not), not).not.toContain('callout');
+  });
+
   it('names math for what draws it, and leaves money alone', () => {
     const tex = (s: string) => [...md(s).matchAll(/data-math="(\w+)" data-tex="([^"]*)"/g)].map((m) => `${m[1]} ${m[2]}`);
     expect(tex('So $x^2$, ($a_1*b_2*c$) and $`a*b*`$ or $$y$$ here')).toEqual(['line x^2', 'line a_1*b_2*c', 'line a*b*', 'large y']);

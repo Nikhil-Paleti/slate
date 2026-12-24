@@ -7,6 +7,7 @@
   // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
+  import '../styles/markdown.css';
   import { Badge, Card, Icon } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
   import { showMath } from '../lib/draw-math';

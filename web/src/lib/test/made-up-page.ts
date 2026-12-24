@@ -12,7 +12,7 @@ function dice(seed: number) {
   };
 }
 
-const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '===', '<b>', '<', '&amp;', '&', 'me@a.co', '"', '$', '$x_1$', 'é', '🙂', '2 * 3'];
+const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '[!NOTE]', '===', '<b>', '<', '&amp;', '&', 'me@a.co', '"', '$', '$x_1$', 'é', '🙂', '2 * 3'];
 
 /** The same page for the same seed. */
 export function madeUp(seed: number): Node {
@@ -44,7 +44,7 @@ export function madeUp(seed: number): Node {
       case 5:
         return list(deep);
       case 6:
-        return nodes.blockquote.create(null, [block(deep + 1), block(deep + 1)]);
+        return nodes.blockquote.create({ callout: d(3) ? null : ['note', 'tip', 'caution'][d(3)] }, [block(deep + 1), block(deep + 1)]);
       case 7: {
         const cols = 1 + d(3);
         const row = (head: boolean) => nodes.table_row.create(null, Array.from({ length: cols }, (_, c) => nodes.table_cell.create({ head, align: [null, 'right'][c % 2] }, d(5) ? text() : null)));

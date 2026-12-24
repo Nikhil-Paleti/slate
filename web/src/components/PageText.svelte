@@ -5,6 +5,7 @@
   // and an edit from an agent or another device comes in as he types.
   // Pictures can be pasted, dropped or picked.
   import 'mica/prose.css';
+  import '../styles/markdown.css';
   import 'prosemirror-view/style/prosemirror.css';
   import 'prosemirror-gapcursor/style/gapcursor.css';
   import { Button } from 'mica';

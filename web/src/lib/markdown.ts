@@ -38,6 +38,9 @@ export interface ListItem {
   inside: Block[];
 }
 
+export const CALLOUTS = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' } as const;
+export type Callout = keyof typeof CALLOUTS;
+
 export type Align = 'left' | 'center' | 'right' | null;
 
 export type Block =
@@ -46,7 +49,8 @@ export type Block =
   /** [words]: https://… says where [words] go. `text` is all of it. */
   | { kind: 'definition'; text: string }
   | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
-  | { kind: 'quote'; inside: Block[] }
+  /** `callout`: a box that says what kind of thing it is, as > [!NOTE] does. */
+  | { kind: 'quote'; inside: Block[]; callout?: Callout }
   /** `dollars`: math between $$ and $$, on one line or on lines of their own. ```math says the same. */
   | { kind: 'code'; info: string; text: string; dollars?: 'line' | 'lines' }
   | { kind: 'rule' }
@@ -472,6 +476,8 @@ const HEADING = /^(#{1,6})(?:[ \t]+(.*?))??(?:[ \t]+#+)?[ \t]*$/;
 const UNDERLINE = /^(?:=+|-+)[ \t]*$/;
 /** $$ alone or before math that goes on under it, or $$ math $$. */
 export const MATH_BLOCK = /^\$\$(?!\$)(?:((?:\\.|[^$\\])+)\$\$[ \t]*|[ \t]*|([^$]*[\\^_=][^$]*))$/;
+/** The first line of a quote that's a callout. */
+export const CALLOUT = /^\[!(note|tip|important|warning|caution)\][ \t]*$/i;
 const BULLET = /^[-*+](?=[ \t]|$)/;
 const NUMBER = /^(\d{1,9})([.)])(?=[ \t]|$)/;
 
@@ -548,6 +554,8 @@ class Line {
 interface Open {
   kind: 'text' | 'quote' | 'item';
   inside: Block[];
+  /** A quote's own block, for what kind it turns out to be. */
+  quote?: Extract<Block, { kind: 'quote' }>;
   /** An item's: how far in its mark is, and its text. */
   edge?: number;
   offset?: number;
@@ -596,6 +604,12 @@ export function readMarkdown(src: string): Block[] {
     now.leaf = null;
     if (!leaf || leaf.kind === 'table') return;
     if (leaf.kind === 'paragraph') {
+      const { quote } = leaf.into;
+      const callout = quote && !quote.inside.length && !quote.callout ? CALLOUT.exec(leaf.lines[0]!) : null;
+      if (quote && callout) {
+        quote.callout = callout[1]!.toLowerCase() as Callout;
+        leaf.lines.shift();
+      }
       const text = defined(leaf);
       if (text) leaf.into.inside.push({ kind: 'paragraph', text: words(text) });
       return;
@@ -659,8 +673,9 @@ export function readMarkdown(src: string): Block[] {
       const canOpen = now.open.length <= DEEPEST;
       if (rest.startsWith('>') && canOpen) {
         const inside: Block[] = [];
-        start().push({ kind: 'quote', inside });
-        now.open.push({ kind: 'quote', inside });
+        const quote = { kind: 'quote' as const, inside };
+        start().push(quote);
+        now.open.push({ kind: 'quote', inside, quote });
         quoted(line);
         continue;
       }
@@ -856,7 +871,9 @@ function blocksHtml(list: Block[]): string {
         case 'code':
           return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : ''}><code>${escapeHtml(b.text)}</code></pre>`;
         case 'quote':
-          return `<blockquote>${blocksHtml(b.inside)}</blockquote>`;
+          return b.callout
+            ? `<blockquote class="callout ${b.callout}"><p class="callout-title">${CALLOUTS[b.callout]}</p>${blocksHtml(b.inside)}</blockquote>`
+            : `<blockquote>${blocksHtml(b.inside)}</blockquote>`;
         case 'table': {
           const row = (tag: string, cs: Inline[][]) =>
             `<tr>${cs.map((c, n) => `<${tag}${b.align[n] === 'center' || b.align[n] === 'right' ? ` align="${b.align[n]}"` : ''}>${inlineHtml(c)}</${tag}>`).join('')}</tr>`;

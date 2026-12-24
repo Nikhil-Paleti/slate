@@ -2,8 +2,7 @@
 // pieces lib/markdown.ts reads, drawn with the same tags.
 
 import { Schema, type DOMOutputSpec, type Node } from 'prosemirror-model';
-import type { Align } from '../markdown';
-import { safeUrl } from '../markdown';
+import { CALLOUTS, safeUrl, type Align, type Callout } from '../markdown';
 
 const whole = (v: string | null, or: number) => (v && /^\d+$/.test(v) ? Number(v) : or);
 
@@ -56,7 +55,21 @@ export const schema = new Schema({
           ? ['li', 0]
           : ['li', { class: 'task' }, ['input', { type: 'checkbox', contenteditable: 'false', ...(n.attrs.done ? { checked: '' } : {}) }], ['div', 0]],
     },
-    blockquote: { content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'blockquote' }], toDOM: () => ['blockquote', 0] },
+    /** `callout`: what kind of box it is, or null for a plain quote. */
+    blockquote: {
+      attrs: { callout: { default: null, validate: 'string|null' } },
+      content: 'block+',
+      group: 'block',
+      defining: true,
+      parseDOM: [
+        { tag: 'blockquote.callout', getAttrs: (el) => ({ callout: Object.keys(CALLOUTS).find((k) => el.classList.contains(k)) ?? null }), contentElement: 'div', priority: 60 },
+        { tag: 'blockquote' },
+      ],
+      toDOM: (n): DOMOutputSpec =>
+        n.attrs.callout
+          ? ['blockquote', { class: `callout ${n.attrs.callout as string}` }, ['p', { class: 'callout-title', contenteditable: 'false' }, CALLOUTS[n.attrs.callout as Callout]], ['div', 0]]
+          : ['blockquote', 0],
+    },
     /** `info` is what follows the backticks, like a language. `dollars`: math in $$, on one 'line' or on 'lines'. */
     code_block: {
       attrs: { info: { default: '', validate: 'string' }, dollars: { default: null, validate: 'string|null' } },
