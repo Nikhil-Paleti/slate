@@ -51,6 +51,9 @@
       <Button variant="ghost" label="Search" onclick={() => (ui.palette = true)}>
         {#snippet icon()}<Icon name="search" />{/snippet}
       </Button>
+      <Button variant="ghost" label="Hide menu" title="Hide menu ([)" onclick={() => ui.toggleMenu()}>
+        {#snippet icon()}<Icon name="sidebar" />{/snippet}
+      </Button>
     </div>
   {/snippet}
 

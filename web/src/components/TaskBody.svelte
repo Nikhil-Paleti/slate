@@ -187,7 +187,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="body" class:page bind:this={ref} {onkeydown}>
+<div class="body" class:page class:alone={page && !phone && ui.detailsHidden} bind:this={ref} {onkeydown}>
   {#if page}
     <!-- Focused as the page opens, unless its title is, so Space, Page Down and the arrows scroll it at once: autofocus is where mica's page motion puts focus. -->
     <div {@attach fresh ? undefined : (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
@@ -211,7 +211,7 @@
       >
         {@render aside()}
       </Sheet>
-    {:else}
+    {:else if !ui.detailsHidden}
       <div class="details" role="complementary" aria-label="Details">{@render aside()}</div>
     {/if}
   {:else}
@@ -289,7 +289,8 @@
   }
 
   @container task-page (min-width: 840px) {
-    .body.page {
+    /* With the details hidden, the text keeps the page to itself. */
+    .body.page:not(.alone) {
       display: grid;
       /* Material keeps a supporting pane 360px wide. */
       grid-template-columns: minmax(0, 1fr) 360px;

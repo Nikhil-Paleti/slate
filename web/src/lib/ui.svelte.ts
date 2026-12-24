@@ -69,6 +69,10 @@ interface Saved {
   calendarView?: CalendarView;
   calendarInbox?: boolean;
   calendarTracked?: boolean;
+  /** The left menu is hidden, on this device. */
+  menuHidden?: boolean;
+  /** A task's page hides the details beside its text, on this device. */
+  detailsHidden?: boolean;
 }
 
 const TOPIC_VIEWS: readonly TopicView[] = ['list', 'board', 'canvas'];
@@ -177,6 +181,10 @@ export class Ui {
   }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
+  /** The left menu is hidden: [ shows it again. */
+  menuHidden = $state(false);
+  /** A task's page shows its text alone, without the details beside it: ] shows them again. */
+  detailsHidden = $state(false);
   /** Spaces whose topics show in the sidebar; every one starts folded. */
   unfolded = $state<string[]>([]);
   /** Spaces and topics whose description he hid from their page. */
@@ -349,6 +357,8 @@ export class Ui {
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
         if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
+        this.menuHidden = saved.menuHidden === true;
+        this.detailsHidden = saved.detailsHidden === true;
       }
     } catch {
       // Start fresh.
@@ -373,6 +383,8 @@ export class Ui {
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
       calendarTracked: this.calendarTracked,
+      menuHidden: this.menuHidden,
+      detailsHidden: this.detailsHidden,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
@@ -445,6 +457,18 @@ export class Ui {
     this.#uncover();
     this.page = 'archive';
     this.topic = null;
+    this.save();
+  }
+
+  /** Hides the left menu, or shows it again. */
+  toggleMenu(): void {
+    this.menuHidden = !this.menuHidden;
+    this.save();
+  }
+
+  /** Hides the details beside a task's text on its page, or shows them again. */
+  toggleDetails(): void {
+    this.detailsHidden = !this.detailsHidden;
     this.save();
   }
 

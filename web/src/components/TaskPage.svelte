@@ -100,6 +100,11 @@
           {#snippet icon()}<Icon name="chevron-right" />{/snippet}
         </Button>
       {/if}
+      {#if !phone}
+        <Button variant="ghost" label={ui.detailsHidden ? 'Show details' : 'Hide details'} title="{ui.detailsHidden ? 'Show' : 'Hide'} details (])" aria-pressed={!ui.detailsHidden} onclick={() => ui.toggleDetails()}>
+          {#snippet icon()}<Icon name="sidebar" />{/snippet}
+        </Button>
+      {/if}
       {#if made}<CardMenu {screen} {task} size="md" onclose={(also) => ui.back(also)} />{/if}
     {/snippet}
   </PageHeader>

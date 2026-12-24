@@ -311,6 +311,13 @@
       e.preventDefault();
       return;
     }
+    // [ and ] hide the left menu and a task page's details, or show them again.
+    if (!phone.current && !ui.settings && (e.key === '[' || e.key === ']')) {
+      if (e.key === '[') ui.toggleMenu();
+      else ui.toggleDetails();
+      e.preventDefault();
+      return;
+    }
     if (covered && !ui.settings && (e.key === 'j' || e.key === 'k')) {
       step(e.key === 'j' ? 1 : -1, true);
       e.preventDefault();
@@ -403,7 +410,7 @@
   <Phone {screen} open={openTask} {place} onstep={step} />
 {:else}
   <div class="shell mica-frame">
-    <Sidebar {screen} />
+    {#if !ui.menuHidden}<Sidebar {screen} />{/if}
     <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="stage">
