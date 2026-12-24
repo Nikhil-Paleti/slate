@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Role, TaskLink } from './links';
-import { blockedText, blockersOf, relatedCount, relatedProgress, relatedText } from './relations';
+import { blockedText, blockersOf, relatedCount, relatedProgress, relatedText, waitingText } from './relations';
 import { blank, type Task } from './types';
 
 const to = (role: Role, fields: Partial<Task>): TaskLink => ({ role, other: { ...blank('task', fields.title ?? 't'), ...fields }, links: [] });
@@ -34,5 +34,12 @@ describe('relations', () => {
       expect(blockers(to('blocked_by', { title: 'Old', ...gone }))).toBeNull();
     }
     expect(blockers(to('blocks', { status: 'todo' }), to('relates', { status: 'todo' }))).toBeNull();
+  });
+
+  it('counts what is in the way and what waits, while they are open', () => {
+    const [by, on, done] = [to('blocked_by', { status: 'todo' }), to('blocks', { status: 'todo' }), to('blocks', { status: 'done' })];
+    expect(waitingText([by, by, on, done])).toBe('Blocked by 2, blocks 1');
+    expect(waitingText([on])).toBe('Blocks 1');
+    expect(waitingText([done, ...related('todo')])).toBeNull();
   });
 });

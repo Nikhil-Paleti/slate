@@ -124,3 +124,21 @@ it('makes a new task from what is typed, several in a row', async () => {
   expect(planning.asked).toMatchObject({ id: door().id, status: 'todo' });
   expect(shown()[0]).toEqual(['Related to 1 task and 1 note', 'Buy screws Dec 25', 'Hang the door']);
 });
+
+it('sums them up in the details, on a line that goes to them', async () => {
+  const { r, box } = await setup();
+  const line = () => document.querySelector<HTMLElement>('[data-row="relations"]');
+  const words = () => line()!.textContent!.replace(/\s+/g, ' ').trim();
+  for (const l of r.links.values()) r.edit('link', l.id, { deleted: true });
+  flushSync();
+  expect(line()).toBeNull();
+  addLink(r, 'shed', 'drill', 'blocked_by');
+  flushSync();
+  expect(words()).toBe('Blocked by 1');
+  addLink(r, 'shed', 'plan', 'relates');
+  addLink(r, 'shed', 'paint', 'relates');
+  flushSync();
+  expect(words()).toBe('Related to 2 tasks, 1 done Blocked by 1');
+  line()!.querySelector('button')!.click();
+  expect(box().contains(document.activeElement)).toBe(true);
+});

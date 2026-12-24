@@ -8,20 +8,35 @@
   import * as act from '../lib/actions';
   import { addLabelNamed } from '../lib/labels';
   import { titleOf } from '../lib/names';
+  import type { AgentEdit } from '../lib/persist';
   import { planSpan } from '../lib/plan';
+  import { relatedText, waitingText } from '../lib/relations';
   import type { Screen } from '../lib/screen.svelte';
   import { addedSpaces, topicSpaces } from '../lib/space-items';
   import { durationOf, formatLength } from '../lib/time';
   import { isNote, type Task } from '../lib/types';
   import { isClosed, today } from '../lib/view';
   import EstimateField from './EstimateField.svelte';
+  import HistoryLine from './HistoryLine.svelte';
   import PriorityPick from './PriorityPick.svelte';
   import SpaceIcon from './SpaceIcon.svelte';
   import RowAction from './RowAction.svelte';
   import StatusPick from './StatusPick.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
-  let { screen, task }: { screen: Screen; task: Task } = $props();
+  let {
+    screen,
+    task,
+    marks,
+    phone = false,
+  }: {
+    screen: Screen;
+    task: Task;
+    /** What agents changed, for its history. */
+    marks: AgentEdit[];
+    /** In a phone's sheet, over the lists of what it's related to. */
+    phone?: boolean;
+  } = $props();
 
   /** mica's color for what a row hasn't got, made the theme's. */
   const ASKS = '--mica-on-surface-variant: var(--mica-primary)';
@@ -105,6 +120,17 @@
     await tick();
     // The page has them then, or the side bar.
     if (document.activeElement?.contains(rows ?? null)) rows?.querySelector<HTMLElement>('[data-row="day"] .mica-list-row-description button')?.focus();
+  }
+
+  const links = $derived(screen.linksOf(task));
+  const related = $derived(links.some((l) => l.role === 'relates') ? relatedText(links) : null);
+  const waiting = $derived(waitingText(links));
+
+  /** To the lists under the text, where they open and change. */
+  function toRelations() {
+    const lists = rows?.closest('.body')?.querySelector<HTMLElement>('.relations');
+    lists?.scrollIntoView({ block: 'nearest' });
+    lists?.querySelector<HTMLElement>('.mica-row-open-text')?.focus();
   }
 
   const entries = $derived(screen.timeEntriesOf(task));
@@ -286,13 +312,20 @@
         labels={{ empty: 'No labels yet. Type a name to make one' }}
       />
     </ListRow>
+    {#if links.length && !phone}
+      <ListRow size="sm" data-row="relations" onclick={toRelations} description={related && waiting ? waits : undefined}>
+        {#snippet leading()}<Icon name="link" />{/snippet}
+        {related ?? waiting ?? 'Connected to finished work'}
+      </ListRow>
+    {/if}
   </ListGroup>
 
   {#if fresh}
     {#if fresh.beside && !fresh.made}<p class="hint">It will be linked to {titleOf(fresh.beside)}.</p>{/if}
     {#if fresh.hint}<p class="hint" role="status">{fresh.hint}</p>{/if}
-  {:else if note}
-    <p class="hint">Give it a status to make it a task.</p>
+  {:else}
+    {#if note}<p class="hint">Give it a status to make it a task.</p>{/if}
+    <HistoryLine {screen} {task} {marks} />
   {/if}
 </div>
 
@@ -300,6 +333,8 @@
   {#if !showTime}<RowAction onclick={() => add('time')}>Add time</RowAction>{/if}
   {#if !showUntil}<RowAction onclick={() => add('until')}>Add last day</RowAction>{/if}
 {/snippet}
+
+{#snippet waits()}{waiting}{/snippet}
 
 {#snippet spentAction()}
   <RowAction onclick={addSpent}>Add time spent</RowAction>
@@ -317,6 +352,11 @@
   .rows :global(.mica-list-row) {
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
+  }
+
+  .rows :global(.mica-list-row.history) {
+    font: var(--mica-type-body-small);
+    letter-spacing: var(--mica-tracking-body-small);
   }
 
   /* A press on the row goes to its field, so a label's own button is over that. */

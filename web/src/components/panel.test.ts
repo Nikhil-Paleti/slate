@@ -79,6 +79,14 @@ const words = (target: HTMLElement) => [...target.querySelectorAll('.rows .mica-
 const word = (target: HTMLElement, name: string) =>
   [...target.querySelectorAll<HTMLButtonElement>('.rows .mica-list-row-description button')].find((b) => b.textContent!.trim() === name)!;
 
+/** Presses the line its history folds into. */
+function unfoldHistory(target: HTMLElement): HTMLButtonElement {
+  const line = target.querySelector<HTMLButtonElement>('.history button')!;
+  line.click();
+  flushSync();
+  return line;
+}
+
 /** Opens the More menu in the header and presses one of its items. */
 function menu(target: HTMLElement, name: string) {
   target.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click();
@@ -100,6 +108,7 @@ describe('task panel', () => {
     expect(rows(target)).toEqual(['status', 'day', 'estimate', 'topic', 'spaces', 'priority', 'due', 'labels']);
     // Its id is only in the menu.
     expect(target.textContent).not.toContain('WRK-41');
+    unfoldHistory(target);
     expect(target.textContent).toMatch(/Priority raised\s*claude ·/);
     unmount(comp);
   });
@@ -400,6 +409,8 @@ describe('task panel', () => {
 
   it("undoes an agent's change, and history keeps it", async () => {
     const { target, session, comp } = await setup();
+    const line = unfoldHistory(target);
+    expect(line.textContent).toMatch(/^\s*claude changed this .* · Created Jan 1/);
     const undo = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Undo')!;
     undo.click();
     flushSync();
@@ -450,6 +461,7 @@ describe('task panel', () => {
     const target = sheet();
     await vi.waitFor(() => {
       flushSync();
+      if (target.querySelector('.history [aria-expanded="false"]')) unfoldHistory(target);
       expect(target.textContent).toContain('Priority raised');
     });
     expect(target.textContent).toContain('Status changed');
