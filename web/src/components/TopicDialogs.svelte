@@ -1,7 +1,7 @@
 <script lang="ts">
   // The dialogs about topics and spaces, which open over any page: a new
   // topic or space, a topic's name and spaces, a topic made a space, and
-  // closing or deleting with what goes along.
+  // closing or deleting with what goes along. Edit labels opens here too.
   import { Button, ConfirmDialog, Dialog, Field, RadioGroup, Select, TextField } from 'mica';
   import { untrack } from 'svelte';
   import { editTopic } from '../lib/actions';
@@ -14,6 +14,7 @@
   import { createTopic, deleteSpace, heldBy, makeSpace } from '../lib/topics';
   import type { Topic } from '../lib/types';
   import type { Ask } from '../lib/ui.svelte';
+  import LabelsDialog from './LabelsDialog.svelte';
   import SpacePicker from './SpacePicker.svelte';
   import OwnColor from './OwnColor.svelte';
   import PageText from './PageText.svelte';
@@ -254,6 +255,8 @@
     onconfirm={() => topic && putTopicAway(screen, topic)}
     onclose={close}
   />
+{:else if ask.kind === 'labels'}
+  <LabelsDialog {screen} onclose={close} />
 {:else if ask.kind === 'new-space'}
   <Dialog open title="New space" onclose={close} onsubmit={() => addSpace(true)}>
     <div class="fields">

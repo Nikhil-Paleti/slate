@@ -10,7 +10,7 @@ import { taskSpaces, topicSpaces } from './space-items';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
 import { checklistCounts, itemsOf } from './checklist';
 import { themeOf, topicTheme } from './color';
-import { filterOptions, filtering, fits, type FilterKind, type FilterOption, type Filters } from './filters';
+import { filterOptions, filtering, fits, withPicked, type FilterKind, type FilterOption, type Filters } from './filters';
 import { activeHabits, habitDay, habitStats, type Stats } from './habits';
 import { spaceFacts, sortedSpaces, type Facts } from './spaces';
 import { moveSelection } from './keys';
@@ -148,7 +148,12 @@ export class Screen {
   );
 
   /** What the page showing is narrowed to. */
-  readonly filters = $derived.by<Filters>(() => this.ui.filtersOn(this.filterPage));
+  readonly filters = $derived.by<Filters>(() => {
+    const on = this.ui.filtersOn(this.filterPage);
+    // A deleted label narrows nothing, and is back on if the label is.
+    const gone = (id: string) => this.session.replica.labels.get(id)?.deleted;
+    return on.label?.some(gone) ? withPicked(on, 'label', on.label.filter((id) => !gone(id))) : on;
+  });
 
   /** Narrows the page showing. A row that goes with it isn't selected any more, so no key acts on it unseen. */
   filter(filters: Filters): void {
