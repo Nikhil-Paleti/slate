@@ -4,10 +4,8 @@
 // note until it has an estimate and a day, and then a task. Leaving the page
 // says what was made, or drops a card with nothing in it.
 
-import { createHabit } from './actions';
 import { canvasId, placeAt, placeBeside, unplace } from './canvas';
 import { reopenHome, topicClosed } from './closing';
-import { scheduleText } from './habits';
 import { addLink, linkId, linksOf } from './links';
 import { quoted } from './names';
 import { labelColor, parseQuickAdd, tokenMarks, type Parsed } from './quickadd';
@@ -22,11 +20,11 @@ import { oneLine, visible } from './view';
 const PAUSE_MS = 400;
 
 /** What the words in a title can set. */
-type Fields = Pick<Task, 'topic_id' | 'space_id' | 'estimate' | 'do_on' | 'do_until' | 'do_at' | 'due' | 'priority' | 'labels' | 'status'>;
+type Fields = Pick<Task, 'topic_id' | 'space_id' | 'estimate' | 'do_on' | 'do_until' | 'do_at' | 'due' | 'priority' | 'labels' | 'status' | 'repeats' | 'repeat_day'>;
 
 function fieldsOf(t: Task): Fields {
-  const { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status } = t;
-  return { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status };
+  const { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status, repeats, repeat_day } = t;
+  return { topic_id, space_id, estimate, do_on, do_until, do_at, due, priority, labels, status, repeats, repeat_day };
 }
 
 export class NewCard {
@@ -106,14 +104,13 @@ export class NewCard {
   /** The words it understood, for the title to color. */
   readonly marks = $derived(tokenMarks(this.#typed ?? '', this.parsed.tokens));
 
-  /** What it will be: a repeat in the title makes a habit. */
-  readonly kind = $derived<'habit' | 'note' | 'task'>(this.parsed.repeat ? 'habit' : isNote(this.task) ? 'note' : 'task');
+  /** What it is so far. */
+  readonly kind = $derived<'note' | 'task'>(isNote(this.task) ? 'note' : 'task');
 
   /** One line on what it is so far, and what it takes to be a task. */
   readonly hint = $derived.by<string>(() => {
-    const { parsed, task } = this;
+    const { task } = this;
     const r = this.#replica;
-    if (parsed.repeat) return `It repeats, so it’s a habit: ${scheduleText({ schedule: parsed.repeat, target: 1 })}.`;
     const topic = this.screen.topicOf(task);
     const space = !topic && task.space_id ? r.spaces.get(task.space_id) : undefined;
     const closed = topic && topicClosed(topic, r) ? topic.name : space?.state === 'archived' ? space.name : null;
@@ -133,11 +130,10 @@ export class NewCard {
     this.#timer = setTimeout(() => this.#save(false), PAUSE_MS);
   }
 
-  /** He's done with the title: it keeps its own words, and the rest are in the fields. A habit's stay until it's made. */
+  /** He's done with the title: it keeps its own words, and the rest are in the fields. */
   settle(): void {
     if (this.#typed === null || this.#left) return;
     this.#save(true);
-    if (this.parsed.repeat) return;
     this.#typed = null;
     this.#before = null;
   }
@@ -160,13 +156,11 @@ export class NewCard {
     if (typed === null || !was || (!typed.trim() && !this.made)) return;
     const p = this.parsed;
     const r = this.#replica;
-    // A habit is made on leaving. Until then the card keeps the whole line.
-    if (p.repeat) return this.#edit({ ...was, title: typed.trim() });
     const labels = [...was.labels, ...p.labels.map((l) => l.id)];
     if (done) for (const name of p.newLabels) labels.push(r.create('label', { name, color: labelColor(name) }));
     const estimate = p.estimate ?? was.estimate;
     // A time alone means today, unless the card has a day already.
-    const says = p.tokens.some((t) => t.kind === 'day');
+    const says = p.tokens.some((t) => t.kind === 'day' || t.kind === 'repeat');
     const do_on = says ? p.doOn : (was.do_on ?? p.doOn);
     this.#edit({
       title: p.title,
@@ -176,6 +170,8 @@ export class NewCard {
       do_on,
       do_until: says ? p.doUntil : was.do_until,
       do_at: p.doAt ?? was.do_at,
+      repeats: p.repeat ?? was.repeats,
+      repeat_day: p.repeat ? p.doOn : was.repeat_day,
       due: p.due ?? was.due,
       priority: p.priority ?? was.priority,
       labels: [...new Set(labels)],
@@ -230,11 +226,6 @@ export class NewCard {
     const { screen } = this;
     const { ui } = screen;
     const r = this.#replica;
-    if (this.parsed.repeat && this.parsed.title) {
-      clearTimeout(this.#timer);
-      this.#left = true;
-      return this.#makeHabit(this.parsed);
-    }
     this.settle();
     this.#left = true;
     r.dropHeld(this.id);
@@ -255,19 +246,6 @@ export class NewCard {
         opened.undo();
       },
     );
-  }
-
-  /** Makes the habit the title describes, starting today, in place of the card. */
-  #makeHabit(p: Parsed): void {
-    const r = this.#replica;
-    r.dropHeld(this.id);
-    const notes = this.task.description;
-    const undo = r.withUndo(() => {
-      this.#unmake();
-      const id = createHabit(r, p.title, p.repeat!, 1, this.screen.day, [...r.habits.values()]);
-      if (id && notes) r.edit('habit', id, { notes });
-    });
-    this.screen.ui.say(`Added habit “${p.title}”`, undo);
   }
 }
 

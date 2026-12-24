@@ -220,24 +220,25 @@ describe('a new card', () => {
     expect(r.topics.get('shed')).toMatchObject({ status: 'done', archived_at: 5 });
   });
 
-  it('becomes a habit when its title repeats, with its description', async () => {
-    const { r, add, tasks } = await setup();
-    const card = add(null, 'Stretch');
+  it('repeats when its title says so, and is a task once it has an estimate', async () => {
+    const { r, add } = await setup();
+    const card = add(null, 'Stretch every weekday');
     pause();
-    r.edit('task', card.id, { description: 'Ten minutes' });
-    card.type('Stretch every weekday');
+    const rule = { every: 'week', days: [1, 2, 3, 4, 5] };
+    const day = card.task.do_on!;
+    expect(day).toBeTruthy();
+    expect(card.task).toMatchObject({ title: 'Stretch', status: null, repeats: rule, repeat_day: day });
+    // Taken out of the title before he leaves it, it's gone again.
+    card.type('Stretch');
     pause();
-    // Until it's left, the card keeps the line.
-    expect([card.kind, card.task.title]).toEqual(['habit', 'Stretch every weekday']);
+    expect(card.task).toMatchObject({ title: 'Stretch', repeats: null, repeat_day: null, do_on: null });
+    card.type('Stretch 15m every weekday');
     card.settle();
-    expect(card.title).toBe('Stretch every weekday');
+    expect(card.title).toBe('Stretch');
+    expect(card.task).toMatchObject({ status: 'todo', estimate: 15, repeats: rule, repeat_day: day, do_on: day });
     card.leave();
-    expect(tasks()).toEqual([]);
-    expect([...r.habits.values()]).toMatchObject([{ name: 'Stretch', schedule: { days: [1, 2, 3, 4, 5] }, notes: 'Ten minutes' }]);
-    expect(lastToast()?.text).toBe('Added habit “Stretch”');
-    lastToast()!.undo!();
-    expect([...r.habits.values()].filter((h) => !h.deleted)).toEqual([]);
-    expect(tasks()).toMatchObject([{ description: 'Ten minutes' }]);
+    expect(lastToast()?.text).toBe('Added “Stretch”');
+    expect(r.habits.size).toBe(0);
   });
 
   it('goes beside a canvas card, linked, and Undo takes that back too', async () => {

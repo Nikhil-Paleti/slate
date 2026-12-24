@@ -123,6 +123,9 @@ it('makes a new task from what is typed, several in a row', async () => {
   const door = () => [...r.tasks.values()].find((t) => t.title === 'Hang the door')!;
   expect(planning.asked).toMatchObject({ id: door().id, status: 'todo' });
   expect(shown()[0]).toEqual(['Related to 1 task and 1 note', 'Buy screws Dec 25', 'Hang the door']);
+  await add('Oil the hinges 5m every month');
+  const day = [...r.tasks.values()].find((t) => t.title === 'Oil the hinges')!;
+  expect(day).toMatchObject({ status: 'todo', repeats: { every: 'month' }, repeat_day: day.do_on });
 });
 
 it('sums them up in the details, on a line that goes to them', async () => {

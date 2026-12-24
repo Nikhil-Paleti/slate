@@ -40,8 +40,8 @@
   const ui = $derived(screen.ui);
   /** A new card, while it's being written. */
   const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
-  /** There's nothing to archive, copy or delete in a new card until something is in it, or in one that will be a habit. */
-  const made = $derived(!fresh || (fresh.made && fresh.kind !== 'habit'));
+  /** There's nothing to archive, copy or delete in a new card until something is in it. */
+  const made = $derived(!fresh || fresh.made);
   /** What it is, where a screen reader or the bar names it. */
   const kind = $derived(fresh ? `New ${fresh.kind}` : isNote(task) ? 'Note' : 'Task');
   /** Where it is, beside that: its topic, or for a new card the space it goes right in. */
@@ -84,7 +84,7 @@
     back={() => ui.back()}
     title={named ? titleOf(task) : home ? `${kind} · ${home.name}` : kind}
   >
-    {#snippet icon()}{#if task.status}<StatusIcon status={task.status} />{:else}<Icon name={fresh?.kind === 'habit' ? 'repeat' : 'note'} size="lg" />{/if}{/snippet}
+    {#snippet icon()}{#if task.status}<StatusIcon status={task.status} />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
     {#snippet actions()}
       {#if archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
       <!-- A phone's bar has no room for it beside the title: it's in the menu there. -->

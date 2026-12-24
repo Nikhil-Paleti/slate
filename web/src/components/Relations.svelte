@@ -84,8 +84,7 @@
     let id = '';
     const undo = replica.withUndo(() => {
       id = replica.create('task', {
-        // A repeat makes a habit elsewhere; here it's only words.
-        title: p.repeat || !p.title ? text.trim() : p.title,
+        title: p.title || text.trim(),
         topic_id: p.topic?.id ?? (p.space ? null : task.topic_id),
         space_id: p.space?.id ?? (p.topic ? null : task.space_id),
         status: planned ? 'todo' : null,
@@ -93,6 +92,8 @@
         do_on: p.doOn,
         do_until: p.doUntil,
         do_at: p.doAt,
+        repeats: p.repeat,
+        repeat_day: p.repeat && p.doOn,
         due: p.due,
         priority: p.priority ?? 0,
         labels: [...p.labels.map((l) => l.id), ...p.newLabels.map((name) => replica.create('label', { name, color: labelColor(name) }))],

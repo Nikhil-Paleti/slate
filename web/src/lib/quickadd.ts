@@ -14,14 +14,17 @@
 //   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //   #label         an existing label, or a new one made on create
 //   @topic       a topic, or a space; its name without spaces works
-//   repeat         daily, every day, every weekday, every mon wed, 3x a week:
-//                  makes a habit with that schedule instead of a task.
+//   repeat         every tue, every mon and wed, every weekday, every day,
+//                  every week, every month, every year; or daily, weekly,
+//                  monthly, yearly: a task that comes back, from its day on
 //
-// Only the first of an estimate, day, deadline and time counts.
+// Only the first of an estimate, day, deadline, time and repeat counts.
 
 import { parseDuration, tidyMarks, type TextMark } from 'mica';
 import { MAX_ESTIMATE } from './actions';
-import type { Space, Label, Priority, Topic, Schedule } from './types';
+import { startOn } from './plan';
+import { dateFrom, ruleOn, type Repeats } from './repeat';
+import type { Space, Label, Priority, Topic } from './types';
 import { isoDate } from './view';
 
 export type TokenKind = 'priority' | 'label' | 'topic' | 'estimate' | 'day' | 'due' | 'at' | 'repeat';
@@ -53,8 +56,8 @@ export interface Parsed {
   doUntil: string | null;
   /** 24-hour HH:MM to do it. */
   doAt: string | null;
-  /** A repeat: the line makes a habit on this schedule instead of a task. */
-  repeat: Schedule | null;
+  /** How it comes back once it's done. */
+  repeat: Repeats | null;
   tokens: Token[];
 }
 
@@ -192,32 +195,34 @@ function readAt(words: Word[], i: number): { at: string; take: number } | null {
   return at ? { at, take: 1 } : null;
 }
 
-/** A repeat starting at words[i], as a habit's schedule. */
-function readRepeat(words: Word[], i: number): { repeat: Schedule; take: number } | null {
+/** How often a word after "every" says; "daily" and "weekly" say it alone. A list is weekdays, and the rest go by the task's day. */
+const OFTEN: Record<string, number[] | Repeats['every']> = {
+  day: [1, 2, 3, 4, 5, 6, 7],
+  weekday: [1, 2, 3, 4, 5],
+  weekdays: [1, 2, 3, 4, 5],
+  week: 'week',
+  month: 'month',
+  year: 'year',
+};
+const ALONE: Record<string, string> = { daily: 'day', weekly: 'week', monthly: 'month', yearly: 'year' };
+
+/** A repeat starting at words[i]: some weekdays, or how often. */
+function readRepeat(words: Word[], i: number): { often: number[] | Repeats['every']; take: number } | null {
   const w = (k: number) => words[i + k]?.text.toLowerCase().replace(/,$/, '') ?? '';
-  if (w(0) === 'daily') return { repeat: { every: 'day' }, take: 1 };
-  if (w(0) === 'every') {
-    if (w(1) === 'day') return { repeat: { every: 'day' }, take: 2 };
-    if (w(1) === 'weekday' || w(1) === 'weekdays') return { repeat: { days: [1, 2, 3, 4, 5] }, take: 2 };
-    const days: number[] = [];
-    let k = 1;
-    for (; words[i + k]; k++) {
-      const d = weekday(w(k));
-      if (d === -1) break;
-      days.push(d === 0 ? 7 : d); // Monday = 1 ... Sunday = 7
-    }
-    if (days.length) return { repeat: { days: [...new Set(days)].sort((a, b) => a - b) }, take: k };
-    return null;
+  const alone = OFTEN[ALONE[w(0)] ?? ''];
+  if (alone) return { often: alone, take: 1 };
+  if (w(0) !== 'every') return null;
+  const named = OFTEN[w(1)];
+  if (named) return { often: named, take: 2 };
+  const days = new Set<number>();
+  let k = 1;
+  for (; words[i + k]; k++) {
+    if (w(k) === 'and' && days.size && weekday(w(k + 1)) !== -1) continue;
+    const d = weekday(w(k));
+    if (d === -1) break;
+    days.add(d === 0 ? 7 : d); // Monday = 1 ... Sunday = 7
   }
-  // 3x a week, 3 times a week
-  const n = /^(\d)x?$/.exec(w(0));
-  if (n && +n[1]! >= 1 && +n[1]! <= 7) {
-    const x = w(0).endsWith('x');
-    const rest = x ? [w(1), w(2)] : [w(1), w(2), w(3)];
-    const want = x ? ['a', 'week'] : ['times', 'a', 'week'];
-    if (rest.join(' ') === want.join(' ')) return { repeat: { per_week: +n[1]! }, take: rest.length + 1 };
-  }
-  return null;
+  return days.size ? { often: [...days].sort((a, b) => a - b), take: k } : null;
 }
 
 const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, '');
@@ -244,6 +249,7 @@ export function parseQuickAdd(
     repeat: null,
     tokens: [],
   };
+  let often: number[] | Repeats['every'] | null = null;
   const used = new Set<number>();
   const token = (kind: TokenKind, from: number, take: number) => {
     for (let k = from; k < from + take; k++) used.add(k);
@@ -283,9 +289,9 @@ export function parseQuickAdd(
       out.doAt = at.at;
       return read('at', at.take);
     }
-    const repeat = readRepeat(words, i);
+    const repeat = often === null ? readRepeat(words, i) : null;
     if (!repeat) return 0;
-    out.repeat = repeat.repeat;
+    often = repeat.often;
     return read('repeat', repeat.take);
   }
 
@@ -328,8 +334,14 @@ export function parseQuickAdd(
     // A day or a length never starts the title: "Monday standup notes" stays a title.
     if (i > 0) i += readPlan(i);
   }
-  // A time with no day is today's.
-  if (out.doAt && !out.doOn) out.doOn = isoDate(ctx.today);
+  // A time with no day is today's, and a repeat with none starts today, or on the first of its weekdays.
+  if ((out.doAt || often) && !out.doOn) out.doOn = isoDate(ctx.today);
+  if (often && out.doOn) {
+    out.repeat = typeof often === 'string' ? ruleOn(often, out.doOn) : { every: 'week', days: often };
+    const { do_on, do_until } = startOn({ do_on: out.doOn, do_until: out.doUntil }, dateFrom(out.repeat, out.doOn));
+    out.doOn = do_on!;
+    out.doUntil = do_until ?? null;
+  }
 
   out.title = words
     .filter((_, k) => !used.has(k))

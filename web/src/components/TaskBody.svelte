@@ -125,12 +125,12 @@
         highlight={fresh.marks}
         onblur={() => fresh.settle()}
         onkeydown={(e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-          // Enter is done with the title, and a habit is all in its title. Escape in an empty one leaves.
+          // Enter is done with the title. Escape in an empty one leaves.
           const done = e.key === 'Enter' && !e.isComposing;
           if (!done && !(e.key === 'Escape' && !fresh.title)) return;
           e.preventDefault();
           e.stopPropagation();
-          if (done && fresh.kind !== 'habit') e.currentTarget.blur();
+          if (done) e.currentTarget.blur();
           else ui.back();
         }}
       />
@@ -157,7 +157,7 @@
     <BlockedLine {blockers} maxWidth={480} onopen={(other) => (ui.open = other.id)} />
   {/if}
 
-  {#if phone && fresh?.kind !== 'habit'}
+  {#if phone}
     <div class="quick">
       <StatusPick {screen} {task} id="q-status" />
       {#if !note}<PriorityPick {screen} {task} id="q-priority" />{/if}
@@ -182,11 +182,7 @@
 <!-- What sits beside a page's text, or in a phone's sheet. -->
 {#snippet aside()}
   <div class="column">
-    {#if fresh?.kind === 'habit'}
-      <p class="about" role="status">{fresh.hint}</p>
-    {:else}
-      {#key task.id}<Details {screen} {task} {marks} {phone} />{/key}
-    {/if}
+    {#key task.id}<Details {screen} {task} {marks} {phone} />{/key}
   </div>
 {/snippet}
 
@@ -197,10 +193,8 @@
     <div {@attach fresh ? undefined : (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
       <div class="column">
         {@render words()}
-        {#if fresh?.kind !== 'habit'}
-          <Checklist {screen} {task} />
-          <Relations {screen} {task} />
-        {/if}
+        <Checklist {screen} {task} />
+        <Relations {screen} {task} />
       </div>
     </div>
     {#if phone}
@@ -310,15 +304,5 @@
       overflow-y: auto;
       margin: var(--mica-space-2) var(--mica-space-4) var(--mica-space-4) 0;
     }
-  }
-
-  .about {
-    margin: 0;
-    padding: var(--mica-space-3);
-    border-radius: var(--mica-shape-medium);
-    background: var(--mica-surface-container);
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-type-body-medium);
-    letter-spacing: var(--mica-tracking-body-medium);
   }
 </style>
