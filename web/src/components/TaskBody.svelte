@@ -22,7 +22,6 @@
   import PriorityPick from './PriorityPick.svelte';
   import Relations from './Relations.svelte';
   import StatusPick from './StatusPick.svelte';
-  import TimeTracker from './TimeTracker.svelte';
 
   let {
     screen,
@@ -180,13 +179,6 @@
   </div>
 {/snippet}
 
-<!-- The time on it. -->
-{#snippet spent()}
-  {#if !note}
-    <TimeTracker {screen} {task} />
-  {/if}
-{/snippet}
-
 {#snippet history()}
   <ListGroup title="History" collapsible={false}>
     {#each marks as m (m.key)}
@@ -215,7 +207,6 @@
       <p class="about" role="status">{fresh.hint}</p>
     {:else}
       {#key task.id}<Details {screen} {task} />{/key}
-      {@render spent()}
       {#if !fresh}{@render history()}{/if}
     {/if}
   </div>
@@ -256,7 +247,6 @@
     {#key task.id}<Details {screen} {task} />{/key}
     <Checklist {screen} {task} />
     <Relations {screen} {task} />
-    {@render spent()}
     {@render history()}
   {/if}
 </div>

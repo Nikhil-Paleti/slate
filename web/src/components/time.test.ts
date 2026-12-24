@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
@@ -36,11 +36,24 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('i1')! } });
+  const comp = mount(TaskPanel, {
+    target,
+    props: {
+      screen,
+      get task() {
+        return session.replica.tasks.get('i1')!;
+      },
+    },
+  });
   flushSync();
   const entries = () => entriesOf(session.replica.timeentries.values(), 'i1');
   // mica's Sheet draws itself at the end of the page, not in the target.
-  return { session, screen, target: document.querySelector<HTMLElement>('.task-panel')!, comp, entries };
+  const panel = document.querySelector<HTMLElement>('.task-panel')!;
+  const row = () => panel.querySelector<HTMLButtonElement>('[data-row="spent"] button');
+  /** Unfolds the time on it. */
+  row()!.click();
+  flushSync();
+  return { session, screen, target: panel, comp, entries, row };
 }
 
 const button = (target: HTMLElement, text: string) =>
@@ -99,14 +112,43 @@ describe('time in the task panel', () => {
   });
 
   it('shows its time against its estimate', async () => {
-    const { target, comp } = await setup();
-    const head = target.querySelector('.time .mica-subhead')!.textContent!;
-    expect(head).toContain('1h 00m');
+    const { target, comp, row } = await setup();
+    expect(row()!.textContent!.trim()).toBe('1h 00m spent');
+    expect(row()!.getAttribute('aria-expanded')).toBe('true');
     // Three quarters of an hour's estimate and an hour of work: 15 minutes over.
     const bar = target.querySelector<HTMLElement>('.time .mica-estimate-bar')!;
     expect(bar.textContent).toContain('1h / 45m');
     expect(bar.getAttribute('aria-valuetext')).toMatch(/15m over/);
     expect(target.querySelector('.time .entry')!.textContent).toContain('forms');
+    unmount(comp);
+  });
+
+  it('folds, and offers the first time on it under its estimate', async () => {
+    const { target, comp, session, entries, row } = await setup();
+    const word = () => target.querySelector<HTMLButtonElement>('[data-row="estimate"] .mica-list-row-description button');
+    row()!.click();
+    flushSync();
+    expect(target.querySelector('.time')).toBeNull();
+    expect(word()).toBeNull();
+    session.replica.edit('timeentry', 'e1', { deleted: true });
+    flushSync();
+    expect(row()).toBeNull();
+    expect(word()!.textContent!.trim()).toBe('Add time spent');
+    word()!.click();
+    // The form opens where he pressed, with the keys in it.
+    await vi.waitFor(() => expect(target.querySelector('form.form')!.contains(document.activeElement)).toBe(true));
+    expect(row()!.textContent!.trim()).toBe('Time spent');
+    button(target, 'Cancel').click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(word()));
+    expect(row()).toBeNull();
+    expect(entries()).toHaveLength(0);
+    // Open work with no estimate asks for that first; finished work needs none.
+    session.replica.edit('task', 'i1', { estimate: null });
+    flushSync();
+    expect(word()).toBeNull();
+    session.replica.edit('task', 'i1', { status: 'done' });
+    flushSync();
+    expect(word()).not.toBeNull();
     unmount(comp);
   });
 
@@ -123,7 +165,7 @@ describe('time in the task panel', () => {
   });
 
   it("marks an agent's time and says how much of the total it is", async () => {
-    const { target, comp, session } = await setup();
+    const { target, comp, session, row } = await setup();
     const end = Date.now() - 5 * HOUR;
     let t = 5000;
     // The server names the agent whose tool call made it.
@@ -135,9 +177,7 @@ describe('time in the task panel', () => {
     expect(session.replica.timeentries.get('e1')!.agent).toBeNull();
     // Its own field isn't an edit to undo.
     expect(session.replica.agentEdits.has('timeentry/e9/agent')).toBe(false);
-    const head = target.querySelector('.time .mica-subhead')!.textContent!;
-    expect(head).toContain('1h 15m');
-    expect(head).toContain('1h 15m · 15m by agents');
+    expect(row()!.textContent!.trim()).toBe('1h 15m spent · 15m by agents');
     const rows = [...target.querySelectorAll('.time .entry')];
     expect(rows.filter((r) => r.textContent!.includes('Claude'))).toHaveLength(1);
     unmount(comp);
