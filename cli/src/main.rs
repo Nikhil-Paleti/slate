@@ -218,7 +218,7 @@ enum Command {
     File(file::Command),
     /// List labels.
     Labels,
-    /// Make a label.
+    /// Make, rename or delete a label.
     #[command(subcommand)]
     Label(labels::Command),
     /// Today's habits: ✓ done, ○ still to do, – skipped, · not today.

@@ -246,7 +246,8 @@ impl Names {
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .map(|id| self.label_name(id).unwrap_or(id).to_owned())
+                // A task keeps the id of a deleted label.
+                .filter_map(|id| self.label_name(id).map(str::to_owned))
                 .collect()
         };
         let mut out = json!({

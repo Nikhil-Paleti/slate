@@ -102,6 +102,35 @@ fn labels() {
 }
 
 #[test]
+fn renames_and_deletes_a_label() {
+    let s = Server::new();
+    for name in ["errand", "money"] {
+        s.slate(&["label", "add", name]).ok();
+    }
+    s.slate(&["add", "Buy screws 10m fri #errand"]).ok();
+    assert_eq!(
+        s.slate(&["label", "rename", "#errand", "Errands"]).ok(),
+        "Renamed label errand to Errands\n"
+    );
+    let run = s.slate(&["label", "rename", "money", "errands"]);
+    assert_eq!(run.stderr(), "slate: a label \"errands\" already exists\n");
+    assert!(s.slate(&["ls"]).ok().contains("#Errands"));
+
+    assert_eq!(
+        s.slate(&["label", "rm", "errands"]).ok(),
+        "Deleted label Errands. slate label restore \"Errands\" brings it back.\n"
+    );
+    assert_eq!(s.slate(&["labels"]).ok(), "● money\n");
+    let out = s.slate(&["ls"]).ok();
+    assert!(out.contains("Buy screws") && !out.contains('#'), "{out}");
+    let run = s.slate(&["label", "rm", "errands"]);
+    assert_eq!(run.stderr(), "slate: no label \"errands\"\n");
+
+    s.slate(&["label", "restore", "errands"]).ok();
+    assert!(s.slate(&["ls"]).ok().contains("#Errands"));
+}
+
+#[test]
 fn makes_a_topic_a_space() {
     let s = Server::new();
     s.space("life", "Life");
