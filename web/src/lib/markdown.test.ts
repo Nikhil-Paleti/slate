@@ -47,7 +47,7 @@ describe('renderMarkdown', () => {
   });
 
   it('draws a rule for three or more dashes, stars or underscores', () => {
-    for (const rule of ['---', '***', '_____', '- - -', ' * * * ']) expect(md(`a\n${rule}\nb`)).toBe('<p>a</p><hr><p>b</p>');
+    for (const rule of ['---', '***', '_____', '- - -', ' * * * ']) expect(md(`a\n\n${rule}\nb`)).toBe('<p>a</p><hr><p>b</p>');
     expect(md('- one\n- - -\n- two')).toBe('<ul><li>one</li></ul><hr><ul><li>two</li></ul>');
     for (const not of ['--', '-*-', '--- x']) expect(md(not)).not.toContain('<hr>');
   });
@@ -88,7 +88,7 @@ describe('renderMarkdown', () => {
   it('gets past a heading set in from the edge', () => {
     expect(md('  # Goal')).toBe('<h1>Goal</h1>');
     expect(md('- one\n  ## Two')).toBe('<ul><li>one<h2>Two</h2></li></ul>');
-    expect(md('    # deep')).toBe('<p>    # deep</p>');
+    expect(md('    # deep')).toBe('<pre><code># deep</code></pre>');
   });
 
   it('links http, https and mailto only', () => {
@@ -103,6 +103,19 @@ describe('renderMarkdown', () => {
     expect(md('\u00001\u0000')).toBe('<p>1</p>');
     expect(md('[x](javascript:alert(1))')).not.toContain('<a');
     expect(md('[x](data:text/html,hi)')).not.toContain('<a');
+  });
+
+  it('links an address that has no https://, and no file or word', () => {
+    const to = (s: string) => [...md(s).matchAll(/href="([^"]*)"[^>]*>([^<]*)/g)].map((m) => `${m[2]} > ${m[1]}`);
+    expect(to('[skills](skills.nikhilpaleti.com)')).toEqual(['skills > https://skills.nikhilpaleti.com']);
+    expect(to('[a](docs.rs/serde?q=1#x) [b](example.shop) [c](www.a.co:80/)')).toEqual(['a > https://docs.rs/serde?q=1#x', 'b > https://example.shop', 'c > https://www.a.co:80/']);
+    expect(to('For github.com/Nikhil-Paleti/agent-skills, (see docs.rs/serde) or notes.com.')).toEqual([
+      'github.com/Nikhil-Paleti/agent-skills > https://github.com/Nikhil-Paleti/agent-skills',
+      'docs.rs/serde > https://docs.rs/serde',
+      'notes.com > https://notes.com',
+    ]);
+    for (const not of ['main.rs', 'src/main.rs', 'lib.rs/', 'e.g. this', 'Node.js', 'a.b.c', '1.5', 'install.sh', 'x.community', 'me@notes', 'end.In', 'window.open', '`notes.com`', '[a](main.rs)', '[a](README.md)', '[a](docs/a.md)', '[a](#part)', '[a](/x)', '[a](x)', '[a](1.5)'])
+      expect(to(not), not).toEqual([]);
   });
 
   it('names a picture kept in slate, and loads nothing itself', () => {
@@ -129,6 +142,18 @@ describe('renderMarkdown', () => {
     expect(md('https://a.b/[y](https://b.c/onclick=x//)')).toBe(`<p>${before}${link}</p>`);
     expect(md('https://a.b/![y](slate-file:a)')).toBe(`<p>${before}<img data-file="a" alt="y"></p>`);
     expect(md('[z](https://a.b/![y](slate-file:a))')).not.toMatch(/href="[^"]*<img/);
+  });
+
+  it('reads what goes on over a line end, letters by name, titles and [words][label]', () => {
+    expect(md('**a\nb** `c\nd`\\\ne')).toBe('<p><strong>a<br>b</strong> <code>c d</code><br>e</p>');
+    expect(md('&copy; &mdash; &#8364; &x20ac; &amp;lt; AT&T; \\&copy;')).toBe('<p>© — € &amp;x20ac; &amp;lt; AT&amp;T; &amp;copy;</p>');
+    expect(md('[a][x] [X] [no]\n\n[x]: notes.com "Notes"')).toBe(
+      '<p><a href="https://notes.com" title="Notes" target="_blank" rel="noopener noreferrer">a</a> <a href="https://notes.com" title="Notes" target="_blank" rel="noopener noreferrer">X</a> [no]</p>',
+    );
+    expect(md('~a~ ~~b~~ ~~~c~~~ ~d~~ ~5 to ~6')).toBe('<p><del>a</del> <del>b</del> ~~~c~~~ ~d~~ ~5 to ~6</p>');
+    expect(md('me@a.co, <me@a.co>, https://a.b/w_(x)?y=1&z=2). www.a.co')).toMatch(/mailto:me@a\.co.*mailto:me@a\.co.*"https:\/\/a\.b\/w_\(x\)\?y=1&amp;z=2".*"https:\/\/www\.a\.co"/);
+    expect(md('[see https://a.b/x here](https://c.d)')).toContain('>see https://a.b/x here</a>');
+    expect(md('<b title="*x*">*y*</b>')).toBe('<p>&lt;b title=&quot;*x*&quot;&gt;<em>y</em>&lt;/b&gt;</p>');
   });
 
   it('writes a picture and finds the ones in a text', () => {

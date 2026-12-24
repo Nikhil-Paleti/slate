@@ -4,6 +4,7 @@ import { toISODate } from 'mica';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
+import { labelColor } from '../lib/quickadd';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
@@ -71,6 +72,13 @@ function field(target: HTMLElement, name: string): HTMLInputElement {
 const titleBox = (target: HTMLElement) =>
   [...target.querySelectorAll<HTMLTextAreaElement>('textarea')].find((a) => a.labels?.[0]?.textContent === 'Title')!;
 
+/** The rows of its details, by name. */
+const rows = (target: HTMLElement) => [...target.querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
+/** The small words under the day. */
+const words = (target: HTMLElement) => [...target.querySelectorAll('.rows .mica-list-row-description button')].map((b) => b.textContent!.trim());
+const word = (target: HTMLElement, name: string) =>
+  [...target.querySelectorAll<HTMLButtonElement>('.rows .mica-list-row-description button')].find((b) => b.textContent!.trim() === name)!;
+
 /** Opens the More menu in the header and presses one of its items. */
 function menu(target: HTMLElement, name: string) {
   target.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click();
@@ -88,8 +96,8 @@ describe('task panel', () => {
     expect(target.querySelector('.mica-prose script')).toBeNull();
     // The description comes before the properties, and Status leads them.
     const body = target.querySelector('.body')!;
-    expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.props')!));
-    expect(body.querySelector('.props label')?.textContent?.trim()).toBe('Status');
+    expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.rows')!));
+    expect(rows(target)).toEqual(['status', 'day', 'estimate', 'topic', 'spaces', 'priority', 'due', 'labels']);
     // Its id is only in the menu.
     expect(target.textContent).not.toContain('WRK-41');
     expect(target.textContent).toMatch(/Priority raised\s*claude ·/);
@@ -132,11 +140,11 @@ describe('task panel', () => {
     session.replica.edit('task', 'i1', { estimate: 45, do_on: day });
     flushSync();
     expect(target.querySelector('#p-priority')).not.toBeNull();
-    pick(target.querySelector<HTMLElement>('#p-status')!, 'No status Note');
+    pick(target.querySelector<HTMLElement>('#p-status')!, 'Note No status');
     expect(task().status).toBeNull();
     expect(lastToast()?.text).toBe('“Profile the sweep” is a note now');
     for (const id of ['p-priority', 'p-due', 'p-day', 'p-estimate']) expect(target.querySelector(`#${id}`)).toBeNull();
-    expect(target.textContent).toContain('This card is a note.');
+    expect(target.textContent).toContain('Give it a status to make it a task.');
     expect(target.textContent).not.toContain('Add time');
 
     // It kept its plan, so there's nothing to ask.
@@ -161,7 +169,7 @@ describe('task panel', () => {
     await vi.waitFor(() => expect(box()).toBeNull());
     // Cancel leaves it a note, and the field says so.
     expect(task()).toMatchObject({ status: null, estimate: null, do_on: null });
-    expect(status().textContent).toContain('No status');
+    expect(status().textContent).toContain('Note');
 
     pick(status(), 'Todo');
     const save = () => [...box()!.querySelectorAll('button')].find((b) => b.type === 'submit')!;
@@ -239,11 +247,31 @@ describe('task panel', () => {
     flushSync();
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!);
     expect(session.replica.tasks.get('i1')!.labels).toEqual(['perf']);
-    expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
 
     target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
     flushSync();
     expect(session.replica.tasks.get('i1')!.labels).toEqual([]);
+    unmount(comp);
+  });
+
+  it('makes a label by typing its name', async () => {
+    const { target, session, screen, comp } = await setup();
+    const type = (text: string) => {
+      const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
+      add.click();
+      add.value = text;
+      add.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!);
+    };
+    const names = () => screen.labelsOf(session.replica.tasks.get('i1')!).map((l) => l.name);
+    type('errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels.find((l) => l.name === 'errand')!.color).toBe(labelColor('errand'));
+    // One it has already isn't made twice.
+    type('Errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels).toHaveLength(2);
     unmount(comp);
   });
 
@@ -294,31 +322,60 @@ describe('task panel', () => {
     const pick = (field: string, what: string) => {
       target.querySelector<HTMLButtonElement>(field)!.click();
       flushSync();
+      pickIn(what);
+    };
+    const addWith = async (name: string) => {
+      word(target, name).click();
+      await vi.waitFor(() => expect(last()!.getAttribute('aria-expanded')).toBe('true'));
+    };
+    const pickIn = (what: string) => {
       // The calendar closed before may still be on its way out.
       const open = document.querySelector('[data-state="open"] .mica-date-field-shortcuts')!;
       [...open.querySelectorAll('button')].find((b) => b.textContent?.trim() === what)!.click();
       flushSync();
     };
-    expect(last()).toBeNull();
+    // The words that offer it come with the day.
+    expect(words(target)).toEqual([]);
     pick('#p-day', 'Today');
-    expect(last()!.textContent).toContain('None');
-    pick('#p-until', 'Tomorrow');
+    expect(last()).toBeNull();
+    expect(words(target)).toEqual(['Add time', 'Add last day']);
+    await addWith('Add last day');
+    pickIn('Tomorrow');
+    expect(words(target)).toEqual(['Add time']);
     expect(task()).toMatchObject({ do_on: ahead(0), do_until: ahead(1) });
     pick('#p-day', 'Tomorrow');
     expect(task()).toMatchObject({ do_on: ahead(1), do_until: ahead(2) });
     pick('#p-until', 'Clear');
     expect(task()).toMatchObject({ do_on: ahead(1), do_until: null });
+    expect(last()).toBeNull();
     // Before its first day there's no last one to pick.
-    pick('#p-until', 'Today');
+    await addWith('Add last day');
+    pickIn('Today');
     expect(task().do_until).toBeNull();
+    // Left empty, it goes, and the keys are back on the words.
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    flushSync();
+    await vi.waitFor(() => expect(last()).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Add time'));
     unmount(comp);
   });
 
-  it('shows the planned time beside the day', async () => {
+  it('shows the planned time beside the day, and offers one without', async () => {
     const { target, session, comp } = await setup();
-    session.replica.edit('task', 'i1', { do_on: '2026-12-21', do_at: '15:30' });
+    const at = () => target.querySelector<HTMLElement>('[data-row="day"] [aria-label="At"]');
+    session.replica.edit('task', 'i1', { do_on: '2026-12-21' });
     flushSync();
-    expect(target.querySelector('.when [aria-label="At"]')!.textContent).toMatch(/3.*30.*PM|15.*30/);
+    expect(at()).toBeNull();
+    word(target, 'Add time').click();
+    await vi.waitFor(() => expect(at()!.contains(document.activeElement)).toBe(true));
+    // Left empty, it goes again.
+    (document.activeElement as HTMLElement).blur();
+    flushSync();
+    expect(at()).toBeNull();
+    session.replica.edit('task', 'i1', { do_at: '15:30' });
+    flushSync();
+    expect(at()!.textContent).toMatch(/3.*30.*PM|15.*30/);
+    expect(words(target)).toEqual(['Add last day']);
     unmount(comp);
   });
 

@@ -18,6 +18,8 @@ describe('a page as Markdown', () => {
       '![The gate](slate-file:f1) and [words](https://a.b/c) and https://a.b/c_d.',
       'one\ntwo\n\n---\n\nthree',
       '- a\n\n  Then\n- b',
+      '- # Head\n- > said\n- ```\n  x\n  ```\n- - a\n  - b',
+      'See [this](https://a.b/c "What it is") and ![that](https://a.b/p.png).\n\n[1]: https://a.b/c\n[2]: https://a.b/d',
     ])
       expect(round(s)).toBe(s);
   });
@@ -45,7 +47,8 @@ describe('a page as Markdown', () => {
     for (let seed = 1; seed <= Number(process.env.FUZZ ?? 1000); seed++) {
       const doc = madeUp(seed);
       const text = writeDoc(doc);
-      expect(round(text), `${seed}: ${JSON.stringify(text)}`).toBe(text);
+      // Where it had to be careful it may write it plainer the next time, and say the same.
+      if (round(text) !== text) expect(readDoc(round(text)).toJSON(), `${seed}: ${JSON.stringify(text)}`).toEqual(readDoc(text).toJSON());
       // Not a letter lost: marks aside, both say the same.
       const letters = (n: Node) => n.textBetween(0, n.content.size, '', ' ').replace(/\s+/g, '');
       expect(letters(readDoc(text)), `${seed}: ${JSON.stringify(text)}`).toBe(letters(doc));
@@ -83,6 +86,29 @@ let a = '\`';
 ![Gate](slate-file:f1)
 <https://a.b/c> and [ref][1]
 
+    set in
+    by four
+
+~~~ py
+tilde
+~~~
++ loose
+
++ # Head
+lazy
+
+Under it
+---
+> goes
+on
+
+**Across
+both** lines\\
+&copy; me & [this][1], ![far](https://a.b/p.png "Far")
+~struck~ <me@a.co>
+
+[1]: <https://a.b/ref> 'Ref'
+
 
 The end.
 `;
@@ -119,6 +145,15 @@ describe('keeping what he did not touch', () => {
       ['let', 'const', "let a = '`';", "const a = '`';"],
       ['The end', 'Done', 'The end.', 'Done.'],
       ['uno', '1', '1) uno', '1) 1'],
+      ['by four', 'by 4', '    by four', '    by 4'],
+      ['tilde', 'wave', 'tilde', 'wave'],
+      ['loose', 'tight', '+ loose', '+ tight'],
+      ['Head', 'Top', '+ # Head', '+ # Top'],
+      ['lazy', 'busy', 'lazy', 'busy'],
+      ['Under', 'Over', 'Under it', 'Over it'],
+      ['both', 'two', 'both** lines\\', 'two** lines\\'],
+      [' me & ', ' you & ', '&copy; me & [this][1], ![far](https://a.b/p.png "Far")', '&copy; you & [this][1], ![far](https://a.b/p.png "Far")'],
+      ['struck', 'out', '~struck~ <me@a.co>', '~out~ <me@a.co>'],
     ] as const) {
       const out = edit(HIS, swap(find, words));
       expect(changed(HIS, out), find).toEqual({ gone: [line], new: [now] });

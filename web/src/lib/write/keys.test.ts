@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { tests } from 'commonmark-spec';
 import { history } from 'prosemirror-history';
 import type { Node } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -64,6 +65,46 @@ describe('typing on the page', () => {
       ['one\n---two', 'one\n\n---\n\ntwo'],
       ['```rust\nlet x;\n\n\nafter', '```rust\nlet x;\n```\n\nafter'],
       ['a **b', 'a **b'],
+    ]) {
+      page();
+      type(typed!);
+      expect(says(), typed).toBe(text);
+    }
+  });
+
+  /** Typed, these look right a little too early to know better, or aren't done until Enter. */
+  const EARLY: Record<string, number[]> = {
+    'waits for Enter or more': [20, 96, 209, 254, 353],
+    'has a mark in a tag or an address': [306, 307, 317, 346, 474, 475, 476, 479, 480, 599, 627, 628],
+    'has two backticks among single ones': [330, 340, 349],
+    'has marks no one would type': [392, 398, 410, 411, 414, 416, 441, 443, 444, 453, 455, 456, 468, 469],
+  };
+
+  it('says the same as the text does when it is opened', () => {
+    const early = new Set(Object.values(EARLY).flat());
+    const off: string[] = [];
+    for (const t of tests) {
+      const md = t.markdown.replace(/→/g, '\t').replace(/\n$/, '');
+      if (/[\n\t]|^\s|\s$|\s{2}/.test(md) || !md || early.has(t.number)) continue;
+      page();
+      type(md);
+      const [is, want] = [says(), writeDoc(readDoc(md))];
+      if (is !== want) off.push(`${t.number} ${JSON.stringify(md)}: ${JSON.stringify(is)} for ${JSON.stringify(want)}`);
+      view.destroy();
+    }
+    expect(off).toEqual([]);
+  });
+
+  it('writes what takes more than a line', () => {
+    for (const [typed, text] of [
+      ['~~~ py\nx\n\n\nafter', '```py\nx\n```\n\nafter'],
+      ['~~~\nx', '```\nx\n```'],
+      ['***\nx\n___\ny', '---\n\nx\n\n---\n\ny'],
+      ['Goal **now**\n===\nText', '# Goal **now**\n\nText'],
+      ['See\n[1]: notes.com "Notes"\nand [this][1] and [1].', 'See\n\n[1]: notes.com "Notes"\n\nand [this](https://notes.com "Notes") and [1](https://notes.com "Notes").'],
+      ['\\- no list\n\\# \\*no\\* mark &copy; &#35; x', '\\- no list\n\n\\# \\*no\\* mark © # x'],
+      ['`__init__` and `**kw`, it is _private_name', '`__init__` and `**kw`, it is _private_name'],
+      ['***both*** *a **b** c* [*x* `y`](a.co)', '***both*** *a **b** c* [*x* `y`](https://a.co)'],
     ]) {
       page();
       type(typed!);
@@ -170,6 +211,22 @@ describe('addresses', () => {
     expect(links()).toEqual([]);
   });
 
+  it('need no https://', () => {
+    page();
+    type('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](skills.nikhilpaleti.com) ');
+    expect(links()).toEqual(['github.com/Nikhil-Paleti/agent-skills>https://github.com/Nikhil-Paleti/agent-skills', 'skills>https://skills.nikhilpaleti.com']);
+    expect(says()).toBe('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](https://skills.nikhilpaleti.com)');
+    page();
+    type('open main.rs and [it](main.rs) in src/lib.rs, e.g. now ');
+    expect(links()).toEqual([]);
+    page('notes.com¦ x');
+    type('/a');
+    expect(links()).toEqual(['notes.com/a>https://notes.com/a']);
+    page('notes.com¦ x');
+    type('\b\b\b');
+    expect(links()).toEqual([]);
+  });
+
   it('go where they say after he changes one', () => {
     page('https://a.b/c¦ x');
     type('\bzz');
@@ -190,6 +247,15 @@ describe('tables', () => {
     press('Tab');
     type('40');
     expect(says()).toBe(T);
+  });
+
+  it('take a table written out in Markdown', () => {
+    page();
+    type('| **Wood** | Cost | |\n| :-- | --: | --- |\n| Oak | 40 | a \\| b |\n| Pine || x |\n\b\bafter');
+    expect(says()).toBe('| **Wood** | Cost |  |\n| :-- | --: | --- |\n| Oak | 40 | a \\| b |\n| Pine |  | xafter |');
+    page();
+    type('Wood | Cost\n--- | :-:\nOak');
+    expect(says()).toBe('| Wood | Cost |\n| --- | :-: |\n| Oak |  |');
   });
 
   it('go from cell to cell, and on to a new row', () => {

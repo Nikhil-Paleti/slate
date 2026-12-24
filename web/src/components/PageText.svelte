@@ -310,6 +310,10 @@
     border-top-color: var(--mica-on-surface);
   }
 
+  .page-text :global(.definition) {
+    color: var(--mica-on-surface-variant);
+  }
+
   /* An item's own text is one with it, as it is where nobody writes. */
   .page-text :global(li > p:first-child),
   .page-text :global(li > div > p:first-child) {

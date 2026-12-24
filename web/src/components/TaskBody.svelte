@@ -4,7 +4,7 @@
   // side bar it is one column. As a page the text has a column of its own
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
-  import { Button, Card, Icon, ListGroup, ListRow, RelativeTime, Sheet, TextField } from 'mica';
+  import { Button, Icon, ListGroup, ListRow, RelativeTime, Sheet, TextField } from 'mica';
   import { tick, untrack } from 'svelte';
   import * as act from '../lib/actions';
   import { agentHistory } from '../lib/agent-history';
@@ -22,7 +22,6 @@
   import PriorityPick from './PriorityPick.svelte';
   import Relations from './Relations.svelte';
   import StatusPick from './StatusPick.svelte';
-  import TimeTracker from './TimeTracker.svelte';
 
   let {
     screen,
@@ -180,13 +179,6 @@
   </div>
 {/snippet}
 
-<!-- The time on it. -->
-{#snippet spent()}
-  {#if !note}
-    <TimeTracker {screen} {task} />
-  {/if}
-{/snippet}
-
 {#snippet history()}
   <ListGroup title="History" collapsible={false}>
     {#each marks as m (m.key)}
@@ -214,8 +206,7 @@
     {#if fresh?.kind === 'habit'}
       <p class="about" role="status">{fresh.hint}</p>
     {:else}
-      <Details {screen} {task} />
-      {@render spent()}
+      {#key task.id}<Details {screen} {task} />{/key}
       {#if !fresh}{@render history()}{/if}
     {/if}
   </div>
@@ -249,14 +240,13 @@
         {@render aside()}
       </Sheet>
     {:else}
-      <Card class="details" role="complementary" aria-label="Details">{@render aside()}</Card>
+      <div class="details" role="complementary" aria-label="Details">{@render aside()}</div>
     {/if}
   {:else}
     {@render words()}
-    <Details {screen} {task} />
+    {#key task.id}<Details {screen} {task} />{/key}
     <Checklist {screen} {task} />
     <Relations {screen} {task} />
-    {@render spent()}
     {@render history()}
   {/if}
 </div>
@@ -303,17 +293,11 @@
     gap: var(--mica-space-5);
   }
 
-  /* The box has an edge of its own, so its rows go without a fill. */
-  .page > :global(.details) {
+  /* It sits on the page beside the text, so its lists go without a fill. */
+  .details {
     --mica-list-item-container: transparent;
     position: relative;
     margin: 0 var(--side) var(--mica-space-6);
-  }
-
-  /* They reach the box's edges, so their words line up with the rest of it. */
-  .page > :global(.details .mica-list-group),
-  .page > :global(.details .entries) {
-    margin-inline: calc(-1 * var(--mica-space-4));
   }
 
   .title {
@@ -341,7 +325,7 @@
       align-items: start;
     }
 
-    .page > :global(.details) {
+    .details {
       position: sticky;
       top: calc(var(--mica-header-height) + var(--mica-space-2));
       box-sizing: border-box;

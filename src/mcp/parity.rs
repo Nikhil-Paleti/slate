@@ -44,9 +44,9 @@ habit.space_id | update_habit.space
 habit.archived | update_habit.archived
 habit.position | - the app has no way to move one
 habit.deleted | delete_habit
-label.name | create_label.name
+label.name | update_label.name
 label.color | create_label.color
-label.deleted | - the app has no way to delete one
+label.deleted | delete_label
 link.from_id | link_tasks.from
 link.to_id | link_tasks.to
 link.kind | link_tasks.kind
@@ -124,6 +124,7 @@ Change many cards at once | update_tasks.set
 Bring back a deleted card | delete_task.restore
 Bring back a deleted topic | delete_topic.restore
 Bring back a deleted space | remove_space.restore
+Bring back a deleted label | delete_label.restore
 Bring back a deleted habit | delete_habit.restore
 Bring back a deleted time entry | delete_time.restore
 Bring back a removed frame | delete_frame.restore

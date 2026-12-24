@@ -47,9 +47,11 @@ export function diff(a: readonly string[], b: readonly string[]): Hunk[] {
 
 /**
  * The same for lines: where as many came as went, each counts on its own.
- * Lines with the same `gist` are the same line, written differently.
+ * Lines with the same `gist` are the same line, written differently. Then
+ * empty ones only count beside those, not as something both have.
  */
-export function lineDiff(a: readonly string[], b: readonly string[], gist = (l: string) => l): Hunk[] {
+export function lineDiff(a: readonly string[], b: readonly string[], gist?: (l: string) => string): Hunk[] {
+  const keys = (list: readonly string[], side: string) => (gist ? list.map((l, i) => (l.trim() ? gist(l) : side + i)) : list);
   const out: Hunk[] = [];
   let i = 0;
   let j = 0;
@@ -57,7 +59,7 @@ export function lineDiff(a: readonly string[], b: readonly string[], gist = (l: 
     if (a[i] !== b[j]) out.push({ from: i, to: i + 1, lines: [b[j]!] });
     i++, j++;
   };
-  for (const h of diff(a.map(gist), b.map(gist))) {
+  for (const h of diff(keys(a, '\nA'), keys(b, '\nB'))) {
     while (i < h.from) line();
     if (h.to - h.from === h.lines.length) for (const _ of h.lines) line();
     else {
