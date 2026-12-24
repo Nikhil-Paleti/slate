@@ -427,6 +427,10 @@ impl LocalWriter<'_> {
         let who = (Writer::Client, self.author);
         match apply(self.tx, entity, id, field, &value, &stamp, who)? {
             Outcome::Rejected(r) => Err(r.into()),
+            // Finishing a repeating task makes the next one.
+            Outcome::Accepted if entity == Entity::Task && field == "status" => {
+                crate::ids::fill_all(self.tx, self.clock, wall)
+            }
             Outcome::Accepted if entity == Entity::Task => {
                 crate::ids::fill(self.tx, self.clock, id, wall)
             }
@@ -607,6 +611,9 @@ pub fn apply(
     let was_note = entity == Entity::Task
         && field == "status"
         && current.as_ref().is_some_and(|(_, was)| was == "null");
+    let was_done = entity == Entity::Task
+        && field == "status"
+        && current.as_ref().is_some_and(|(_, was)| was == "\"done\"");
     if let Err(r) = check_references(tx, entity, id, field, value)? {
         return Ok(Outcome::Rejected(r));
     }
@@ -768,6 +775,13 @@ pub fn apply(
     }
     if let Some(parent) = parent {
         relate_to_parent(tx, id, parent, stamp, author)?;
+    }
+    if entity == Entity::Task && field == "status" {
+        match (was_done, value == "done") {
+            (false, true) => crate::repeats::finished(tx, id, stamp)?,
+            (true, false) => crate::repeats::reopened(tx, id, stamp)?,
+            _ => {}
+        }
     }
     Ok(Outcome::Accepted)
 }
