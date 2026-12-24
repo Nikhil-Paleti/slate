@@ -128,3 +128,54 @@ fn a_task_over_several_days() {
     let beds = s.slate(&[&add[..], &["--until", &until]].concat()).json();
     assert_eq!(days(&beds), (json!(on), json!(until)));
 }
+
+#[test]
+fn a_task_that_repeats() {
+    let s = Server::new();
+    let now = jiff::ZonedDateTime::now().date();
+    let run = |args: &[&str]| s.slate(&[args, &["--json"]].concat()).json();
+    let monthly = json!({"every": "month", "day": now.day()});
+
+    let bills = run(&["add", "Pay the bills 45m every month"]);
+    assert_eq!(bills["title"], "Pay the bills");
+    assert_eq!(bills["repeats"], monthly);
+    assert_eq!(bills["do_on"], json!(now.to_string()));
+    // Typed or as a flag, it starts on the first of its days.
+    let trash = run(&["add", "Trash", "-e", "10m", "--repeat", "every tue"]);
+    assert_eq!(trash["repeats"], json!({"every": "week", "days": [2]}));
+    let tuesday = trash["do_on"]
+        .as_str()
+        .unwrap()
+        .parse::<jiff::civil::Date>();
+    assert_eq!(tuesday.unwrap().weekday(), jiff::civil::Weekday::Tuesday);
+    run(&["add", "Once 5m today"]);
+
+    let out = s.slate(&["ls", "--repeating"]).ok();
+    assert!(out.contains("every Tuesday"), "{out}");
+    assert!(
+        out.contains("Pay the bills") && !out.contains("Once"),
+        "{out}"
+    );
+    assert!(
+        s.slate(&["show", "task-002"])
+            .ok()
+            .contains("every Tuesday")
+    );
+
+    let next = trash["next_on"].clone();
+    let skipped = run(&["skip", "task-002"]);
+    assert_eq!(skipped["tasks"][0]["do_on"], next);
+    let out = s.slate(&["done", "task-002"]).ok();
+    assert!(out.contains(" back "), "{out}");
+    assert!(out.contains("archived"), "{out}");
+
+    let edit = run(&["edit", "task-001", "--repeat", "every day"]);
+    assert_eq!(edit["repeats"]["days"].as_array().unwrap().len(), 7);
+    let edit = run(&["edit", "task-001", "--repeat", "monthly"]);
+    assert_eq!(edit["repeats"], monthly);
+    let edit = run(&["edit", "task-001", "--repeat", "never"]);
+    assert_eq!(edit["repeats"], json!(null));
+    assert_eq!(s.slate(&["skip", "task-001"]).code(), 1);
+    let odd = s.slate(&["edit", "task-001", "--repeat", "3x a week"]);
+    assert!(odd.stderr().contains("every tue"), "{}", odd.stderr());
+}

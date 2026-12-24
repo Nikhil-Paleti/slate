@@ -156,6 +156,24 @@ fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
     cells
 }
 
+/// How it comes back, and the turn it took the place of when that was
+/// missed; or once it's done, when it's back.
+fn repeat_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
+    let day = |field: &str| {
+        let day = i[field].as_str()?.parse().ok()?;
+        Some(dates::short(day, today).0)
+    };
+    let rule = slate_core::repeat::Rule::from_json(&i["repeats"]);
+    match i["status"].as_str() {
+        Some("done") => day("next_on").map(|d| format!("back {d}")),
+        Some("canceled") | None => None,
+        _ => rule.map(|r| st.dim(&r.to_string())),
+    }
+    .into_iter()
+    .chain(day("missed_on").map(|d| format!("missed {d}")))
+    .collect()
+}
+
 /// One task as table cells: id, status, priority, then the title with its
 /// labels, topic, checklist count, plan and deadline.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
@@ -185,6 +203,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         extra.push(st.dim(&format!("☑{}/{}", list["done"], list["total"])));
     }
     extra.extend(plan_cells(st, i, today));
+    extra.extend(repeat_cells(st, i, today));
     if let Some(due) = i["due"].as_str() {
         extra.push(format!("due {}", due_cell(st, due, today, closed)));
     }
@@ -244,6 +263,7 @@ pub fn detail(st: Style, i: &Value, names: &Names, today: Date) -> String {
         };
         facts.push(format!("do on {days}{at}"));
     }
+    facts.extend(repeat_cells(st, i, today));
     match i["estimate"].as_i64() {
         Some(m) => facts.push(format!("est {}", crate::estimate::show(m))),
         None if matches!(i["status"].as_str(), Some("todo" | "in_progress")) => {
