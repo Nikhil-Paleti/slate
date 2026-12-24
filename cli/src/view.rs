@@ -48,7 +48,7 @@ pub fn priority_name(p: i64) -> &'static str {
 }
 
 /// A task's status, or that it's a note.
-fn status_cell(st: Style, s: Option<&str>) -> String {
+pub fn status_cell(st: Style, s: Option<&str>) -> String {
     let Some(s) = s else {
         return st.cyan("▪ Note");
     };
