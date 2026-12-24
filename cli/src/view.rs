@@ -171,8 +171,10 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
         .flatten()
         .filter_map(Value::as_str)
     {
-        let name = names.labels.get(id).map(String::as_str).unwrap_or(id);
-        extra.push(st.magenta(&format!("#{name}")));
+        // A task keeps the id of a deleted label.
+        if let Some(name) = names.labels.get(id) {
+            extra.push(st.magenta(&format!("#{name}")));
+        }
     }
     if let Some(p) = i["topic_id"].as_str() {
         let name = names.topics.get(p).map(String::as_str).unwrap_or(p);
@@ -260,12 +262,8 @@ pub fn detail(st: Style, i: &Value, names: &Names, today: Date) -> String {
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .map(|id| {
-            st.magenta(&format!(
-                "#{}",
-                names.labels.get(id).map(String::as_str).unwrap_or(id)
-            ))
-        })
+        .filter_map(|id| names.labels.get(id))
+        .map(|name| st.magenta(&format!("#{name}")))
         .collect();
     if !labels.is_empty() {
         facts.push(labels.join(" "));
