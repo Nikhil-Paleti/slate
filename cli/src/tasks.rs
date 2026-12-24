@@ -55,12 +55,16 @@ pub struct LsArgs {
     #[arg(long, alias = "unestimated")]
     needs_plan: bool,
 
-    /// Subtasks of this task (7k3m).
-    #[arg(long, value_name = "TASK", conflicts_with = "top")]
-    parent: Option<String>,
+    /// What is related to this task or note (7k3m).
+    #[arg(long, value_name = "TASK", alias = "parent")]
+    related: Option<String>,
 
-    /// Leave subtasks out.
+    /// Only open tasks that another open task blocks.
     #[arg(long)]
+    blocked: bool,
+
+    /// From when there were subtasks.
+    #[arg(long, hide = true, conflicts_with = "related")]
     top: bool,
 
     /// Words that must all be in the title or description.
@@ -101,7 +105,7 @@ impl LsArgs {
             || self.due.is_some()
             || self.on.is_some()
             || self.needs_plan
-            || self.parent.is_some();
+            || self.blocked;
         !self.tasks && !of_tasks && self.status.is_empty()
     }
 }
@@ -235,9 +239,13 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if a.no_space {
         q.push(("no_space", "true".into()));
     }
-    if let Some(p) = &a.parent {
-        q.push(("parent", task_id(ctx, p)?));
-    } else if a.top {
+    if let Some(t) = &a.related {
+        q.push(("related_to", task_id(ctx, t)?));
+    }
+    if a.blocked {
+        q.push(("blocked", "true".into()));
+    }
+    if a.top {
         q.push(("parent", "none".into()));
     }
     if let Some(text) = &a.query {
@@ -387,17 +395,16 @@ pub struct AddArgs {
     #[arg(short, long, aliases = ["area", "interest"], short_aliases = ['a', 'i'])]
     space: Vec<String>,
 
-    /// Make it a subtask of this task (7k3m).
-    #[arg(long, value_name = "TASK")]
-    parent: Option<String>,
+    #[command(flatten)]
+    connect: crate::links::Connect,
 
     /// Description, in markdown.
     #[arg(short, long)]
     description: Option<String>,
 
     /// Save a note instead: something to keep, like a link or an idea. A
-    /// note needs no estimate or day, and has no priority or subtasks.
-    #[arg(long, conflicts_with_all = ["estimate", "on", "until", "at", "priority", "due", "parent"])]
+    /// note needs no estimate or day, and has no priority.
+    #[arg(long, conflicts_with_all = ["estimate", "on", "until", "at", "priority", "due"])]
     note: bool,
 }
 
@@ -424,7 +431,7 @@ fn line(text: &[String], what: &str) -> Result<String, Fail> {
 pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     let what = if a.note { "note" } else { "task" };
     let text = line(&a.text, what)?;
-    let parent = a.parent.as_deref().map(|p| get(ctx, p)).transpose()?;
+    let connect = a.connect.find(ctx)?;
     let labels = resolve::labels(ctx)?;
     let topics = resolve::topics(ctx)?;
     let today = dates::today();
@@ -494,10 +501,10 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         Some(id) if a.space.is_empty() => vec![id.clone()],
         _ => crate::spaces::ids(ctx, &a.space)?,
     };
-    // A subtask is part of its parent's plan, and closed work needs none.
+    // Closed work needs no plan.
     let open = !matches!(status, Some("done" | "canceled"));
     let mut note = a.note;
-    if !note && parent.is_none() && open {
+    if !note && open {
         match plan::complete(parsed.estimate, parsed.do_on, today, ctx.out.json)? {
             Some((e, d)) => (parsed.estimate, parsed.do_on) = (Some(e), Some(d)),
             None => note = true,
@@ -513,7 +520,6 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         "labels": parsed.labels,
         "topic_id": parsed.topic,
         "due": parsed.due.map(|d| d.to_string()),
-        "parent_id": parent.as_ref().map(|p| p["id"].clone()),
     });
     if !note {
         body["estimate"] = json!(parsed.estimate);
@@ -529,6 +535,17 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if !in_spaces.is_empty() {
         body["spaces"] = json!(in_spaces);
     }
+    // With the old --parent it goes where that one is, as a subtask did.
+    if let Some(p) = connect
+        .parent
+        .as_ref()
+        .filter(|_| body["topic_id"].is_null() && in_spaces.is_empty())
+    {
+        body["topic_id"] = p["topic_id"].clone();
+        if p["topic_id"].is_null() {
+            body["spaces"] = p["spaces"].clone();
+        }
+    }
     // No status is what makes it a note.
     body["status"] = if note {
         Value::Null
@@ -541,6 +558,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         let body = body.as_object().cloned().unwrap_or_default();
         crate::save::with_new_labels(ctx, None, &body, &parsed.new_labels)?
     };
+    connect.save(ctx, task["id"].as_str().unwrap_or_default())?;
 
     let all_labels = resolve::labels(ctx)?;
     let names = Names::new(&all_labels, &topics);
@@ -548,7 +566,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     ctx.out.show(&task, || {
         let row = view::row(st, &task, &names, today);
         let what = if note { "Added note" } else { "Added" };
-        let mut out = format!("{what} {}", table(&[row]));
+        let mut out = format!("{what} {}{}", table(&[row]), connect.text());
         let opened = task["reopened"].as_array().into_iter().flatten();
         for name in opened.filter_map(Value::as_str) {
             out.push_str(&format!("\nReopened {}", st.bold(name)));

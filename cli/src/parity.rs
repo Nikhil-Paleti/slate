@@ -85,7 +85,7 @@ setting.topic_view | settings --topic-view
 setting.week_start | settings --week-start
 setting.deleted | - settings are never deleted
 task.topic_id | edit --topic
-task.parent_id | edit --parent
+task.parent_id | - subtasks are related tasks now: edit --related
 task.title | edit --title
 task.description | edit --description
 task.status | edit --status

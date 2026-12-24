@@ -74,7 +74,10 @@ fn filters() {
     assert_eq!(ids(&s, &["-l", "BUG"]), ["task-001"]);
     assert_eq!(ids(&s, &["--topic", "launch"]), ["task-001"]);
     assert_eq!(ids(&s, &["--due", "today"]), ["task-003"]);
-    assert_eq!(ids(&s, &["--parent", "task-001", "-a"]), ["task-004"]);
+    s.slate(&["link", "task-001", "related", "task-004"]).ok();
+    for flag in ["--related", "--parent"] {
+        assert_eq!(ids(&s, &[flag, "task-001", "-a"]), ["task-004"], "{flag}");
+    }
     assert_eq!(
         ids(&s, &["--top", "-a"]),
         ["task-001", "task-002", "task-003"]
@@ -135,7 +138,7 @@ fn notes_in_their_own_group() {
         &["-p", "none"],
         &["--on", "2099-01-01"],
         &["--due", "2099-01-01"],
-        &["--parent", "task-001", "-a"],
+        &["--blocked"],
     ] {
         for id in ids(&s, only_tasks) {
             assert!(!notes.contains(&id.as_str()), "{only_tasks:?}: {id}");
@@ -153,7 +156,7 @@ fn bad_filters_say_why() {
         (&["ls", "-l", "nope"][..], "no label \"nope\""),
         (&["ls", "--topic", "nope"][..], "no topic \"nope\""),
         (&["ls", "--due", "someday"][..], "can't read the date"),
-        (&["ls", "--parent", "task-099"][..], "no task task-099"),
+        (&["ls", "--related", "task-099"][..], "no task task-099"),
     ] {
         let run = s.slate(args);
         assert_eq!(run.code(), 1, "{args:?}");
