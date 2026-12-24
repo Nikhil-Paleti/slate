@@ -110,7 +110,7 @@ describe('board', () => {
     unmount(comp);
   });
 
-  it('says on a card what blocks it, and how many of its related tasks are done', async () => {
+  it('says on a card what blocks it, how many of its related tasks are done, and that it repeats', async () => {
     const session = new Session({
       storage: localStorage,
       store: new MemoryStore(),
@@ -124,6 +124,7 @@ describe('board', () => {
     addLink(r, 'a', 'b', 'relates');
     addLink(r, 'a', 'c', 'relates');
     addLink(r, 'd', 'a', 'blocks');
+    r.edit('task', 'b', { repeats: { every: 'week', days: [2] }, missed_on: '2026-12-22', repeat_day: '2026-12-29', do_on: '2026-12-29', estimate: 10 });
     const ui = new Ui(localStorage);
     ui.layout = 'board';
     ui.groupBy = 'status';
@@ -138,6 +139,10 @@ describe('board', () => {
     expect(line.textContent?.trim()).toBe('Blocked by d');
     line.click();
     expect(ui.open).toBe('d');
+    // One that repeats has its icon, and says which turn was missed.
+    const trash = target.querySelector<HTMLElement>('[data-card="b"]')!;
+    expect(trash.querySelector('[aria-label="Every Tuesday"]')).not.toBeNull();
+    expect(trash.textContent).toContain('Missed Dec 22');
     unmount(comp);
     target.remove();
   });

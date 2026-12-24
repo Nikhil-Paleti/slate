@@ -102,6 +102,32 @@ describe('list screen', () => {
     target.remove();
   });
 
+  it('marks a task that repeats, and says which turn was missed', async () => {
+    const view = window as unknown as { happyDOM: { setViewport(v: { width: number; height: number }): void } };
+    for (const width of [1024, 1600]) {
+      view.happyDOM.setViewport({ width, height: 900 });
+      const s = await screen();
+      const r = s.session.replica;
+      r.edit('task', 'i1', { repeats: { every: 'week', days: [2] }, repeat_day: '2026-12-29', do_on: '2026-12-29', estimate: 10 });
+      const target = document.createElement('div');
+      document.body.append(target);
+      const list = mount(TaskList, { target, props: { screen: s } });
+      flushSync();
+      const row = () => target.querySelector<HTMLElement>('[data-task="i1"]')!;
+      expect(row().querySelector('[aria-label="Every Tuesday"]')).not.toBeNull();
+      expect(row().textContent).not.toContain('Missed');
+      r.edit('task', 'i1', { missed_on: '2026-12-22' });
+      flushSync();
+      expect(row().textContent).toContain('Missed Dec 22');
+      r.edit('task', 'i1', { repeats: null });
+      flushSync();
+      expect(row().querySelector('[aria-label="Every Tuesday"]')).toBeNull();
+      unmount(list);
+      target.remove();
+    }
+    view.happyDOM.setViewport({ width: 1024, height: 768 });
+  });
+
   it('shows a header button\'s key in a tooltip, with the side bar open too', async () => {
     const s = await screen();
     setOpenIn(s.session.replica, 'side');

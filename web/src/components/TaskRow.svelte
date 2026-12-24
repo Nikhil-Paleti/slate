@@ -61,10 +61,11 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { Button, ColumnRow, ListRow, PriorityIcon } from 'mica';
+  import { Button, ColumnRow, Icon, ListRow, PriorityIcon } from 'mica';
   import type { Label } from '../lib/types';
   import { titleOf } from '../lib/names';
   import { needsPlan, planSpan } from '../lib/plan';
+  import { isRepeating, missedText, repeatText } from '../lib/repeat';
   import { clockLabel, dueLabel, isClosed, planLabel, spanLabel, type Progress } from '../lib/view';
   import BlockedLine from './BlockedLine.svelte';
   import CardIcon from './CardIcon.svelte';
@@ -135,6 +136,7 @@
   const planned = $derived(planSpan(task));
   const due = $derived(note ? null : dueLabel(task, now));
   const on = $derived(note ? null : planLabel(task, planned, now));
+  const missed = $derived(missedText(task));
   const several = $derived(!!planned && planned.to > planned.from);
 
   function open() {
@@ -166,8 +168,17 @@
   {/if}
 {/snippet}
 
+{#snippet title()}
+  {#if isRepeating(task)}<span class="repeats"><span class="name">{name}</span><Icon name="repeat" size="sm" label={repeatText(task.repeats)} /></span>{:else}{name}{/if}
+{/snippet}
+
 {#snippet inTheWay()}
   {#if blockers.length}<BlockedLine {blockers} onopen={(task) => onopenblocker?.(task)} />{/if}
+{/snippet}
+
+<!-- Under the title: what's in its way, or the turn it took the place of. -->
+{#snippet under()}
+  {#if blockers.length}{@render inTheWay()}{:else}{missed}{/if}
 {/snippet}
 
 <!-- A day's row: the title, and under it when, what and where. -->
@@ -175,6 +186,7 @@
   {@render inTheWay()}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
+    {#if missed}<span class="when">{missed}</span>{/if}
     {#if planned && several}<span class="when">{spanLabel(planned)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
     {#if home}<span class="place">{home}</span>{/if}
@@ -203,7 +215,7 @@
 {#snippet cell(column: ListColumn)}
   {#if column.id === 'priority'}{#if !note}<PriorityIcon priority={task.priority} />{/if}
   {:else if column.id === 'status'}<CardIcon {task} />
-  {:else if column.id === 'title'}{name}
+  {:else if column.id === 'title'}{@render title()}
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
   {:else if column.id === 'related'}{#if related}<RelatedCount progress={related} />{/if}
@@ -226,7 +238,7 @@
     current={selected}
     muted={isClosed(task)}
     onclick={open}
-    description={blockers.length ? inTheWay : undefined}
+    description={blockers.length || missed ? under : undefined}
   />
 {:else}
   <ListRow
@@ -239,11 +251,11 @@
     onclick={open}
     leading={lead}
     end={day ? undefined : tail}
-    description={day ? dayLine : blockers.length ? inTheWay : undefined}
+    description={day ? dayLine : blockers.length || missed ? under : undefined}
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >
-    {name}
+    {@render title()}
   </ListRow>
 {/if}
 
@@ -252,6 +264,20 @@
   .gap {
     flex: none;
     width: var(--mica-icon-lg);
+  }
+
+  /* A long title is cut short before its icon is. */
+  .repeats {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+    max-width: 100%;
+  }
+
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .labels {
