@@ -4,6 +4,7 @@ import { toISODate } from 'mica';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
+import { labelColor } from '../lib/quickadd';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
@@ -239,11 +240,31 @@ describe('task panel', () => {
     flushSync();
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!);
     expect(session.replica.tasks.get('i1')!.labels).toEqual(['perf']);
-    expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
 
     target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
     flushSync();
     expect(session.replica.tasks.get('i1')!.labels).toEqual([]);
+    unmount(comp);
+  });
+
+  it('makes a label by typing its name', async () => {
+    const { target, session, screen, comp } = await setup();
+    const type = (text: string) => {
+      const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
+      add.click();
+      add.value = text;
+      add.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!);
+    };
+    const names = () => screen.labelsOf(session.replica.tasks.get('i1')!).map((l) => l.name);
+    type('errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels.find((l) => l.name === 'errand')!.color).toBe(labelColor('errand'));
+    // One it has already isn't made twice.
+    type('Errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels).toHaveLength(2);
     unmount(comp);
   });
 
