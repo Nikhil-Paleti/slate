@@ -52,10 +52,12 @@
   ]);
 
   const labels = $derived(screen.labels);
-  const unusedLabels = $derived(
-    labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
-  );
-  let labelPick = $state<string | undefined>();
+  /** The labels it doesn't have, then the way to rename and delete them. */
+  const labelOptions = $derived([
+    ...labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id as string | null, label: l.name })),
+    ...(labels.length ? [{ value: null, label: 'Edit labels…', keywords: 'rename delete' }] : []),
+  ]);
+  let labelPick = $state<string | null | undefined>();
 
   function chooseSpaces() {
     // The box looks the card up.
@@ -69,8 +71,9 @@
     ui.say(`Took it out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
   }
 
-  function addLabel(id: string) {
-    act.toggleLabel(replica, task, id);
+  function pickLabel(id: string | null) {
+    if (id) act.toggleLabel(replica, task, id);
+    else ui.ask = { kind: 'labels' };
     labelPick = undefined;
   }
 </script>
@@ -215,11 +218,11 @@
         label="Add label"
         placeholder="Add label"
         class="add-label"
-        options={unusedLabels}
+        options={labelOptions}
         bind:value={labelPick}
-        onchange={addLabel}
+        onchange={pickLabel}
         oncreate={(name) => addLabelNamed(replica, task, name)}
-        labels={{ empty: labels.length ? 'Type a name to make one' : 'No labels yet. Type a name to make one' }}
+        labels={{ empty: 'No labels yet. Type a name to make one' }}
       />
     {/snippet}
   </Field>
