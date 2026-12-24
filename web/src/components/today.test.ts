@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
+import { addLink } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -91,6 +92,16 @@ describe('Today', () => {
     expect(button('Move to tomorrow')).toBeUndefined();
     expect(r.tasks.get('shed')).toMatchObject({ do_on: '2020-01-01', do_until: tomorrow });
     expect(r.tasks.get('beds')).toMatchObject({ do_on: now, do_until: tomorrow });
+  });
+
+  it('names what is in the way of a task, on a computer', async () => {
+    const wide = await setup();
+    addLink(wide.r, 'now', 'soon', 'blocked_by');
+    flushSync();
+    const line = wide.target.querySelector<HTMLElement>('[data-task="now"] .mica-parent-line')!;
+    expect(line.textContent?.trim()).toBe('Blocked by Paint the fence');
+    line.click();
+    expect(wide.ui.open).toBe('soon');
   });
 
   it('says how many tasks need a plan, and shows them in the Inbox', async () => {

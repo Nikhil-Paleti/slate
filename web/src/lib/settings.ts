@@ -3,8 +3,7 @@
 // feature that needs it asks him to. Some are exceptions: weeks start on
 // Monday until he picks a day, tasks open as a full page until he picks the
 // side bar, topics and spaces open on their canvas until he picks a view,
-// subtasks start folded until he turns that off, and the app is blue until he
-// picks a color.
+// and the app is blue until he picks a color.
 
 import type { Accent } from 'mica';
 import type { Replica } from './replica.svelte';
@@ -86,16 +85,6 @@ export function openInOf(r: Replica): OpenIn {
 /** Sets how a task or note opens. */
 export function setOpenIn(r: Replica, how: OpenIn): void {
   if ((settingsOf(r).open_in ?? null) !== how) r.edit('setting', SETTINGS_ID, { open_in: how });
-}
-
-/** Whether subtasks show in a list or on a card without opening their task there first: off until he turns it on. */
-export function expandSubtasksOf(r: Replica): boolean {
-  return settingsOf(r).expand_subtasks === true;
-}
-
-/** Sets whether subtasks start expanded. */
-export function setExpandSubtasks(r: Replica, on: boolean): void {
-  if (expandSubtasksOf(r) !== on) r.edit('setting', SETTINGS_ID, { expand_subtasks: on });
 }
 
 /** The view a topic opens in until he switches it there: the canvas until he picks one. */

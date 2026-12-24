@@ -85,11 +85,13 @@ owner when you don't know them, and don't make them up. A task with no status is
 something to keep that isn't a step to do yet, like a link, an idea or a course. Make one with \
 create_task and status none, which needs no plan, find them with list_tasks and kind note, and \
 give one a status, an estimate and a day with update_task once it becomes work. Notes take no \
-time or subtasks, and task lists and counts skip them. A description can show pictures: add_file \
+time, and task lists and counts skip them. A description can show pictures: add_file \
 adds one, and get_file shows you the one behind slate-file:ID. create_task refuses a near duplicate of an open \
 task and names it, so you rarely need to search first. For more than one change, use batch: up to \
 50 steps in one call, all or nothing. Any task can hold a checklist (like a shopping list): add to \
-it with add_checklist_items and tick items with update_checklist_item. Spaces (list_spaces) are \
+it with add_checklist_items and tick items with update_checklist_item. Two tasks or notes can be \
+related, or one task can block another (related_to and blocked_by): there are no subtasks, so \
+work that takes several tasks is tasks related to each other. Spaces (list_spaces) are \
 what the owner keeps apart or keeps coming back to, like work, cooking or a language; any number \
 can be active. A task can be in one topic and in any number of spaces, or in none (list_tasks with \
 no_space true); a topic is in at least one space, and its tasks are in all of the topic's spaces. \
@@ -184,7 +186,7 @@ pub(crate) mod test {
                 planned(&name, &mut step["args"]);
             }
         }
-        let says = ["estimate", "estimate_minutes", "do_on", "do_at", "parent"]
+        let says = ["estimate", "estimate_minutes", "do_on", "do_at"]
             .iter()
             .any(|k| args.get(k).is_some());
         let note = args["kind"] == "note" || args["status"] == "none";

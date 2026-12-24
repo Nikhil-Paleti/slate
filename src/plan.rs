@@ -1,6 +1,6 @@
 //! A task's plan: how long it should take (`estimate`) and the day he means
 //! to do it (`do_on`). A new task gets both, and so does a note that becomes
-//! one. A subtask needs neither: it's part of its parent's plan.
+//! one.
 //!
 //! Only the API and the tools ask for it, never sync, so nothing made on a
 //! device is lost. A task without a plan, from before this or from such a
@@ -27,14 +27,13 @@ pub struct Plan {
     status: Option<String>,
     estimate: bool,
     day: bool,
-    subtask: bool,
 }
 
 /// SQL that is true for open work with no estimate or no day: `t` is a
 /// `tasks` alias.
 pub fn missing_sql(t: &str) -> String {
     format!(
-        "({t}.status IN ('backlog', 'todo', 'in_progress') AND {t}.parent_id IS NULL
+        "({t}.status IN ('backlog', 'todo', 'in_progress')
           AND ({t}.estimate IS NULL OR {t}.do_on IS NULL))"
     )
 }
@@ -44,8 +43,7 @@ pub fn is_missing(task: &Value) -> bool {
     matches!(
         task["status"].as_str(),
         Some("backlog" | "todo" | "in_progress")
-    ) && task["parent_id"].is_null()
-        && (task["estimate"].is_null() || task["do_on"].is_null())
+    ) && (task["estimate"].is_null() || task["do_on"].is_null())
 }
 
 /// SQL for the last day of a task that takes several, or null: `t` is a
@@ -106,8 +104,7 @@ pub fn check_days(c: &Connection, id: &str) -> anyhow::Result<()> {
 impl Plan {
     pub fn of(c: &Connection, id: &str) -> rusqlite::Result<Option<Self>> {
         c.prepare_cached(
-            "SELECT short_id, status, estimate IS NOT NULL, do_on IS NOT NULL,
-                    parent_id IS NOT NULL
+            "SELECT short_id, status, estimate IS NOT NULL, do_on IS NOT NULL
              FROM tasks WHERE id = ?1",
         )?
         .query_row([id], |r| {
@@ -116,7 +113,6 @@ impl Plan {
                 status: r.get(1)?,
                 estimate: r.get(2)?,
                 day: r.get(3)?,
-                subtask: r.get(4)?,
             })
         })
         .optional()
@@ -140,7 +136,7 @@ pub fn check(c: &Connection, id: &str, before: Option<&Plan>) -> anyhow::Result<
     let Some(now) = Plan::of(c, id)? else {
         return Ok(());
     };
-    if !now.open() || now.subtask || now.whole() {
+    if !now.open() || now.whole() {
         return Ok(());
     }
     let status = now.status.as_deref().unwrap_or_default();
@@ -213,9 +209,8 @@ mod tests {
         let plan = json!({"id": "a", "title": "x", "estimate": 30, "do_on": "2026-12-24"});
         let (_, out) = send(&app, None, plan).await;
         assert_eq!(out["status"], "todo");
-        // What needs none: a subtask, a note, and work that's over.
+        // What needs none: a note, and work that's over.
         for body in [
-            json!({"title": "x", "parent_id": "a", "status": "todo"}),
             json!({"title": "x", "status": null}),
             json!({"title": "x", "status": "done"}),
         ] {

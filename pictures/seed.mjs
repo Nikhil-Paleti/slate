@@ -24,7 +24,7 @@ const labels = [
 
 const tasks = [
   { id: 'gate', title: 'Rehang the garden gate', spaces: ['home', 'garden'], status: 'in_progress', priority: 1, due: '2026-05-15', do_on: '2026-05-13', do_at: '10:30', estimate: 90, labels: ['errand'], description: 'It drags on the left side. The hinge is **bent**.\n\n- Lift it off\n- Straighten the post' },
-  { id: 'hinge', title: 'Buy a new hinge', parent_id: 'gate', status: 'todo', estimate: 30 },
+  { id: 'hinge', title: 'Buy a new hinge', parent_id: 'gate', status: 'todo', do_on: '2026-05-14', estimate: 30 },
   { id: 'plan', title: 'Draw the shed to scale', topic_id: 'shed', status: 'in_progress', priority: 2, due: '2026-05-13', do_on: '2026-05-13', do_at: '14:00', estimate: 60 },
   { id: 'wood', title: 'Order the timber', topic_id: 'shed', status: 'todo', priority: 1, due: '2026-05-16', estimate: 45 },
   { id: 'base', title: 'Lay the base', topic_id: 'shed', status: 'backlog' },

@@ -240,8 +240,7 @@ pub fn priority_number(given: &str) -> Result<i64, ToolError> {
 
 impl Names {
     /// A task as agents see it: names instead of ids, its short id as `id`.
-    /// `parent` is the parent's short id, looked up by the caller.
-    pub fn task(&self, i: &Value, parent: Option<&str>, full: bool) -> Value {
+    pub fn task(&self, i: &Value, full: bool) -> Value {
         let ids = |v: &Value| -> Vec<String> {
             v.as_array()
                 .into_iter()
@@ -292,24 +291,13 @@ impl Names {
                 o.insert("do_at".into(), i["do_at"].clone());
             }
         }
-        if let Some(parent) = parent {
-            o.insert("parent".into(), json!(parent));
-        }
-        if i["subtasks"]["total"].as_i64().unwrap_or(0) > 0 {
-            o.insert("subtasks".into(), i["subtasks"].clone());
-        }
         if i["checklist"]["total"].as_i64().unwrap_or(0) > 0 {
             o.insert("checklist".into(), i["checklist"].clone());
         }
-        let total = i["time"]["total_ms"].as_i64().unwrap_or(0);
-        if total > 0 {
-            let min = |ms: i64| (ms + 30_000) / 60_000;
-            let own = i["time"]["own_ms"].as_i64().unwrap_or(0);
-            let mut time = json!({ "minutes": min(own) });
-            if total != own {
-                time["with_subtasks"] = json!(min(total));
-            }
-            o.insert("time".into(), time);
+        let spent = i["time"]["own_ms"].as_i64().unwrap_or(0);
+        if spent > 0 {
+            let minutes = (spent + 30_000) / 60_000;
+            o.insert("time".into(), json!({ "minutes": minutes }));
         }
         if full {
             o.insert("description".into(), i["description"].clone());
