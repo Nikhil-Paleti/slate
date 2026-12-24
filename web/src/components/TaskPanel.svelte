@@ -23,8 +23,8 @@
   /** The panel closes itself (Escape, the scrim, its close button); the task goes once it has gone. */
   let open = $state(true);
 
-  // The panel takes focus when it opens; moving to another task (its
-  // parent, a subtask) puts focus back on it, so Escape and the screen
+  // The panel takes focus when it opens; moving to another task (one
+  // it's related to) puts focus back on it, so Escape and the screen
   // reader land here. Beside the list it leaves focus on the list. A change
   // to the same task leaves focus where it is.
   const id = $derived(task.id);

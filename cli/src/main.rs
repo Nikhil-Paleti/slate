@@ -147,7 +147,7 @@ enum Command {
         tasks: Vec<String>,
     },
     /// Archive tasks or notes: they leave lists but stay editable and
-    /// searchable. Their subtasks go with them.
+    /// searchable.
     Archive {
         /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
