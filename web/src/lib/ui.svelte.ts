@@ -17,9 +17,9 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 export type Layout = TopicView;
 /** A page's view in the bar's switch. */
 export type View = Layout;
-/** Today, upcoming, the calendar, tasks (the Inbox or one topic), habits, the spaces with their topics, one space, the topics still to sort, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
-const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
+/** Today, upcoming, the calendar, tasks (the Inbox or one topic), every note, habits, the spaces with their topics, one space, the topics still to sort, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'notes' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'notes', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
 export type SettingsSection = 'tasks' | 'spaces' | 'day' | 'theme' | 'archive' | 'pictures' | 'device';
 const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'spaces', 'day', 'theme', 'archive', 'pictures', 'device'];
@@ -444,6 +444,14 @@ export class Ui {
   showArchive(): void {
     this.#uncover();
     this.page = 'archive';
+    this.topic = null;
+    this.save();
+  }
+
+  /** Every note, from every space and topic, in his own order. */
+  showNotes(): void {
+    this.#uncover();
+    this.page = 'notes';
     this.topic = null;
     this.save();
   }

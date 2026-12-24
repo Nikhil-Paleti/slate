@@ -177,6 +177,7 @@ export function commands(screen: Screen, newCard: (text: string) => void, query 
   go({ id: 'habits', label: 'Go to Habits', run: () => ui.showHabits() });
   go({ id: 'spaces', label: 'Go to Spaces', run: () => ui.showSpaces() });
   go({ id: 'archive', label: 'Go to Archive', run: () => ui.showArchive() });
+  go({ id: 'notes', label: 'Go to Notes', run: () => ui.showNotes() });
   go({ id: 'review', label: 'Go to Review', run: () => ui.showReview() });
   for (const i of screen.spaces)
     go({

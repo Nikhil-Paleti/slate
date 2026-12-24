@@ -87,8 +87,15 @@ export const schema = new Schema({
       group: 'block',
       code: true,
       defining: true,
-      parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
-      toDOM: () => ['pre', ['code', { spellcheck: 'false' }, 0]],
+      parseDOM: [
+        {
+          tag: 'pre',
+          preserveWhitespace: 'full',
+          getAttrs: ({ dataset: { info = '', dollars } }) => ({ info: info.split('\n')[0]!.trim(), dollars: info === 'math' && (dollars === 'line' || dollars === 'lines') ? dollars : null }),
+        },
+      ],
+      // Copied, it keeps its language.
+      toDOM: ({ attrs: { info, dollars } }) => ['pre', { ...(info && { 'data-info': info as string }), ...(dollars && { 'data-dollars': dollars as string }) }, ['code', { spellcheck: 'false' }, 0]],
     },
     horizontal_rule: { group: 'block', parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr'] },
     table: {

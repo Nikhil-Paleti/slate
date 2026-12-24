@@ -128,7 +128,7 @@ pub fn hours(
             out
         })
         .collect();
-    let busy = |who: usize| -> Value {
+    let busy = |who: &[usize]| -> Value {
         let mut out = json!({"all": busiest(&rows, who, &[0, 1, 2])});
         for (n, k) in KINDS.iter().enumerate() {
             out[*k] = busiest(&rows, who, &[n]);
@@ -139,15 +139,20 @@ pub fn hours(
         "by": if by_day { "day" } else { "weekday" },
         "first_hour": DAY_ENDS_HOUR,
         "rows": list,
-        "busiest": {"you": busy(0), "agents": busy(1)},
+        "busiest": {"both": busy(&[0, 1]), "you": busy(&[0]), "agents": busy(&[1])},
     })
 }
 
 /// The busiest day (`row`, or null when two tie) and hours (`from` up to
-/// `to`, on the clock), with the share of all changes in those hours. Null
-/// when there are too few to say.
-fn busiest(rows: &[Row], who: usize, kinds: &[usize]) -> Value {
-    let hour = |r: &Row, h: usize| kinds.iter().map(|k| r.counts[who][*k][h]).sum::<i64>();
+/// `to`, on the clock), with the share of all changes in those hours, for
+/// his changes, his agents' or both (`who`). Null when there are too few to
+/// say.
+fn busiest(rows: &[Row], who: &[usize], kinds: &[usize]) -> Value {
+    let hour = |r: &Row, h: usize| {
+        who.iter()
+            .flat_map(|w| kinds.iter().map(move |k| r.counts[*w][*k][h]))
+            .sum::<i64>()
+    };
     let by_hour: Vec<i64> = (0..24)
         .map(|h| rows.iter().map(|r| hour(r, h)).sum())
         .collect();

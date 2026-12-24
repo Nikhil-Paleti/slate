@@ -16,7 +16,6 @@ function expected(html: string): string {
     .replace(/<img src="([^"]*)" alt="([^"]*)"( title="[^"]*")? \/>/g, (_, to: string, alt: string, title = '') => `<a href="${page(to)}"${title}>${alt || page(to)}</a>`)
     .replace(/<br \/>\n?/g, '\n')
     .replace(/<hr \/>/g, '<hr>')
-    .replace(/<code class="[^"]*">/g, '<code>')
     .split(/(<pre>[\s\S]*?<\/pre>)/)
     .map((part) =>
       part.startsWith('<pre>')

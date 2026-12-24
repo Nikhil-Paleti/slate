@@ -119,7 +119,7 @@ describe('sidebar', () => {
       ...[...s.querySelectorAll('.mica-nav-item-label')].map((l) => l.textContent),
     ]);
     expect(sections).toEqual([
-      ['Plan', 'Inbox', 'Today', 'Upcoming', 'Calendar'],
+      ['Plan', 'Inbox', 'Notes', 'Today', 'Upcoming', 'Calendar'],
       ['Track', 'Habits', 'Review'],
       ['Spaces', '1 topic to sort'],
     ]);

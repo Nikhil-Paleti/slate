@@ -4,7 +4,7 @@
   // they were. It's a table underneath, so a screen reader reads the numbers.
   // mica has no such grid yet; its colors are mica's, as its YearGrid's are.
   import { Tooltip } from 'mica';
-  import { countOf, fullDayText, hourText, rowName, rowText, type HourRow, type Kind, type Who } from '../lib/look-back';
+  import { countOf, fullDayText, inHour, hourText, rowName, rowText, type HourRow, type Kind, type Who } from '../lib/look-back';
   import { formatLength } from '../lib/time';
 
   let { rows, who, kind, firstHour }: { rows: HourRow[]; who: Who; kind: Kind | 'all'; firstHour: number } = $props();
@@ -14,7 +14,7 @@
   const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
   const shown = $derived(kind === 'all' ? KINDS : [kind]);
-  const cells = $derived(rows.map((r) => HOURS.map((h) => shown.reduce((n, k) => n + (r[who][k][h] ?? 0), 0))));
+  const cells = $derived(rows.map((r) => HOURS.map((h) => shown.reduce((n, k) => n + inHour(r, who, k, h), 0))));
   const most = $derived(Math.max(1, ...cells.flat()));
 
   /** The square the keyboard is on, `[row, hour]`. */
@@ -25,7 +25,7 @@
 
   function says(r: number, h: number): string {
     const row = rows[r]!;
-    const parts = shown.filter((k) => row[who][k][h]).map((k) => `${row[who][k][h]} ${k}`);
+    const parts = shown.filter((k) => inHour(row, who, k, h)).map((k) => `${inHour(row, who, k, h)} ${k}`);
     const day = row.day ? fullDayText(row.day) : rowName(row, rows);
     return `${day}, ${hourText(h + firstHour)} to ${hourText(h + firstHour + 1)}: ${parts.join(', ') || 'nothing'}`;
   }

@@ -222,7 +222,8 @@ tool all show its numbers (`src/review`). Archived work counts.
   with its `done`, its time, and 24 counts from 4 AM on of what was
   `created`, `updated` and `finished`, tasks and notes alike, for `you` and
   for `agents`. `busiest` has the row and the three hours with the most
-  changes, for each of those and for all; null under 8 changes. Weekdays go
+  changes, for each of those and for all, for `you`, `agents` and `both`
+  together; null under 8 changes. Weekdays go
   by their average day.
 - `agents`: what each one created, updated and finished.
 - `changes_since` (Unix ms): updates and plans are known from then on.
