@@ -4,33 +4,24 @@
   // side bar it is one column. As a page the text has a column of its own
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
-  // Every property edits in place and syncs as it changes.
-  import { Badge, Button, Card, Combobox, DateField, Field, Icon, ListGroup, ListRow, PriorityIcon, RelativeTime, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
+  import { Button, Card, Icon, ListGroup, ListRow, RelativeTime, Sheet, TextField } from 'mica';
   import { tick, untrack } from 'svelte';
   import * as act from '../lib/actions';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
-  import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
   import { titleOf } from '../lib/names';
-  import { planSpan } from '../lib/plan';
-  import { changeStatus, planning } from '../lib/planning.svelte';
-  import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
-  import {
-    PRIORITY_NAMES,
-    PRIORITY_ORDER,
-    STATUS_NAMES,
-    agentEditText,
-    isClosed,
-    oneLine,
-    today,
-  } from '../lib/view';
+  import { planning } from '../lib/planning.svelte';
+  import { isNote, type Task } from '../lib/types';
+  import { agentEditText, oneLine } from '../lib/view';
   import BlockedLine from './BlockedLine.svelte';
   import Checklist from './Checklist.svelte';
-  import Relations from './Relations.svelte';
-  import EstimateField from './EstimateField.svelte';
+  import Details from './Details.svelte';
   import PageText from './PageText.svelte';
   import PlanBox from './PlanBox.svelte';
+  import PriorityPick from './PriorityPick.svelte';
+  import Relations from './Relations.svelte';
+  import StatusPick from './StatusPick.svelte';
   import TimeTracker from './TimeTracker.svelte';
 
   let {
@@ -54,7 +45,6 @@
 
   /** The new card, while this is its page: its title fills in its fields, and a note shows what makes it a task. */
   const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
-  const topic = $derived(screen.topicOf(task));
   /** What's in its way, named under its title. */
   const blockers = $derived(screen.blockersOf(task));
   /** The server's list of what agents changed here, once it has come. */
@@ -84,23 +74,9 @@
   const marks = $derived(
     agentHistory(task, agentList?.task === task.id ? agentList.list : null, screen.marks.get(task.id) ?? [], replica),
   );
-  const labels = $derived(screen.labels);
-  const unusedLabels = $derived(
-    labels.filter((l) => !task.labels.includes(l.id)).map((l) => ({ value: l.id, label: l.name })),
-  );
 
   const note = $derived(isNote(task));
-  /** No status makes it a note. */
-  const statusOptions = $derived([
-    ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
-    { value: null, label: 'No status', hint: 'Note' },
-  ]);
-  /** Counts picks that didn't take: the list is made again after one, or it would keep the pick and not take it twice. */
-  let untaken = $state(0);
-  function pickStatus(status: TaskStatus | null) {
-    replica.makeHeld(task.id);
-    if (!changeStatus(screen, task, status)) untaken++;
-  }
+
   // The box that asks for a plan gives focus back to the status it was picked on.
   $effect(() => {
     if (planning.asked?.id !== task.id) return;
@@ -109,61 +85,13 @@
         if (document.activeElement === document.body) ref?.querySelector<HTMLElement>('#p-status')?.focus();
       });
   });
-  const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
-  /** Open work has an estimate and a day, so they can be changed but not taken away. */
-  const keepsPlan = $derived(!note && !isClosed(task));
-
-  /** Its last day, when it takes several: then it's late only after that one. */
-  const lastDay = $derived.by(() => {
-    const span = planSpan(task);
-    return span && span.to > span.from ? span.to : undefined;
-  });
-
-  function setDay(day: string | null) {
-    if (day === null && keepsPlan) return ui.say('A task needs a day. To drop the plan, set its status to No status.');
-    act.setDoOn(replica, task, day);
-    fresh?.planned();
-  }
-
-  /** A new card can go in a closed topic too, after the open ones. */
-  const closedTopics = $derived(fresh ? screen.closedTopics : []);
-
-  /** The spaces it's in through its topic, which only the topic changes, then the ones added by hand. */
-  const theirs = $derived(topic ? topicSpaces(topic, replica) : []);
-  const added = $derived(addedSpaces(task, replica));
-  const topicOptions = $derived([
-    { value: null as string | null, label: 'None' },
-    ...screen
-      .topicsFor(task)
-      .filter((p) => !closedTopics.includes(p))
-      .map((p) => ({ value: p.id as string | null, label: p.name })),
-    ...closedTopics.map((p) => ({ value: p.id as string | null, label: p.name, hint: 'Closed' })),
-  ]);
 
   let detailsOpen = $state(false);
-  let labelPick = $state<string | undefined>();
 
   /** `id` because the last of it can be saved as another task takes its place. */
   function saveDescription(text: string, id: string) {
     const it = task.id === id ? task : replica.tasks.get(id);
     if (it) act.describe(replica, it, text);
-  }
-
-  function chooseSpaces() {
-    // The box looks the card up.
-    replica.makeHeld(task.id);
-    ui.ask = { kind: 'task-spaces', id: task.id };
-  }
-
-  /** Takes it out of a space it was put in by hand. */
-  function leave(space: Space) {
-    const id = task.id;
-    ui.say(`Took it out of ${space.name}`, replica.withUndo(() => removeSpace(replica, 'task', id, space.id)));
-  }
-
-  function addLabel(id: string) {
-    act.toggleLabel(replica, task, id);
-    labelPick = undefined;
   }
 
   // Escape in a field leaves the field; anywhere else is for what shows the task.
@@ -177,34 +105,6 @@
     }
   }
 </script>
-
-{#snippet statusPick(id: string)}
-  {#key untaken}
-    <Select
-      {id}
-      size="sm"
-      label="Status"
-      options={statusOptions}
-      value={task.status}
-      onchange={pickStatus}
-    >
-      {#snippet icon(o)}{#if o.value}<StatusIcon status={o.value} label="" />{:else}<Icon name="note" size="lg" />{/if}{/snippet}
-    </Select>
-  {/key}
-{/snippet}
-
-{#snippet priorityPick(id: string)}
-  <Select
-    {id}
-    size="sm"
-    label="Priority"
-    options={priorityOptions}
-    value={task.priority}
-    onchange={(v) => act.setPriority(replica, task, v)}
-  >
-    {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
-  </Select>
-{/snippet}
 
 <!-- What it is: its title and description. -->
 {#snippet words()}
@@ -260,8 +160,8 @@
 
   {#if phone && fresh?.kind !== 'habit'}
     <div class="quick">
-      {@render statusPick('q-status')}
-      {#if !note}{@render priorityPick('q-priority')}{/if}
+      <StatusPick {screen} {task} id="q-status" />
+      {#if !note}<PriorityPick {screen} {task} id="q-priority" />{/if}
       <Button onclick={() => (detailsOpen = true)}>Details</Button>
     </div>
   {/if}
@@ -278,168 +178,6 @@
       />
     {/key}
   </div>
-{/snippet}
-
-<!-- Its properties. -->
-{#snippet details()}
-  <div class="props">
-    <Field label="Status" inline id="p-status">
-      {#snippet children({ id })}
-        {@render statusPick(id)}
-      {/snippet}
-    </Field>
-
-    {#if !note || (fresh && task.priority)}
-      <Field label="Priority" inline id="p-priority">
-        {#snippet children({ id })}
-          {@render priorityPick(id)}
-        {/snippet}
-      </Field>
-    {/if}
-
-    {#if !note || fresh}
-      <Field label="Day" inline id="p-day">
-        {#snippet children({ id })}
-          <div class="when">
-            <DateField
-              {id}
-              size="sm"
-              label="Day"
-              placeholder="Pick a day"
-              weekStart={screen.weekStart}
-              warnPast={!isClosed(task) && !lastDay}
-              bind:value={() => task.do_on ?? undefined, (v) => setDay(v ?? null)}
-            />
-            <TimeField
-              size="sm"
-              label="At"
-              value={task.do_at ?? undefined}
-              onchange={(v) => {
-                act.setDoAt(replica, task, v ?? null, today(screen.now));
-                fresh?.planned();
-              }}
-            />
-          </div>
-        {/snippet}
-      </Field>
-
-      {#if task.do_on}
-        <Field label="Last day" inline id="p-until">
-          {#snippet children({ id })}
-            <DateField
-              {id}
-              size="sm"
-              label="Last day"
-              placeholder="None"
-              weekStart={screen.weekStart}
-              min={task.do_on ?? undefined}
-              warnPast={!isClosed(task)}
-              bind:value={() => lastDay, (v) => act.setDoUntil(replica, task, v ?? null)}
-            />
-          {/snippet}
-        </Field>
-      {/if}
-
-      <Field label="Estimate" inline id="p-estimate">
-        {#snippet children({ id })}
-          <EstimateField
-            {id}
-            placeholder="Add an estimate"
-            clearable={!keepsPlan}
-            value={task.estimate}
-            onchange={(m) => {
-              act.setEstimate(replica, task, m);
-              fresh?.planned();
-            }}
-          />
-        {/snippet}
-      </Field>
-    {/if}
-
-    {#if !note || (fresh && task.due)}
-      <Field label="Due date" inline id="p-due">
-        {#snippet children({ id })}
-          <DateField
-            {id}
-            size="sm"
-            label="Due date"
-            placeholder="None"
-            weekStart={screen.weekStart}
-            value={task.due ?? undefined}
-            warnPast={!isClosed(task)}
-            onchange={(v) => act.setDue(replica, task, v ?? null)}
-          />
-        {/snippet}
-      </Field>
-    {/if}
-
-    <Field label="Topic" inline id="p-topic">
-      {#snippet children({ id })}
-        <Select
-          {id}
-          size="sm"
-          label="Topic"
-          searchable={topicOptions.length > 8}
-          options={topicOptions}
-          value={topic?.id ?? null}
-          onchange={(v) => act.setTopic(replica, task, v)}
-        />
-      {/snippet}
-    </Field>
-
-    <Field
-      label="Spaces"
-      inline
-      mode="group"
-      class="spaces"
-      description={theirs.length ? `The topic ${topic!.name} brings ${theirs.map((a) => a.name).join(' and ')}` : undefined}
-    >
-      {#snippet children()}
-        {#each theirs as space (space.id)}
-          <Badge size="sm" variant="outline">{space.name}</Badge>
-        {/each}
-        {#each added as space (space.id)}
-          <Badge size="sm" variant="outline" removeLabel="Take out of {space.name}" onremove={() => leave(space)}>{space.name}</Badge>
-        {/each}
-        <Button variant="ghost" size="sm" onclick={chooseSpaces}>
-          {theirs.length || added.length ? 'Change' : 'Choose spaces'}
-        </Button>
-      {/snippet}
-    </Field>
-
-    <Field label="Labels" inline mode="group" class="labels">
-      {#snippet children()}
-        {#each screen.labelsOf(task) as label (label.id)}
-          <Badge
-            size="sm"
-            color={label.color || 'gray'}
-            removeLabel="Remove {label.name}"
-            onremove={() => act.toggleLabel(replica, task, label.id)}>{label.name}</Badge
-          >
-        {/each}
-        {#if unusedLabels.length}
-          <Combobox
-            size="sm"
-            label="Add label"
-            placeholder="Add label"
-            class="add-label"
-            options={unusedLabels}
-            bind:value={labelPick}
-            onchange={addLabel}
-          />
-        {:else if !labels.length}
-          <span class="none">No labels yet</span>
-        {/if}
-      {/snippet}
-    </Field>
-  </div>
-
-  {#if fresh}
-    {#if fresh.beside && !fresh.made}<p class="about">It will be linked to {titleOf(fresh.beside)}.</p>{/if}
-    {#if fresh.hint}<p class="about" role="status">{fresh.hint}</p>{/if}
-  {:else if note}
-    <p class="about">This card is a note. Give it a status to make it a task, with an estimate and a day.</p>
-  {/if}
 {/snippet}
 
 <!-- The time on it. -->
@@ -476,7 +214,7 @@
     {#if fresh?.kind === 'habit'}
       <p class="about" role="status">{fresh.hint}</p>
     {:else}
-      {@render details()}
+      <Details {screen} {task} />
       {@render spent()}
       {#if !fresh}{@render history()}{/if}
     {/if}
@@ -515,7 +253,7 @@
     {/if}
   {:else}
     {@render words()}
-    {@render details()}
+    <Details {screen} {task} />
     <Checklist {screen} {task} />
     <Relations {screen} {task} />
     {@render spent()}
@@ -528,15 +266,6 @@
 {/if}
 
 <style>
-  /* The day and the time share a row, and the time drops under the day where the row is too narrow, as on a phone. */
-  .when {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--mica-space-2);
-    min-width: 0;
-  }
-
   /* Holds the labels only screen readers get, so they scroll with the task instead of reaching past the window. */
   .body {
     position: relative;
@@ -622,12 +351,6 @@
     }
   }
 
-  .props {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-2);
-  }
-
   .about {
     margin: 0;
     padding: var(--mica-space-3);
@@ -636,24 +359,5 @@
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
-  }
-
-  .none {
-    color: var(--mica-on-surface-variant);
-  }
-
-  /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
-  .props :global(.labels .mica-field-control),
-  .props :global(.spaces .mica-field-control) {
-    min-height: var(--mica-control-md);
-  }
-
-  /* On a line of its own, its words start near where the spaces do. */
-  .props :global(.spaces .mica-button) {
-    margin-left: calc(-1 * var(--mica-space-2));
-  }
-
-  .props :global(.add-label) {
-    width: 140px;
   }
 </style>

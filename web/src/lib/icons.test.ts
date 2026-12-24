@@ -21,6 +21,7 @@ describe('home-screen icon', () => {
   it('index.html names slate and points iOS at the touch icon', () => {
     const html = file('index.html').toString('utf8');
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png" />');
+    expect(html).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml" />');
     expect(html).toContain('<meta name="apple-mobile-web-app-title" content="slate" />');
     expect(html).toContain('<title>slate</title>');
   });
@@ -49,6 +50,11 @@ describe('home-screen icon', () => {
       const { width, height } = png(path);
       expect([width, height], path).toEqual([size, size]);
     }
+  });
+
+  it('the tab icon has its light colours on the shapes, for a browser that skips its dark style', () => {
+    const svg = file('public/favicon.svg').toString('utf8');
+    expect([...svg.matchAll(/<path[^>]* fill="(#\w+)"/g)].map((m) => m[1])).toEqual(['#0b57d0', '#a8c7fa']);
   });
 
   it('the touch icon and the maskable icon are solid, with no alpha', () => {
