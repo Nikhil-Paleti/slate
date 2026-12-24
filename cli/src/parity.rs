@@ -101,7 +101,7 @@ task.missed_on | - slate notes the turn that was missed
 task.space_id | edit --space
 task.archived_at | archive
 task.position | move --before
-task.notes_position | - comes with a later change
+task.notes_position | move --notes
 task.deleted | rm
 timeentry.task_id | time add <task>
 timeentry.started_at | time add --from

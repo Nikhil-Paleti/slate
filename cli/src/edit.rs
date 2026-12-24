@@ -534,6 +534,11 @@ pub struct MoveArgs {
     /// The task to put it right after.
     #[arg(long, value_name = "TASK")]
     after: Option<String>,
+
+    /// Move a note on the Notes page, which keeps its own order of every
+    /// note, instead of in its topic.
+    #[arg(long)]
+    notes: bool,
 }
 
 /// `slate move`.
@@ -543,6 +548,7 @@ pub fn place(ctx: &Ctx, a: MoveArgs) -> Done {
     let mut args = json!({ "id": id });
     for (way, given) in [("before", &a.before), ("after", &a.after)] {
         if let Some(other) = given {
+            let way = if a.notes { format!("notes_{way}") } else { way.to_owned() };
             args[way] = short(other)?;
         }
     }

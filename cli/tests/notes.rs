@@ -150,3 +150,35 @@ fn an_space_has_its_topics_notes_too() {
         "{out}"
     );
 }
+
+#[test]
+fn all_notes_in_their_own_order() {
+    let s = Server::new();
+    s.space("home", "Home");
+    s.space("garden", "Garden");
+    s.slate(&["topic", "add", "Shed", "-s", "home"]).ok();
+    s.slate(&["note", "add", "-t", "shed", "Roof plan", "Paint"])
+        .ok();
+    s.slate(&["note", "add", "-s", "garden", "Seed list"]).ok();
+    // Newest first until he moves one.
+    let out = s.slate(&["notes"]).ok();
+    assert_eq!(
+        out,
+        "Notes 3\n  task-003 Seed list\n  task-002 Paint  in Shed\n  task-001 Roof plan  in Shed\n"
+    );
+    s.slate(&["move", "task-001", "--before", "task-003", "--notes"])
+        .ok();
+    let json = s.slate(&["notes", "--json"]).json();
+    let ids: Vec<_> = json["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["short_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids, ["task-001", "task-003", "task-002"]);
+    // The topic keeps its own order.
+    let out = s.slate(&["notes", "-t", "shed"]).ok();
+    assert!(out.contains("task-001 Roof plan\n  task-002 Paint"), "{out}");
+    let run = s.slate(&["note", "add", "Loose"]);
+    assert_eq!(run.code(), 1, "{}", run.stderr());
+}
