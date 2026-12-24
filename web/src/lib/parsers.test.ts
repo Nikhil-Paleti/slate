@@ -7,6 +7,7 @@ import { parseDuration } from 'mica';
 import { describe, expect, it } from 'vitest';
 import { between } from './order';
 import { labelColor, parseQuickAdd, readClock } from './quickadd';
+import { dateFrom, nextDate, repeatText, type Repeats } from './repeat';
 
 interface Case {
   text?: string;
@@ -66,5 +67,14 @@ describe('shared parser cases', () => {
 
   it('colours labels', () => {
     for (const c of all.label_colors!) expect(labelColor(c.name as string), JSON.stringify(c)).toBe(want(c, 'color'));
+  });
+
+  it('finds the next date of a repeat', () => {
+    for (const c of all.repeats!) {
+      const [rule, after, next] = [c.rule as Repeats, c.after as string, c.next as string];
+      expect(nextDate(rule, after), JSON.stringify(c)).toBe(next);
+      expect(dateFrom(rule, next), JSON.stringify(c)).toBe(next);
+      expect(repeatText(rule), JSON.stringify(c)).toBe(c.says);
+    }
   });
 });
