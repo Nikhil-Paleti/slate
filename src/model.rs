@@ -5,6 +5,7 @@
 use rusqlite::types::Value as Sql;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use slate_core::repeat::Rule;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -179,6 +180,8 @@ enum Kind {
     Int(i64, i64),
     OptInt(i64, i64),
     Schedule,
+    /// How a task repeats, as `slate_core::repeat` reads it, or null.
+    OptRepeat,
     Icon,
     /// A task's short id, as `slate_core::short_id` writes one.
     ShortId,
@@ -226,6 +229,9 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "do_on") => OptDate,
         (Entity::Task, "do_until") => OptDate,
         (Entity::Task, "do_at") => OptClock,
+        (Entity::Task, "repeats") => OptRepeat,
+        (Entity::Task, "repeat_day") => OptDate,
+        (Entity::Task, "missed_on") => OptDate,
         (Entity::Task, "archived_at") => OptAt,
         (Entity::Habit, "name") => Text(NAME),
         (Entity::Habit, "notes") => Text(MARKDOWN),
@@ -424,6 +430,13 @@ pub fn check(entity: Entity, field: &str, value: &Value, who: Writer) -> Result<
             Some(s) if valid_icon(s) => Ok(Sql::Text(s.to_owned())),
             _ => Err(bad(
                 "an icon name (lowercase letters, digits and -, at most 32), or \"\"",
+            )),
+        },
+        Kind::OptRepeat => match Rule::from_json(value) {
+            Some(rule) => Ok(Sql::Text(rule.to_json().to_string())),
+            None if value.is_null() => Ok(Sql::Null),
+            None => Err(bad(
+                r#"{"every":"week","days":[1,3]} (Monday = 1), {"every":"month","day":31}, {"every":"year","month":4,"day":15} or null"#,
             )),
         },
         Kind::Schedule => match valid_schedule(value) {

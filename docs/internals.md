@@ -29,6 +29,14 @@ note is a task with no status.
   late only after the last. A `do_until` that isn't after `do_on` means nothing, and the
   API shows it as null. Moving `do_on` alone moves `do_until` along with it;
   the API refuses a last day before the first, and sync takes it.
+  `repeats` is how a task comes back, or null: `{"every":"week","days":[2]}`
+  (Monday = 1), `{"every":"month","day":31}` (the last day of a shorter
+  month) or `{"every":"year","month":4,"day":15}`. Each turn is a task of its
+  own and stands for one date, `repeat_day`, wherever its `do_on` is moved.
+  Give the API `repeats` alone: it sets `repeat_day`, and moves `do_on` to the
+  first of the rule's dates. `missed_on` is the turn it took the place of,
+  when that was missed, and `next_on` (read only) the next turn's date. On a
+  note a rule means nothing until it's a task.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.
 - **Notes**: a task with no status, for a link, idea or reference. It

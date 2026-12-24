@@ -38,7 +38,7 @@ import {
 const TRACKED: ReadonlySet<Entity> = new Set(['task', 'topic']);
 
 /** Fields slate fills in, never shown as an agent's edit. */
-const SERVER_FIELDS = new Set(['short_id', 'old_id', 'agent']);
+const SERVER_FIELDS = new Set(['short_id', 'old_id', 'agent', 'repeat_day', 'missed_on']);
 /** The server refuses stamps further ahead of its clock than this. */
 const MAX_LEAD_MS = 5 * 60 * 1000;
 

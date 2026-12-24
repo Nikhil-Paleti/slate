@@ -338,6 +338,7 @@ const FIELD_NAMES: Record<string, string> = {
   do_on: 'Day',
   do_until: 'Last day',
   do_at: 'Time',
+  repeats: 'Repeats',
   estimate: 'Estimate',
   space_id: 'Space',
   topic_id: 'Topic',

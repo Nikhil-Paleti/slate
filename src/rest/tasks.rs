@@ -41,6 +41,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
            {own} AS own_ms,
            i.space_id, i.estimate, i.do_on, {until} AS do_until, i.do_at,
+           i.repeats, i.repeat_day, i.missed_on,
            i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
     WHERE i.deleted = 0"
@@ -52,7 +53,8 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
 pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
     let labels: String = r.get("labels")?;
     let own_ms: i64 = r.get("own_ms")?;
-    Ok(json!({
+    let repeats: Option<String> = r.get("repeats")?;
+    let mut task = json!({
         "id": r.get::<_, String>("id")?,
         "short_id": r.get::<_, Option<String>>("short_id")?,
         "old_id": r.get::<_, Option<String>>("old_id")?,
@@ -81,6 +83,9 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "do_on": r.get::<_, Option<String>>("do_on")?,
         "do_until": r.get::<_, Option<String>>("do_until")?,
         "do_at": r.get::<_, Option<String>>("do_at")?,
+        "repeats": repeats.and_then(|t| serde_json::from_str::<Value>(&t).ok()),
+        "repeat_day": r.get::<_, Option<String>>("repeat_day")?,
+        "missed_on": r.get::<_, Option<String>>("missed_on")?,
         "archived_at": r.get::<_, Option<i64>>("archived_at")?,
         "closed_at": r.get::<_, Option<i64>>("closed_at")?,
         "archived": r.get::<_, bool>("archived")?,
@@ -88,7 +93,9 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         // reads them.
         "parent_id": null,
         "subtasks": { "total": 0, "done": 0 },
-    }))
+    });
+    task["next_on"] = json!(crate::repeats::next_of(&task));
+    Ok(task)
 }
 
 // Every sort ends on when the task was made and its id, so ties come back
