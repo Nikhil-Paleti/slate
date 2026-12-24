@@ -42,7 +42,7 @@ function replica() {
   r.edit('task', 'a', { topic_id: 'p', title: 'Read the paper', status: null });
   r.edit('task', 'b', { topic_id: 'p', title: 'Try it', status: 'todo' });
   r.edit('task', 'c', { topic_id: 'p', title: 'Shipped', status: 'done' });
-  r.edit('task', 'd', { topic_id: 'p', title: 'A step', parent_id: 'b', status: 'todo' });
+  r.edit('task', 'd', { topic_id: 'p', title: 'A step', status: 'todo' });
   r.edit('task', 'e', { topic_id: 'q', title: 'Elsewhere', status: 'todo' });
   return r;
 }
@@ -123,38 +123,22 @@ describe('canvas', () => {
     expect(lines()).toEqual(['l4']);
   });
 
-  it('lists all the work homed here, done too, each subtask after its parent', () => {
-    expect(homedOn(replica(), home).map((t) => t.id)).toEqual(['a', 'b', 'd', 'c']);
+  it('lists all the work homed here, done too', () => {
+    expect(homedOn(replica(), home).map((t) => t.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('puts all the work homed here on the canvas, subtasks under their parent', () => {
+  it('puts all the work homed here on the canvas', () => {
     const r = replica();
     place(r, home, 'b', { x: 0, y: 0, ...CARD });
-    expect(placeHomed(r, home)).toEqual(['a', 'd', 'c']);
+    expect(placeHomed(r, home)).toEqual(['a', 'c', 'd']);
     const at = new Map(cardsOn(r, 'canvas_p').map((c) => [c.task.id, c.rect]));
     expect([...at.keys()].sort()).toEqual(['a', 'b', 'c', 'd']);
-    expect(at.get('d')).toEqual({ x: 0, y: CARD.h + GAP, w: CARD.w, h: 0 });
     // Nothing more the next time; a card that was taken off comes back where it was.
     expect(placeHomed(r, home)).toEqual([]);
     unplace(r, 'canvas_p', ['c']);
     const was = at.get('c');
     expect(placeHomed(r, home)).toEqual(['c']);
     expect(cardsOn(r, 'canvas_p').find((c) => c.task.id === 'c')?.rect).toEqual(was);
-  });
-
-  it('brings a card’s subtasks along when it moves', () => {
-    const r = replica();
-    place(r, home, 'b', { x: 0, y: 0, ...CARD });
-    place(r, home, 'd', { x: 0, y: 120, ...CARD });
-    moveCards(r, 'canvas_p', [{ id: 'b', x: 40, y: 16 }]);
-    const at = new Map(cardsOn(r, 'canvas_p').map((c) => [c.task.id, c.rect]));
-    expect(at.get('d')).toMatchObject({ x: 40, y: 136 });
-    // A subtask moved with its parent goes where it was dropped.
-    moveCards(r, 'canvas_p', [
-      { id: 'b', x: 0, y: 0 },
-      { id: 'd', x: 400, y: 0 },
-    ]);
-    expect(cardsOn(r, 'canvas_p').find((c) => c.task.id === 'd')?.rect).toMatchObject({ x: 400, y: 0 });
   });
 
   it('reads a canvas’s frames in reading order and finds the one a card sits in', () => {
@@ -189,10 +173,10 @@ describe('canvas', () => {
     expect(framesOn(r, c).map((f) => f.frame.id)).toEqual(['f']);
   });
 
-  it('arranges frames side by side, each parent with its subtasks under it, loose cards below, with a way back', () => {
+  it('arranges frames side by side, loose cards below, with a way back', () => {
     const r = replica();
     const c = canvasId('p');
-    // One frame holding b, its subtask d and a; c loose.
+    // One frame holding b, d and a; c loose.
     r.edit('frame', 'f', { canvas_id: c, name: 'Kitchen', rect: '0,0,560,200' });
     place(r, home, 'a', { x: 300, y: 60, w: CARD.w, h: 0 });
     place(r, home, 'b', { x: 30, y: 50, w: CARD.w, h: 0 });
@@ -202,13 +186,13 @@ describe('canvas', () => {
     // b is drawn 200 high; the rest aren't measured and count a card's room.
     const back = arrange(r, c, (id) => (id === 'b' ? 200 : undefined));
     const at = new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect]));
-    // Reading order: d (y 1) reads first, but it hangs under its parent b.
+    // Reading order: b, d, a.
     expect(at.get('b')).toMatchObject({ x: GAP, y: FRAME_HEADER });
-    expect(at.get('d')).toMatchObject({ x: GAP, y: FRAME_HEADER + 200 + ARRANGE_GAP });
-    expect(at.get('a')).toMatchObject({ x: GAP + CARD.w + ARRANGE_GAP, y: FRAME_HEADER });
+    expect(at.get('d')).toMatchObject({ x: GAP + CARD.w + ARRANGE_GAP, y: FRAME_HEADER });
+    expect(at.get('a')).toMatchObject({ x: GAP + 2 * (CARD.w + ARRANGE_GAP), y: FRAME_HEADER });
     // The frame fits what it holds.
-    const tall = 200 + ARRANGE_GAP + CARD.h;
-    expect(parseRect(r.frames.get('f')!.rect)).toEqual({ x: 0, y: 0, w: 2 * CARD.w + ARRANGE_GAP + 2 * GAP, h: FRAME_HEADER + tall + GAP });
+    const tall = 200;
+    expect(parseRect(r.frames.get('f')!.rect)).toEqual({ x: 0, y: 0, w: 3 * CARD.w + 2 * ARRANGE_GAP + 2 * GAP, h: FRAME_HEADER + tall + GAP });
     expect(at.get('c')).toMatchObject({ x: 0, y: FRAME_HEADER + tall + GAP + 2 * ARRANGE_GAP });
     back();
     expect(cardsOn(r, c).map((x) => [x.task.id, x.placement.rect])).toEqual(before);
@@ -249,7 +233,6 @@ describe('canvas', () => {
     const r = replica();
     const c = canvasId('p');
     place(r, home, 'b', { x: 1000, y: 0, w: CARD.w, h: 0 });
-    place(r, home, 'd', { x: 1000, y: 200, w: CARD.w, h: 0 });
     place(r, home, 'a', { x: GAP, y: FRAME_HEADER, w: CARD.w, h: 0 });
     // Room for one row of one card, which a holds.
     const one = { x: 0, y: 0, w: CARD.w + 2 * GAP, h: FRAME_HEADER + CARD.h + GAP };
@@ -258,12 +241,10 @@ describe('canvas', () => {
     const at = () => new Map(cardsOn(r, c).map((x) => [x.task.id, x.rect]));
     expect(at().get('b')).toMatchObject({ x: GAP, y: FRAME_HEADER + CARD.h + GAP });
     expect(frameOf(framesOn(r, c), at().get('b')!)?.frame.id).toBe('f');
-    // Its subtask came along, and the frame grew a row to take it.
-    expect(at().get('d')).toMatchObject({ x: GAP, y: FRAME_HEADER + CARD.h + GAP + 200 });
+    // The frame grew a row to take it.
     expect(parseRect(r.frames.get('f')!.rect)!.h).toBe(FRAME_HEADER + 2 * (CARD.h + GAP));
     back();
     expect(at().get('b')).toMatchObject({ x: 1000, y: 0 });
-    expect(at().get('d')).toMatchObject({ x: 1000, y: 200 });
     expect(r.frames.get('f')!.rect).toBe(rectText(one));
     // Out of every frame: to a free place clear of them all.
     moveToFrame(r, c, 'a', null);
@@ -316,7 +297,7 @@ describe('work in several spaces', () => {
     for (const [id, position] of [['home', 'a'], ['garden', 'b']]) r.edit('space', id!, { name: id, state: 'active', position, deleted: false });
     r.edit('topic', 'shed', { name: 'Shed', space_id: 'home', status: 'active', position: 'a' });
     r.edit('task', 'gate', { space_id: 'home', title: 'Fix the gate', status: 'todo', position: 'a' });
-    r.edit('task', 'hinge', { space_id: 'home', parent_id: 'gate', title: 'Buy a hinge', status: 'todo', position: 'b' });
+    r.edit('task', 'hinge', { space_id: 'home', title: 'Buy a hinge', status: 'todo', position: 'b' });
     r.edit('task', 'roof', { topic_id: 'shed', title: 'Patch the roof', status: 'todo', position: 'c' });
     return r;
   }
@@ -347,19 +328,6 @@ describe('work in several spaces', () => {
     expect(placeHomed(r, space('garden'))).toEqual(['roof']);
     placeHomed(r, { kind: 'topic', id: 'shed' });
     expect(on(r, 'shed')).toEqual(['roof']);
-  });
-
-  it('stands a subtask on its own where its parent isn’t', () => {
-    const r = spaces();
-    addSpace(r, 'task', 'hinge', 'garden');
-    openAll(r);
-    expect(on(r, 'garden')).toEqual(['hinge']);
-    expect(spot(r, 'garden', 'hinge')).toMatchObject({ x: 0, y: 0 });
-    expect(homedOn(r, space('garden')).map((t) => t.id)).toEqual(['hinge']);
-    // The parent comes later, and both stay where they are from then on.
-    addSpace(r, 'task', 'gate', 'garden');
-    expect(placeHomed(r, space('garden'))).toEqual(['gate']);
-    expect(spot(r, 'garden', 'hinge')).toMatchObject({ x: 0, y: 0 });
   });
 
   it('takes the card off with the space, keeps its links, and puts it back in its place', () => {
