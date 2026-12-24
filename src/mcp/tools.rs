@@ -167,7 +167,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Runs up to 50 changes in one call, in order, all or nothing: create_task, \
         update_task, add_checklist_items, update_checklist_item, link_tasks, unlink_tasks, \
         place_on_canvas, remove_from_canvas, create_frame, update_frame, create_topic, \
-        update_topic, create_label, create_habit, update_habit, check_in, create_space, \
+        update_topic, create_label, update_label, create_habit, update_habit, check_in, create_space, \
         update_space, log_time, update_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
         then one related to it. If a step fails nothing is saved and the error names the step. \
@@ -406,6 +406,23 @@ pub const TOOLS: &[Tool] = &[
         schema: topics::create_label_schema,
         writes: true,
         destructive: false,
+    },
+    Tool {
+        name: "update_label",
+        title: "Rename a label",
+        description: "Renames a label, on every task and note that has it. Only when the owner asks.",
+        schema: topics::update_label_schema,
+        writes: true,
+        destructive: false,
+    },
+    Tool {
+        name: "delete_label",
+        title: "Delete or restore a label",
+        description: "Deletes a label by name; restore true brings a deleted one back, on the same tasks and notes. \
+        They stay, without the label, while it's gone. Only when the owner asks.",
+        schema: delete::delete_label_schema,
+        writes: true,
+        destructive: true,
     },
     Tool {
         name: "list_habits",
@@ -753,6 +770,8 @@ async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {
         "search" => history::search(ctx, args).await,
         "review" => history::review(ctx, args).await,
         "create_label" => topics::create_label(ctx, args).await,
+        "update_label" => topics::update_label(ctx, args).await,
+        "delete_label" => delete::delete_label(ctx, args).await,
         "list_habits" => habits::list_habits(ctx, args).await,
         "check_in" => habits::check_in(ctx, args).await,
         "create_habit" => habits::create_habit(ctx, args).await,
@@ -830,6 +849,7 @@ mod tests {
                 "unlink_tasks",
                 "delete_time",
                 "delete_topic",
+                "delete_label",
                 "delete_habit",
                 "remove_space",
                 "make_space_from_topic"

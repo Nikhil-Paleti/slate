@@ -6,18 +6,20 @@
   import type { Task } from '../lib/types';
   import { PRIORITY_NAMES, PRIORITY_ORDER } from '../lib/view';
 
-  let { screen, task, id }: { screen: Screen; task: Task; id: string } = $props();
+  let { screen, task, id, quiet = false }: { screen: Screen; task: Task; id: string; quiet?: boolean } = $props();
 
   const options = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
 
 <Select
   {id}
+  {quiet}
+  placeholder="Add priority"
   size="sm"
   label="Priority"
   {options}
-  value={task.priority}
-  onchange={(v) => act.setPriority(screen.session.replica, task, v)}
+  value={quiet ? task.priority || undefined : task.priority}
+  onchange={(v) => act.setPriority(screen.session.replica, task, v ?? 0)}
 >
   {#snippet icon(o)}<PriorityIcon priority={o.value} />{/snippet}
 </Select>

@@ -33,6 +33,7 @@ const STEP_TOOLS: &[&str] = &[
     "create_topic",
     "update_topic",
     "create_label",
+    "update_label",
     "create_habit",
     "update_habit",
     "check_in",
@@ -184,6 +185,7 @@ fn run_step(
         "create_topic" => Made::Topic(topics::create_topic_in(w, names, args)?),
         "update_topic" => Made::Topic(topics::update_topic_in(w, names, args)?),
         "create_label" => Made::Label(topics::create_label_in(w, names, args)?),
+        "update_label" => Made::Label(topics::update_label_in(w, names, args)?),
         "create_habit" => Made::Habit(habits::create_habit_in(w, names, args)?),
         "update_habit" => Made::Habit(habits::update_habit_in(w, names, args)?),
         "check_in" => {
