@@ -309,6 +309,38 @@ describe('task panel', () => {
     unmount(comp);
   });
 
+  it('takes a last day once it has a day, and keeps its length when the day moves', async () => {
+    const { target, session, comp } = await setup();
+    const task = () => session.replica.tasks.get('i1')!;
+    const ahead = (n: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + n);
+      return toISODate(d);
+    };
+    const last = () => target.querySelector<HTMLButtonElement>('#p-until');
+    const pick = (field: string, what: string) => {
+      target.querySelector<HTMLButtonElement>(field)!.click();
+      flushSync();
+      // The calendar closed before may still be on its way out.
+      const open = document.querySelector('[data-state="open"] .mica-date-field-shortcuts')!;
+      [...open.querySelectorAll('button')].find((b) => b.textContent?.trim() === what)!.click();
+      flushSync();
+    };
+    expect(last()).toBeNull();
+    pick('#p-day', 'Today');
+    expect(last()!.textContent).toContain('None');
+    pick('#p-until', 'Tomorrow');
+    expect(task()).toMatchObject({ do_on: ahead(0), do_until: ahead(1) });
+    pick('#p-day', 'Tomorrow');
+    expect(task()).toMatchObject({ do_on: ahead(1), do_until: ahead(2) });
+    pick('#p-until', 'Clear');
+    expect(task()).toMatchObject({ do_on: ahead(1), do_until: null });
+    // Before its first day there's no last one to pick.
+    pick('#p-until', 'Today');
+    expect(task().do_until).toBeNull();
+    unmount(comp);
+  });
+
   it('shows the planned time beside the day', async () => {
     const { target, session, comp } = await setup();
     session.replica.edit('task', 'i1', { do_on: '2026-12-21', do_at: '15:30' });
