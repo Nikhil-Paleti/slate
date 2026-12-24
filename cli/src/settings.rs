@@ -21,10 +21,6 @@ pub struct SettingsArgs {
     /// 90d, 12w, 6m, 1y, or none to stop. One setting for every space.
     #[arg(long, value_name = "LENGTH")]
     archive_after: Option<String>,
-    /// How a task or note opens in the app: page for the whole page, side
-    /// for the bar beside the list, or none for the app's own choice.
-    #[arg(long, value_name = "HOW", ignore_case = true, value_parser = ["page", "side", "none"])]
-    open_in: Option<String>,
     /// The view topics open in: list, board or canvas, or none for the
     /// app's own choice. One you switch in the app keeps its own.
     #[arg(long, value_name = "VIEW", ignore_case = true, value_parser = ["list", "board", "canvas", "none"])]
@@ -69,13 +65,8 @@ fn show(v: &Value) -> String {
         .as_i64()
         .map(|d| format!("{d} days after closing"))
         .unwrap_or_else(|| "-".into());
-    let opens = match v["open_in"].as_str() {
-        Some("page") => "full page",
-        Some("side") => "side bar",
-        _ => "-",
-    };
     format!(
-        "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
+        "evening starts  {}\nweek starts     {week}\narchive         {archive}\n\
          topics open in  {}\nspaces open in  {}\n\
          largest picture {}\nunused pictures {}\ntheme           {}",
         v["evening_at"].as_str().unwrap_or("-"),
@@ -153,7 +144,6 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
         body.insert("file_max_mb".into(), v);
     }
     for (field, given) in [
-        ("open_in", &a.open_in),
         ("topic_view", &a.topic_view),
         ("space_view", &a.space_view),
         ("theme_color", &a.theme),

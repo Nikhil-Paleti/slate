@@ -5,8 +5,7 @@ use serde_json::{Value, json};
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::in_write;
 use crate::model::{
-    Entity, MAX_ARCHIVE_DAYS, MAX_FILE_MB, OPEN_IN, SETTINGS_ID, SPACE_VIEWS, THEME_COLORS,
-    TOPIC_VIEWS,
+    Entity, MAX_ARCHIVE_DAYS, MAX_FILE_MB, SETTINGS_ID, SPACE_VIEWS, THEME_COLORS, TOPIC_VIEWS,
 };
 
 /// A choice from `of`, or null for the app's own.
@@ -28,7 +27,6 @@ pub fn update_settings_schema() -> Value {
             },
             "evening_at": { "type": ["string", "null"], "description": "24-hour HH:MM: from then on Today offers to move what's left to tomorrow. null turns that off." },
             "week_start": { "type": ["integer", "null"], "minimum": 0, "maximum": 6, "description": "The day calendar weeks start on: 0 Sunday, 1 Monday, up to 6 Saturday. null is Monday." },
-            "open_in": choice(OPEN_IN, "How a task or note opens in the app: page is the whole page, side the bar beside the list. null is the whole page."),
             "topic_view": choice(TOPIC_VIEWS, "The view topics open in. null is the canvas."),
             "space_view": choice(SPACE_VIEWS, "The view spaces open in. null is the canvas."),
             "file_max_mb": {
@@ -96,7 +94,7 @@ mod tests {
         let s = tool(
             &app,
             "update_settings",
-            json!({"evening_at": "21:00", "week_start": 0, "open_in": "side",
+            json!({"evening_at": "21:00", "week_start": 0,
                    "topic_view": "list", "area_view": "tasks",
                    "theme_color": "green", "file_max_mb": 20, "remove_files_after_days": 30}),
         )

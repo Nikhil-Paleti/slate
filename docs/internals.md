@@ -161,9 +161,9 @@ note is a task with no status.
   archived once it has been closed that long; nothing is until it's set.
   The server looks when it starts and every hour, archives as slate (so
   the change shows and can be undone), skips topics with open tasks,
-  and leaves alone anything unarchived after it closed. `open_in` (`page`
-  or `side`): how the app opens a task or note, over the whole page or in
-  the bar beside the list; the whole page until it's set. `topic_view`
+  and leaves alone anything unarchived after it closed. `open_in` is
+  still taken, so older apps keep syncing, and nothing reads it: a task or
+  note always opens as a full page. `topic_view`
   (`list`, `board` or `canvas`) and `space_view` (`tasks` or `canvas`): the
   view a topic's and a space's page open in; the canvas until it's
   set. One he switches keeps its own view, in that browser. `theme_color`
