@@ -20,6 +20,7 @@
   --of-callout: var(--mica-label-red-text);
 }
 .mica-prose .callout-title {
+  width: fit-content;
   margin: 0 0 var(--mica-space-1);
   color: var(--of-callout);
   font: var(--mica-type-label-large);

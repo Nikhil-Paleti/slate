@@ -5,7 +5,7 @@ import { drawMath } from '../lib/draw-math';
 import { drawDiagram } from '../lib/draw-diagram';
 import { filesIn, pictureText } from '../lib/markdown';
 import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
-import { choose as pick } from '../lib/test/pick';
+import { choose as pick, pick as pickIn } from '../lib/test/pick';
 import WritePage from '../lib/test/WritePage.svelte';
 
 const png = (name: string, type = 'image/png') => new File([new Uint8Array(4)], name, { type });
@@ -227,6 +227,47 @@ describe('writing on the page', () => {
         await vi.waitFor(() => expect(document.activeElement).toBe(page));
       }
       expect(fieldOf(page).value).toBe('Python');
+      done();
+    });
+  });
+
+  describe('the kind of a callout', () => {
+    const kindOf = (page: HTMLElement, i = 0) => page.querySelectorAll<HTMLElement>('.callout-title button')[i]!;
+    const key = (el: Element, k: string, more: KeyboardEventInit = {}) => (el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })), flushSync());
+    const saved = (props: { onsave: ReturnType<typeof vi.fn> }) => (vi.advanceTimersByTime(1000), props.onsave.mock.lastCall?.[0]);
+
+    it('changes in place with the mouse, with one undo', async () => {
+      const { page, props, done } = setup('> [!NOTE]\n> One\n\n> [!TIP]\n> Two\n\n> Three');
+      expect([0, 1].map((i) => kindOf(page, i).textContent!.trim())).toEqual(['Note', 'Tip']);
+      expect(page.querySelectorAll('blockquote')).toHaveLength(3);
+      pickIn(kindOf(page), 'Warning');
+      await tick();
+      expect(page.querySelector('blockquote')!.className).toBe('callout warning');
+      expect(kindOf(page).textContent!.trim()).toBe('Warning');
+      expect(document.activeElement).toBe(page);
+      expect(saved(props)).toBe('> [!WARNING]\n> One\n\n> [!TIP]\n> Two\n\n> Three');
+      key(page, 'z', { ctrlKey: true });
+      expect(page.querySelector('blockquote')!.className).toBe('callout note');
+      expect(saved(props)).toBe('> [!NOTE]\n> One\n\n> [!TIP]\n> Two\n\n> Three');
+      done();
+    });
+
+    it('is reached with Shift+Tab, picked with the keys, and left with Escape', async () => {
+      const { page, props, done } = setup('> [!NOTE]\n> One');
+      page.focus();
+      key(page, 'Tab', { shiftKey: true });
+      expect(document.activeElement).toBe(kindOf(page));
+      expect(kindOf(page).getAttribute('aria-expanded')).toBe('true');
+      key(kindOf(page), 'Escape');
+      await tick();
+      expect(document.activeElement).toBe(page);
+      key(page, 'Tab', { shiftKey: true });
+      await vi.waitFor(() => expect(document.querySelector('[role="option"][data-highlighted]')?.textContent?.trim()).toBe('Note'));
+      key(kindOf(page), 'ArrowDown');
+      key(kindOf(page), 'Enter');
+      await tick();
+      expect(saved(props)).toBe('> [!TIP]\n> One');
+      expect(document.activeElement).toBe(page);
       done();
     });
   });

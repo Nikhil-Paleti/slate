@@ -3,9 +3,11 @@
 
 import type { Node } from 'prosemirror-model';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
+import CalloutKind from '../../components/CalloutKind.svelte';
 import type { Pictures } from '../pictures.svelte';
 import { fillIn } from '../show-pictures.svelte';
 import { codeBlock } from './drawn';
+import { BlockField } from './field.svelte';
 
 /** A list item, with a box to tick where it has one. */
 class Item implements NodeView {
@@ -55,6 +57,49 @@ class Item implements NodeView {
   }
 }
 
+/** A quote, or a callout with its kind to pick as its title. */
+class Quote implements NodeView {
+  dom = document.createElement('blockquote');
+  contentDOM: HTMLElement = this.dom;
+  private kind: BlockField | null = null;
+
+  constructor(
+    private node: Node,
+    view: EditorView,
+    at: () => number | undefined,
+  ) {
+    if (!node.attrs.callout) return;
+    this.kind = new BlockField(CalloutKind, 'callout-title', node.attrs.callout as string, view, at, (tr, pos, kind) => (tr.doc.nodeAt(pos)!.attrs.callout === kind ? tr : tr.setNodeAttribute(pos, 'callout', kind)));
+    this.contentDOM = document.createElement('div');
+    this.dom.append(this.kind.dom, this.contentDOM);
+    this.draw();
+  }
+
+  private draw(): void {
+    if (this.kind) this.dom.className = `callout ${this.node.attrs.callout as string}`;
+  }
+
+  update(node: Node): boolean {
+    if (node.type !== this.node.type || !node.attrs.callout !== !this.kind) return false;
+    this.node = node;
+    this.kind?.show(node.attrs.callout as string);
+    this.draw();
+    return true;
+  }
+
+  stopEvent(e: Event): boolean {
+    return !!this.kind?.has(e);
+  }
+
+  ignoreMutation(m: { target: globalThis.Node }): boolean {
+    return !!this.kind && (m.target === this.dom || this.kind.dom.contains(m.target));
+  }
+
+  destroy(): void {
+    this.kind?.destroy();
+  }
+}
+
 /** A picture, or its words with why it isn't here yet. */
 class Picture implements NodeView {
   dom = document.createElement('img');
@@ -80,6 +125,7 @@ class Picture implements NodeView {
 }
 
 export const pieces = (pictures: Pictures | undefined): Record<string, NodeViewConstructor> => ({
+  blockquote: (node, view, at) => new Quote(node, view, at),
   code_block: codeBlock,
   list_item: (node, view, at) => new Item(node, view, at),
   picture: (node) => new Picture(node, pictures),
