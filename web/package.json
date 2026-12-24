@@ -27,7 +27,7 @@
     "idb": "^8.0.4",
     "katex": "^0.19.1",
     "mermaid": "^13.0.0",
-    "mica": "github:Nikhil-Paleti/mica#v0.23.14",
+    "mica": "github:Nikhil-Paleti/mica#v0.23.16",
     "prosemirror-commands": "^1.7.3",
     "prosemirror-gapcursor": "^1.4.1",
     "prosemirror-history": "^1.5.3",
