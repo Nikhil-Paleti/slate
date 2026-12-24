@@ -57,7 +57,11 @@ note is a task with no status.
 - **Notes**: a task with no status, for a link, idea or reference. It
   stays out of Today, a topic's progress and the calendar.
   Giving it a status makes it a task, and taking the status away makes it a
-  note again; its estimate, days and time entries stay.
+  note again; its estimate, days and time entries stay. The Notes page lists
+  every note that isn't archived, from every space and topic, in its own
+  order: `notes_position`, a key like `position` that leaves each topic's
+  order alone. Notes never moved there have it empty and come first, newest
+  first (`sort=notes`).
 - **Plans**: a new task needs an `estimate` and a `do_on` day, and so does a
   note that gets a status. An open task that has both can't lose one. The API refuses
   with `needs_plan`; sync never does, so nothing made offline is lost. A task
@@ -218,7 +222,8 @@ tool all show its numbers (`src/review`). Archived work counts.
   with its `done`, its time, and 24 counts from 4 AM on of what was
   `created`, `updated` and `finished`, tasks and notes alike, for `you` and
   for `agents`. `busiest` has the row and the three hours with the most
-  changes, for each of those and for all; null under 8 changes. Weekdays go
+  changes, for each of those and for all, for `you`, `agents` and `both`
+  together; null under 8 changes. Weekdays go
   by their average day.
 - `agents`: what each one created, updated and finished.
 - `changes_since` (Unix ms): updates and plans are known from then on.
@@ -268,7 +273,7 @@ of several days fits when any of them does), `q`
 (no topic and no space at all), `needs_plan=true` (open, with no estimate or
 no day), `notes` (`exclude`, the default, `only` or
 `include`), `archived` (`exclude`, the default, `only` or
-`include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
+`include`), `sort` (`priority`, `manual`, `notes`, `updated`, `created`, `due`),
 `limit`.
 
 The server keeps a full-text index (SQLite FTS5) over task and note titles,

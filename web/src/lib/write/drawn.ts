@@ -6,8 +6,10 @@ import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorS
 import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
 import { drawDiagram } from '../draw-diagram';
 import { drawMath } from '../draw-math';
+import CodeLanguage from '../../components/CodeLanguage.svelte';
+import { withLanguage } from '../languages';
 import { noteKey, readInline } from '../markdown';
-import { Language } from './language.svelte';
+import { BlockField } from './field.svelte';
 import { isSource, marks, nodes } from './schema';
 
 /** What draws a block of code that isn't shown as code. */
@@ -125,14 +127,19 @@ export const drawn = new Plugin<boolean>({
 class Code implements NodeView {
   dom: HTMLElement = document.createElement('pre');
   contentDOM = document.createElement('code');
-  protected language: Language;
+  protected language: BlockField;
 
   constructor(
     protected node: Node,
     protected view: EditorView,
     protected at: () => number | undefined,
   ) {
-    this.language = new Language(node, view, at);
+    this.language = new BlockField(CodeLanguage, 'language', node.attrs.info as string, view, at, (tr, pos, name) => {
+      const was = tr.doc.nodeAt(pos)!.attrs.info as string;
+      const info = withLanguage(was, name);
+      // The dollars around math go, as another language can't have them.
+      return info === was ? tr : tr.setNodeAttribute(pos, 'info', info).setNodeAttribute(pos, 'dollars', null);
+    });
     this.contentDOM.spellcheck = false;
     this.dom.append(this.language.dom, this.contentDOM);
   }
@@ -140,12 +147,12 @@ class Code implements NodeView {
   update(node: Node, _decorations: readonly Decoration[]): boolean {
     if (node.type !== this.node.type || drawOf(node) !== drawOf(this.node)) return false;
     this.node = node;
-    this.language.show(node);
+    this.language.show(node.attrs.info as string);
     return true;
   }
 
   stopEvent(e: Event): boolean {
-    return this.language.dom.contains(e.target as globalThis.Node);
+    return this.language.has(e);
   }
 
   ignoreMutation(m: { target: globalThis.Node }): boolean {

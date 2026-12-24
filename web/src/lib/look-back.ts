@@ -33,7 +33,7 @@ export interface SpaceWork {
 }
 
 export type Kind = 'created' | 'updated' | 'finished';
-export type Who = 'you' | 'agents';
+export type Who = 'both' | 'you' | 'agents';
 
 export interface HourRow {
   /** The row's day, YYYY-MM-DD, or its day of the week (0 is Sunday). */
@@ -45,6 +45,12 @@ export interface HourRow {
   /** 24 counts from `first_hour` on. */
   you: Record<Kind, number[]>;
   agents: Record<Kind, number[]>;
+}
+
+/** The count in one hour of a row, for his changes, his agents' or both. */
+export function inHour(row: HourRow, who: Who, kind: Kind, hour: number): number {
+  if (who === 'both') return (row.you[kind][hour] ?? 0) + (row.agents[kind][hour] ?? 0);
+  return row[who][kind][hour] ?? 0;
 }
 
 export interface Busiest {
@@ -193,7 +199,7 @@ export function busiestText(busy: Busiest | null, rows: HourRow[], who: Who): st
   if (!busy) return 'Too few changes here to say when the busiest hours are.';
   const row = busy.row === null ? undefined : rows[busy.row];
   const on = row ? `on ${rowName(row, rows)}, and ` : '';
-  return `${who === 'you' ? 'You were' : 'Your agents were'} busiest ${on}between ${hourText(busy.from)} and ${hourText(busy.to)}: ${busy.share}% of ${busy.changes.toLocaleString('en-US')} changes fell in those three hours.`;
+  return `${{ both: 'You and your agents were', you: 'You were', agents: 'Your agents were' }[who]} busiest ${on}between ${hourText(busy.from)} and ${hourText(busy.to)}: ${busy.share}% of ${busy.changes.toLocaleString('en-US')} changes fell in those three hours.`;
 }
 
 /** "3 tasks", "1 task". */

@@ -61,6 +61,9 @@
     <NavItem label="Inbox" active={!screen.topic && ui.at === 'tasks'} onclick={() => ui.showInbox()}>
       {#snippet icon(active)}<Icon name="inbox" size="xl" filled={active} />{/snippet}
     </NavItem>
+    <NavItem label="Notes" active={ui.at === 'notes'} onclick={() => ui.showNotes()}>
+      {#snippet icon(active)}<Icon name="note" size="xl" filled={active} />{/snippet}
+    </NavItem>
     <NavItem label="Today" active={ui.at === 'today'} onclick={() => ui.showToday()}>
       {#snippet icon(active)}<Icon name="today" size="xl" filled={active} />{/snippet}
     </NavItem>

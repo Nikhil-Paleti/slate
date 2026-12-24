@@ -19,6 +19,7 @@
   import TaskPage, { type Place } from './TaskPage.svelte';
   import ArchivePage from './ArchivePage.svelte';
   import ReviewPage from './ReviewPage.svelte';
+  import NotesPage from './NotesPage.svelte';
   import Settings from './Settings.svelte';
   import TodayPage from './TodayPage.svelte';
 
@@ -57,7 +58,7 @@
     else if (tab === 'tasks') ui.showInbox();
     else {
       // Today from the Archive or Review, which no tab leads to, leaves it.
-      if (ui.page === 'archive' || ui.page === 'review') ui.page = 'tasks';
+      if (ui.page === 'archive' || ui.page === 'review' || ui.page === 'notes') ui.page = 'tasks';
       ui.tab = tab;
     }
   }
@@ -100,6 +101,16 @@
             </div>
             <ReviewPage {screen} phone />
           </div>
+        {:else if ui.page === 'notes'}
+          <div class="stack">
+            <div class="back">
+              <Button variant="ghost" size="sm" onclick={() => ui.showInbox()}>
+                {#snippet icon()}<Icon name="chevron-left" />{/snippet}
+                Inbox
+              </Button>
+            </div>
+            <NotesPage {screen} phone />
+          </div>
         {:else if ui.tab === 'today'}
           <TodayPage {screen} phone />
         {:else if ui.tab === 'calendar'}
@@ -124,7 +135,7 @@
     </div>
   </Panel>
 
-  <TabBar tabs={TABS} value={ui.page === 'archive' || ui.page === 'review' ? undefined : ui.tab} onchange={show} label="Tabs" class={[hidden && "covered"]} inert={hidden}>
+  <TabBar tabs={TABS} value={ui.page === 'archive' || ui.page === 'review' || ui.page === 'notes' ? undefined : ui.tab} onchange={show} label="Tabs" class={[hidden && "covered"]} inert={hidden}>
     {#snippet icon(tab, selected)}
       <Icon name={TAB_ICONS[tab.value]} size="xl" filled={selected} />
     {/snippet}

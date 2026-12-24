@@ -8,6 +8,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import ArchivePage from './components/ArchivePage.svelte';
   import ReviewPage from './components/ReviewPage.svelte';
+  import NotesPage from './components/NotesPage.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import HabitPanel from './components/HabitPanel.svelte';
   import HabitsPage from './components/HabitsPage.svelte';
@@ -434,6 +435,8 @@
               <ArchivePage {screen} />
             {:else if ui.page === 'review'}
               <ReviewPage {screen} />
+            {:else if ui.page === 'notes'}
+              <NotesPage {screen} />
             {:else}
               <TaskList {screen} />
             {/if}

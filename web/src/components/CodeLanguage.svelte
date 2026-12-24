@@ -3,17 +3,10 @@
   // it's pressed. Then it's a list to pick from, or to type any other name in.
   import { Combobox } from 'mica';
   import { languageOf, languages } from '../lib/languages';
+  import type { FieldProps } from '../lib/write/field.svelte';
 
-  let {
-    info,
-    onpick,
-    onclose,
-  }: {
-    /** What follows the ``` in Markdown. */
-    info: string;
-    onpick: (language: string) => void;
-    onclose: () => void;
-  } = $props();
+  /** `value` is what follows the ``` in Markdown. */
+  let { value, onpick, onclose }: FieldProps = $props();
 </script>
 
 <Combobox
@@ -21,8 +14,8 @@
   size="sm"
   label="Language"
   title="Change the language (Shift+Tab)"
-  options={languages(info)}
-  value={languageOf(info)}
+  options={languages(value)}
+  value={languageOf(value)}
   labels={{ create: (name) => `Use “${name}”` }}
   onchange={onpick}
   oncreate={onpick}

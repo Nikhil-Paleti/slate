@@ -30,7 +30,7 @@ pub struct Edit<'a> {
 /// What a field holds on a task that never set it.
 pub(crate) fn unset(field: &str) -> Value {
     match field {
-        "title" | "description" | "position" => json!(""),
+        "title" | "description" | "position" | "notes_position" => json!(""),
         "priority" => json!(0),
         "labels" => json!([]),
         "deleted" => json!(false),

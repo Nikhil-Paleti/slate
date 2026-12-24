@@ -17,9 +17,9 @@ export type Move = 'in' | 'out' | 'next' | 'previous';
 export type Layout = TopicView;
 /** A page's view in the bar's switch. */
 export type View = Layout;
-/** Today, upcoming, the calendar, tasks (the Inbox or one topic), habits, the spaces with their topics, one space, the topics still to sort, the archive, or a review of a period. */
-export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
-const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
+/** Today, upcoming, the calendar, tasks (the Inbox or one topic), every note, habits, the spaces with their topics, one space, the topics still to sort, the archive, or a review of a period. */
+export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'notes' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
+const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'notes', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
 export type SettingsSection = 'tasks' | 'spaces' | 'day' | 'theme' | 'archive' | 'pictures' | 'device';
 const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'spaces', 'day', 'theme', 'archive', 'pictures', 'device'];
@@ -69,8 +69,8 @@ interface Saved {
   calendarView?: CalendarView;
   calendarInbox?: boolean;
   calendarTracked?: boolean;
-  /** The left menu is hidden, on this device. */
-  menuHidden?: boolean;
+  /** The left menu is folded to its icons, on this device. */
+  menuCollapsed?: boolean;
   /** A task's page hides the details beside its text, on this device. */
   detailsHidden?: boolean;
 }
@@ -181,8 +181,8 @@ export class Ui {
   }
   /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
   panelWidth = $state(560);
-  /** The left menu is hidden: [ shows it again. */
-  menuHidden = $state(false);
+  /** The left menu is folded to its icons: [ or its menu button opens it out again. */
+  menuCollapsed = $state(false);
   /** A task's page shows its text alone, without the details beside it: ] shows them again. */
   detailsHidden = $state(false);
   /** Spaces whose topics show in the sidebar; every one starts folded. */
@@ -357,7 +357,7 @@ export class Ui {
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
         if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
-        this.menuHidden = saved.menuHidden === true;
+        this.menuCollapsed = saved.menuCollapsed === true;
         this.detailsHidden = saved.detailsHidden === true;
       }
     } catch {
@@ -383,7 +383,7 @@ export class Ui {
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
       calendarTracked: this.calendarTracked,
-      menuHidden: this.menuHidden,
+      menuCollapsed: this.menuCollapsed,
       detailsHidden: this.detailsHidden,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
@@ -460,9 +460,17 @@ export class Ui {
     this.save();
   }
 
-  /** Hides the left menu, or shows it again. */
+  /** Every note, from every space and topic, in his own order. */
+  showNotes(): void {
+    this.#uncover();
+    this.page = 'notes';
+    this.topic = null;
+    this.save();
+  }
+
+  /** Folds the left menu to its icons, or opens it out again. */
   toggleMenu(): void {
-    this.menuHidden = !this.menuHidden;
+    this.menuCollapsed = !this.menuCollapsed;
     this.save();
   }
 

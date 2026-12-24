@@ -34,7 +34,7 @@ describe('renderMarkdown', () => {
   });
 
   it('ends code where as many backticks do', () => {
-    expect(md('````md\n```\nx\n```\n````\ny')).toBe('<pre><code>```\nx\n```</code></pre><p>y</p>');
+    expect(md('````md\n```\nx\n```\n````\ny')).toBe('<pre><code class="language-md">```\nx\n```</code></pre><p>y</p>');
     expect(md('```x``` y')).toBe('<p><code>x</code> y</p>');
   });
 

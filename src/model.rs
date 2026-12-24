@@ -222,6 +222,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "labels") => Labels,
         (Entity::Task, "due") => OptDate,
         (Entity::Task, "position") => Text(POSITION),
+        (Entity::Task, "notes_position") => Text(POSITION),
         (Entity::Task, "short_id") => ShortId,
         (Entity::Task, "old_id") => ServerText(NAME),
         (Entity::Task, "space_id") => OptRef(Entity::Space),

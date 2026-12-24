@@ -37,7 +37,7 @@ pub fn list_tasks_schema() -> Value {
             "blocked": { "type": "boolean", "description": "true: only open tasks that another open task blocks, named in blocked_by; false: leaves those out." },
             "repeating": { "type": "boolean", "description": "true: only open tasks that repeat; false: leaves those out." },
             "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic or space. only lists just archived work; include lists both." },
-            "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
+            "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual", "notes"], "description": "Default priority (urgent first). notes is the Notes page's own order, for kind note." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
         "additionalProperties": false
