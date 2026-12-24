@@ -1,14 +1,16 @@
 <script lang="ts">
   // The More menu of an open task or note: its link and its id, the one
-  // place the id shows, then archiving and deleting it.
+  // place the id shows, skipping a turn of one that repeats, then archiving and deleting it.
   import { Button, Icon, Menu, type MenuItem } from 'mica';
   import { remove, restore } from '../lib/actions';
   import { taskArchived } from '../lib/archive';
   import { quoted } from '../lib/names';
   import { toggleArchive } from '../lib/put-away';
+  import { isRepeating, nextTurn, skipTurn, turnText } from '../lib/repeat';
   import type { Screen } from '../lib/screen.svelte';
   import { copyId, copyTaskLink } from '../lib/share';
   import type { Task } from '../lib/types';
+  import { today } from '../lib/view';
 
   let {
     screen,
@@ -34,7 +36,17 @@
     screen.ui.say(`Deleted ${quoted(it)}`, () => restore(replica, it));
   }
 
+  /** The date after this turn, for one that can be skipped. */
+  const next = $derived(isRepeating(task) ? nextTurn(task) : null);
+  function skip(to: string) {
+    const undo = skipTurn(replica, task);
+    if (undo) screen.ui.say(`Skipped. ${quoted(task)} is back on ${turnText(to, today(screen.now))}`, undo);
+  }
+
   const items = $derived<MenuItem[]>([
+    ...(next
+      ? [{ label: `Skip to ${turnText(next, today(screen.now))}`, icon: 'arrow-right' as const, onselect: () => skip(next) }, { separator: true as const }]
+      : []),
     ...(id
       ? [
           { label: 'Copy link', icon: 'link' as const, onselect: () => void copyTaskLink(id).then(() => screen.ui.say('Copied the link')) },

@@ -1,8 +1,8 @@
 <script lang="ts">
   // A task's or note's properties, a row each: an icon and the value, which
   // edits in place and syncs as it changes. A row stays in its place while
-  // it's empty, in gray. What only makes sense after another one (a time and
-  // a last day need a day, time spent an estimate) is offered in small words under that one.
+  // it's empty, in gray. What only makes sense after another one (a time, a
+  // last day and a repeat need a day, time spent an estimate) is offered in small words under that one.
   import { Badge, Combobox, DateField, Icon, ListGroup, ListRow, PriorityIcon, Select, StatusIcon, TimeField } from 'mica';
   import { tick } from 'svelte';
   import * as act from '../lib/actions';
@@ -20,6 +20,7 @@
   import HistoryLine from './HistoryLine.svelte';
   import PriorityPick from './PriorityPick.svelte';
   import SpaceIcon from './SpaceIcon.svelte';
+  import RepeatsRow from './RepeatsRow.svelte';
   import RowAction from './RowAction.svelte';
   import StatusPick from './StatusPick.svelte';
   import TimeTracker from './TimeTracker.svelte';
@@ -102,15 +103,18 @@
 
   let rows: HTMLElement | undefined = $state();
   /** What shows under the day though it's empty: just asked for, until it's set or left. */
-  let adding = $state<'time' | 'until' | null>(null);
+  let adding = $state<'time' | 'until' | 'repeats' | null>(null);
   let untilOpen = $state(false);
+  let repeatsOpen = $state(false);
   const showTime = $derived(!!task.do_on && (!!task.do_at || adding === 'time'));
   const showUntil = $derived(!!task.do_on && (!!lastDay || adding === 'until'));
+  const showRepeats = $derived(!!task.repeats || (!!task.do_on && adding === 'repeats'));
 
-  async function add(what: 'time' | 'until') {
+  async function add(what: 'time' | 'until' | 'repeats') {
     adding = what;
     await tick();
     if (what === 'until') untilOpen = true;
+    else if (what === 'repeats') repeatsOpen = true;
     else rows?.querySelector<HTMLElement>('.at [role="spinbutton"]')?.focus();
   }
 
@@ -162,7 +166,7 @@
     </ListRow>
 
     {#if plans}
-      <ListRow size="sm" data-row="day" style={asks && !task.do_on ? ASKS : undefined} description={task.do_on && !isClosed(task) && !(showTime && showUntil) ? dayActions : undefined}>
+      <ListRow size="sm" data-row="day" style={asks && !task.do_on ? ASKS : undefined} description={task.do_on && !isClosed(task) && !(showTime && showUntil && showRepeats) ? dayActions : undefined}>
         {#snippet leading()}<Icon name="calendar" />{/snippet}
         <DateField
           quiet
@@ -210,6 +214,18 @@
           />
         {/if}
       </ListRow>
+
+      {#if showRepeats}
+        <RepeatsRow
+          {screen}
+          {task}
+          bind:open={() => repeatsOpen, (open) => {
+            repeatsOpen = open;
+            if (!open && adding === 'repeats') void leave();
+          }}
+          onset={() => fresh?.planned()}
+        />
+      {/if}
 
       <ListRow size="sm" data-row="estimate" style={asks && !task.estimate ? ASKS : undefined} description={canSpend ? spentAction : undefined}>
         {#snippet leading()}<Icon name="hourglass" />{/snippet}
@@ -332,6 +348,7 @@
 {#snippet dayActions()}
   {#if !showTime}<RowAction onclick={() => add('time')}>Add time</RowAction>{/if}
   {#if !showUntil}<RowAction onclick={() => add('until')}>Add last day</RowAction>{/if}
+  {#if !showRepeats}<RowAction onclick={() => add('repeats')}>Repeat</RowAction>{/if}
 {/snippet}
 
 {#snippet waits()}{waiting}{/snippet}

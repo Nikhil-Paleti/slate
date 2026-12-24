@@ -347,10 +347,10 @@ describe('task panel', () => {
     expect(words(target)).toEqual([]);
     pick('#p-day', 'Today');
     expect(last()).toBeNull();
-    expect(words(target)).toEqual(['Add time', 'Add last day']);
+    expect(words(target)).toEqual(['Add time', 'Add last day', 'Repeat']);
     await addWith('Add last day');
     pickIn('Tomorrow');
-    expect(words(target)).toEqual(['Add time']);
+    expect(words(target)).toEqual(['Add time', 'Repeat']);
     expect(task()).toMatchObject({ do_on: ahead(0), do_until: ahead(1) });
     pick('#p-day', 'Tomorrow');
     expect(task()).toMatchObject({ do_on: ahead(1), do_until: ahead(2) });
@@ -384,7 +384,63 @@ describe('task panel', () => {
     session.replica.edit('task', 'i1', { do_at: '15:30' });
     flushSync();
     expect(at()!.textContent).toMatch(/3.*30.*PM|15.*30/);
-    expect(words(target)).toEqual(['Add last day']);
+    expect(words(target)).toEqual(['Add last day', 'Repeat']);
+    unmount(comp);
+  });
+
+  it('repeats, and skips a turn from its menu', async () => {
+    const { target, session, screen, comp } = await setup();
+    screen.now = new Date('2026-12-25T10:00:00');
+    const task = () => session.replica.tasks.get('i1')!;
+    const row = () => target.querySelector<HTMLElement>('[data-row="repeats"]');
+    const said = () => row()!.textContent!.replace(/\s+/g, ' ').trim();
+    const items = () => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    const labels = () => items().map((i) => i.textContent!.trim());
+    const choose = (name: string) => {
+      items().find((i) => i.textContent!.trim() === name)!.click();
+      flushSync();
+    };
+    const unfold = async () => {
+      if (row()) row()!.querySelector('button')!.click();
+      else word(target, 'Repeat').click();
+      await vi.waitFor(() => expect(items().length).toBeGreaterThan(0));
+    };
+    session.replica.edit('task', 'i1', { do_on: '2026-12-25' });
+    flushSync();
+    expect(row()).toBeNull();
+    // Closed with nothing picked, it goes, and the keys are back on the words.
+    await unfold();
+    expect(labels()).toEqual(['Never', 'Every Friday', 'Every month on the 25th', 'Every year on Dec 25']);
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(row()).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Add time'));
+
+    await unfold();
+    choose('Every month on the 25th');
+    expect(task()).toMatchObject({ repeats: { every: 'month', day: 25 }, repeat_day: '2026-12-25' });
+    expect(said()).toBe('Every month on the 25th Next: Mon, Jan 25');
+    expect(words(target)).toEqual(['Add time', 'Add last day']);
+
+    // By the week, its days are in the same list.
+    await vi.waitFor(() => expect(items()).toHaveLength(0));
+    await unfold();
+    choose('Every Friday');
+    choose('Mon');
+    expect(said()).toBe('Every Mon and Fri Next: Mon, Dec 28');
+    choose('Fri');
+    expect(items().find((i) => i.textContent!.trim() === 'Mon')!.getAttribute('aria-disabled')).toBe('true');
+    choose('Never');
+    expect(task().repeats).toBeNull();
+    expect(row()).toBeNull();
+    await vi.waitFor(() => expect(items()).toHaveLength(0));
+
+    session.replica.edit('task', 'i1', { do_on: '2026-12-25', repeats: { every: 'week', days: [5] }, repeat_day: '2026-12-25' });
+    flushSync();
+    menu(target, 'Skip to Fri, Jan 1');
+    expect(task()).toMatchObject({ do_on: '2027-01-01', repeat_day: '2027-01-01' });
+    expect(lastToast()!.text).toBe('Skipped. “Profile the sweep” is back on Fri, Jan 1');
+    lastToast()!.undo!();
+    expect(task().do_on).toBe('2026-12-25');
     unmount(comp);
   });
 
