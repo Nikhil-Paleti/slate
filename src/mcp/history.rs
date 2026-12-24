@@ -109,7 +109,7 @@ pub async fn search(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                         }
                         v
                     } else {
-                        names.task(&r["task"], None, false)
+                        names.task(&r["task"], false)
                     };
                     out["matched"] = r["matched"].clone();
                     if r["matched"]

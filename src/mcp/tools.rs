@@ -59,8 +59,9 @@ pub const TOOLS: &[Tool] = &[
         title: "Find tasks",
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         most urgent first, 50 at most; `more` says if there were more. \
-        Filter by status, title words, topic, space, label, priority, due date, planned day or parent, \
-        or ask for no_space (tasks in no topic and no space) or needs_plan (no estimate or no day). \
+        Filter by status, title words, topic, space, label, priority, due date, planned day or what it's related to, \
+        or ask for no_space (tasks in no topic and no space), needs_plan (no estimate or no day) or blocked \
+        (another open task is in the way; blocked_by on a task names those). \
         Notes stay out unless kind asks for them, and notes_left_out says how many would fit. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
@@ -72,8 +73,8 @@ pub const TOOLS: &[Tool] = &[
         name: "get_task",
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
-        labels, topic, spaces (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from), its time entries, and the canvases \
+        labels, topic, spaces (the main one first), due date, checklist (numbered from 1), links \
+        to other tasks and notes (blocks, blocked_by, relates) with the status of each, its time entries, and the canvases \
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
@@ -105,15 +106,15 @@ pub const TOOLS: &[Tool] = &[
         task needs a title, an estimate (how long it should take, like 45m or 1h30) and do_on \
         (the day to do it); ask the owner for the last two when you don't know them. One that takes \
         several days has do_until too, the last of them. Something that \
-        isn't to be done yet is a note: status none, which needs neither. A subtask needs neither \
-        too: it's part of its parent's plan. Put it in a topic or in spaces when you know where it \
+        isn't to be done yet is a note: status none, which needs neither. Put it in a topic or in spaces when you know where it \
         belongs. Status defaults to todo, priority to none. If an open \
         task has nearly the same title it refuses and names that task (pass \
         allow_duplicate to make another anyway). labels and the topic must already \
         exist (see get_context); new_labels are made if missing. A new task \
         in a closed topic or space reopens it, and reopened names what it opened. A \
-        checklist can come with it in the same call. For a subtask, give the parent's short \
-        id. To grow a canvas, give near (a card on it) and the new one sits beside it, \
+        checklist can come with it in the same call. For work \
+        that takes several tasks, make each one and connect them with related_to, or with blocked_by when one has to \
+        be done first; slate has no subtasks. To grow a canvas, give near (a card on it) and the new one sits beside it, \
         linked from it when link names a kind. If any part is wrong nothing is made, and the \
         error says what to fix.",
         schema: write::create_task_schema,
@@ -125,10 +126,10 @@ pub const TOOLS: &[Tool] = &[
         title: "Update a task",
         description: "Changes a task by its short id: title, description, kind (task or note), \
         status, priority, estimate, due date, do_on (the day to work on it), do_until (the last day, when it takes several) and do_at (its time \
-        that day), topic, spaces (replace with spaces, or add_spaces / remove_spaces), parent, labels (replace with labels, or add_labels / \
+        that day), topic, spaces (replace with spaces, or add_spaces / remove_spaces), what it's related_to and blocked_by, labels (replace with labels, or add_labels / \
         remove_labels; new_labels makes missing ones), and its checklist \
         (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
-        estimate, due, do_on, do_until, do_at, topic, spaces or parent. Mark work \
+        estimate, due, do_on, do_until, do_at, topic or spaces. Mark work \
         finished with status done, dropped with canceled. A task that moves to todo or in_progress, and a note that gets a status, need an \
         estimate and a do_on day, already there or sent in the same call; an open task that has \
         both keeps both. Status none makes it a note, and keeps them for later. archived true archives it (it leaves lists \
@@ -169,7 +170,7 @@ pub const TOOLS: &[Tool] = &[
         update_topic, create_label, create_habit, update_habit, check_in, create_space, \
         update_space, log_time, update_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
-        then its subtasks. If a step fails nothing is saved and the error names the step. \
+        then one related to it. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
         in full and the tasks touched.",
         schema: batch::batch_schema,
@@ -201,9 +202,8 @@ pub const TOOLS: &[Tool] = &[
         (titled boxes that group cards by theme, or lanes tied to a status) in reading order, \
         each with the cards inside it, then cards in no frame, the links between cards \
         (off_canvas when the other task isn't on this canvas). Every task and note homed on \
-        the topic or space is on its canvas, done ones too, each subtask under its \
-        parent. A card is a task or a note, named by its short id; parent names a subtask's \
-        parent, subtasks counts a parent's done ones, and lives_in names a card's home when \
+        the topic or space is on its canvas, done ones too. \
+        A card is a task or a note, named by its short id; lives_in names a card's home when \
         that's another topic or space. Positions aren't shown and agents never set them.",
         schema: canvas::get_canvas_schema,
         writes: false,
@@ -266,9 +266,9 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "link_tasks",
         title: "Link two tasks",
-        description: "Links two tasks or notes by short id: blocks (from blocks to), relates, \
-        or source (from is where to came from, like a paper's note and the task it led to). \
-        Linking them again changes nothing. get_task shows a task's links.",
+        description: "Connects two tasks or notes by short id: blocks (from blocks to) or relates. \
+        Two tasks have one connection, so this takes the place of the one they had. \
+        get_task shows what a task is connected to.",
         schema: links::link_tasks_schema,
         writes: true,
         destructive: false,
@@ -276,8 +276,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "unlink_tasks",
         title: "Unlink two tasks",
-        description: "Removes the links between two tasks, either way round, or only those \
-        of one kind.",
+        description: "Removes the connection between two tasks, either way round, or only if \
+        it's of one kind.",
         schema: links::unlink_tasks_schema,
         writes: true,
         destructive: true,
@@ -390,8 +390,8 @@ pub const TOOLS: &[Tool] = &[
         name: "update_settings",
         title: "Update settings",
         description: "Changes the owner's settings: when finished work is archived, when the \
-        evening starts, the day weeks start on, how tasks, topics and spaces open, whether \
-        subtasks show without opening their task, how large a picture may be and when an unused \
+        evening starts, the day weeks start on, how tasks, topics and spaces open, how \
+        large a picture may be and when an unused \
         one is removed, and the app's color. \
         Send only what changes; null goes back to the app's own choice. get_context shows them \
         as they are. Change them only when the owner asks.",
@@ -697,7 +697,10 @@ pub fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
         return None;
     }
     let known = schema["properties"].as_object()?;
-    let given = args.as_object()?.keys().find(|k| !known.contains_key(*k))?;
+    let given = args
+        .as_object()?
+        .keys()
+        .find(|k| !known.contains_key(*k) && !old_argument(tool.name, k))?;
     let names: Vec<&str> = known.keys().map(String::as_str).collect();
     let takes = match names.as_slice() {
         [] => "none".to_owned(),
@@ -707,6 +710,12 @@ pub fn unknown_argument(tool: &Tool, args: &Value) -> Option<ToolError> {
         "{} has no argument {given:?}; it takes {takes}",
         tool.name
     )))
+}
+
+/// An argument from before that still works, though no schema names it: a
+/// subtask's `parent` now relates the two.
+pub fn old_argument(tool: &str, name: &str) -> bool {
+    matches!(tool, "create_task" | "update_task" | "list_tasks") && name == "parent"
 }
 
 async fn run(ctx: &Ctx<'_>, name: &str, args: Value) -> ToolResult {

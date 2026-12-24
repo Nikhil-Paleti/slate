@@ -9,7 +9,8 @@ MCP server for agents.
 - **Spaces you make.** Keep home, side projects and anything else apart,
   each with its own topics and canvas.
 - **Tasks and notes together.** A card with a status is a task, one
-  without is a note. Subtasks, checklists, habits and pictures too.
+  without is a note. Links between them, checklists, habits and
+  pictures too.
 - **Plans you can keep.** Each task has an estimate and a day, and Today
   adds them up.
 - **Works offline.** Every device keeps its own copy and syncs field by

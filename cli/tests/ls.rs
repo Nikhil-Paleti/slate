@@ -26,10 +26,7 @@ fn seed() -> Server {
             json!({"title": "Write launch post", "status": "in_progress", "priority": 3, "estimate": 90}),
         ),
         ("c", json!({"title": "Buy groceries", "due": "2020-01-01"})),
-        (
-            "a1",
-            json!({"title": "Reproduce it", "parent_id": "a", "status": "done"}),
-        ),
+        ("a1", json!({"title": "Reproduce it", "status": "done"})),
     ] {
         let mut body = fields;
         body["id"] = json!(id);
@@ -74,11 +71,11 @@ fn filters() {
     assert_eq!(ids(&s, &["-l", "BUG"]), ["task-001"]);
     assert_eq!(ids(&s, &["--topic", "launch"]), ["task-001"]);
     assert_eq!(ids(&s, &["--due", "today"]), ["task-003"]);
-    assert_eq!(ids(&s, &["--parent", "task-001", "-a"]), ["task-004"]);
-    assert_eq!(
-        ids(&s, &["--top", "-a"]),
-        ["task-001", "task-002", "task-003"]
-    );
+    s.slate(&["link", "task-001", "related", "task-004"]).ok();
+    for flag in ["--related", "--parent"] {
+        assert_eq!(ids(&s, &[flag, "task-001", "-a"]), ["task-004"], "{flag}");
+    }
+    assert_eq!(ids(&s, &["--top", "-a"]).len(), 4, "there are no subtasks");
     assert_eq!(ids(&s, &["-q", "launch"]), ["task-002"]);
     assert_eq!(ids(&s, &["-n", "1"]), ["task-001"]);
     assert_eq!(ids(&s, &["--needs-plan"]), ["task-003"]);
@@ -95,7 +92,7 @@ fn text_rows() {
     let out = s.slate(&["ls"]).ok();
     assert_eq!(
         out,
-        "task-001  ○ Todo         Urgent  Fix login bug  #bug @Launch 1/1 ~45m Jan 2 2030\n\
+        "task-001  ○ Todo         Urgent  Fix login bug  #bug @Launch ~45m Jan 2 2030\n\
          task-002  ◐ In progress  Medium  Write launch post  ~1h30 Jan 2 2030\n\
          task-003  ◌ Backlog      ·       Buy groceries  no plan due Jan 1 2020\n"
     );
@@ -116,7 +113,7 @@ fn notes_in_their_own_group() {
     }
     assert_eq!(
         s.slate(&["ls", "-s", "life"]).ok(),
-        "task-001  ○ Todo  Urgent  Fix login bug  #bug @Launch 1/1 ~45m Jan 2 2030\n\
+        "task-001  ○ Todo  Urgent  Fix login bug  #bug @Launch ~45m Jan 2 2030\n\
          \n\
          Notes 2\n  \
          task-005 Press list  in Launch\n  \
@@ -135,7 +132,7 @@ fn notes_in_their_own_group() {
         &["-p", "none"],
         &["--on", "2099-01-01"],
         &["--due", "2099-01-01"],
-        &["--parent", "task-001", "-a"],
+        &["--blocked"],
     ] {
         for id in ids(&s, only_tasks) {
             assert!(!notes.contains(&id.as_str()), "{only_tasks:?}: {id}");
@@ -153,7 +150,7 @@ fn bad_filters_say_why() {
         (&["ls", "-l", "nope"][..], "no label \"nope\""),
         (&["ls", "--topic", "nope"][..], "no topic \"nope\""),
         (&["ls", "--due", "someday"][..], "can't read the date"),
-        (&["ls", "--parent", "task-099"][..], "no task task-099"),
+        (&["ls", "--related", "task-099"][..], "no task task-099"),
     ] {
         let run = s.slate(args);
         assert_eq!(run.code(), 1, "{args:?}");

@@ -119,7 +119,8 @@ pub fn insert_in(
         }
         _ => None,
     };
-    // A subtask with no topic of its own goes in its parent's.
+    // A command from when there were subtasks still sends a parent. With no
+    // topic given, the new task goes in that one's.
     let parent = fields
         .iter()
         .find_map(|(f, v)| (f == "parent_id").then(|| v.as_str().map(str::to_owned)))
@@ -264,22 +265,6 @@ fn set_in(
     };
     let topic_space =
         entity == Entity::Topic && (spaces.is_some() || body.contains_key("space_id"));
-    // A task moved under a parent goes in its parent's topic, if it has
-    // one here, unless the write says which topic.
-    if entity == Entity::Task
-        && !body.contains_key("topic_id")
-        && let Some(Value::String(parent)) = body.get("parent_id")
-    {
-        let current: Option<String> =
-            w.tx()
-                .query_row("SELECT topic_id FROM tasks WHERE id = ?1", [id], |r| {
-                    r.get(0)
-                })?;
-        let topic = parent_topic(w.tx(), parent)?;
-        if topic.is_some() && topic != current {
-            body.insert("topic_id".into(), Value::from(topic));
-        }
-    }
     let before = match entity == Entity::Task
         && ["status", "estimate", "do_on"]
             .iter()
