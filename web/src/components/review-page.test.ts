@@ -62,7 +62,7 @@ function full(from: string): Review {
     estimates: { tasks: 1, estimate: 45, time_ms: HOUR, furthest_off: [{ ...gate, estimate: 45, time_ms: HOUR }] },
     plans: { from, planned: 4, kept: 3 },
     slipped: [{ ...gate, first_planned: '2026-05-04', planned: '2026-05-08', days_late: 4, moves: 2 }],
-    hours: { by: 'day', first_hour: 4, rows, busiest: { you: { ...none, all: busy }, agents: none } },
+    hours: { by: 'day', first_hour: 4, rows, busiest: { both: { ...none, all: { ...busy, changes: 13 } }, you: { ...none, all: busy }, agents: none } },
     agents: [{ name: 'Codex', created: 1, updated: 0, finished: 1 }],
     changes_since: at(1, 0),
   };
@@ -73,6 +73,7 @@ function empty(from: string): Review {
   const r = full(from);
   for (const row of r.hours.rows) Object.assign(row, { done: 0, time_ms: 0, you: { created: counts(), updated: counts(), finished: counts() } });
   r.hours.busiest.you.all = null;
+  r.hours.busiest.both.all = null;
   const nothing = { done: 0, done_by_agents: 0, done_untimed: 0, time_ms: 0, previous: null, spaces: [], estimates: null, plans: null, slipped: [], agents: [] };
   return { ...r, ...nothing, changes_since: at(13, 9) };
 }
@@ -136,11 +137,16 @@ describe('the Review page', () => {
     close();
   });
 
-  it('says when he works, his changes and his agents’ apart', async () => {
+  it('says when he works, both together and apart', async () => {
     const { target, close } = await setup(full);
     const square = (at: string) => target.querySelector<HTMLElement>(`[data-at="${at}"]`)!;
-    expect(words(target)).toContain('You were busiest on Friday, and between 8 PM and 11 PM: 50% of 12 changes');
+    expect(words(target)).toContain('You and your agents were busiest on Friday, and between 8 PM and 11 PM: 50% of 13 changes');
     expect(square('1-17').getAttribute('aria-label')).toContain('4 updated');
+    expect(square('2-5').getAttribute('aria-label')).toContain('1 created');
+    button(target, 'You').click();
+    flushSync();
+    expect(words(target)).toContain('You were busiest on Friday, and between 8 PM and 11 PM: 50% of 12 changes');
+    expect(square('2-5').dataset.step).toBeUndefined();
     button(target, 'Agents').click();
     flushSync();
     expect(square('1-17').dataset.step).toBeUndefined();

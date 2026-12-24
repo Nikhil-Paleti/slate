@@ -45,6 +45,7 @@
     { value: 'finished' as const, label: 'Finished' },
   ];
   const WHOSE = [
+    { value: 'both' as const, label: 'Both' },
     { value: 'you' as const, label: 'You' },
     { value: 'agents' as const, label: 'Agents' },
   ];
@@ -53,7 +54,7 @@
   let from = $state<string | undefined>();
   let to = $state<string | undefined>();
   let counted = $state<Kind | 'all'>('all');
-  let whose = $state<Who>('you');
+  let whose = $state<Who>('both');
   let open = $state<Record<string, boolean>>({});
 
   const today = $derived(habitDay(screen.now));

@@ -218,6 +218,8 @@ async fn says_when_he_works_apart_from_his_agents() {
         Value::Null,
         "too few to say"
     );
+    // Both together count the agents' three changes too.
+    assert_eq!(hours["busiest"]["both"]["all"]["changes"], 12);
     assert_eq!(
         r["agents"],
         json!([{"name": "Codex", "created": 3, "updated": 0, "finished": 0}])
