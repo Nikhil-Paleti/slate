@@ -24,28 +24,22 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (until, own, children, archived, spaces) = (
+    let (until, own, archived, spaces) = (
         crate::plan::until_sql("i"),
         crate::timer::own_sql("i.id"),
-        crate::timer::children_sql("i.id"),
         crate::archive::task_sql("i"),
         crate::space_items::task_all("i"),
     );
     format!(
         "
-    SELECT i.id, i.short_id, i.old_id, i.topic_id, i.parent_id,
+    SELECT i.id, i.short_id, i.old_id, i.topic_id,
            i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
-           (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0)
-             AS subtasks_total,
-           (SELECT count(*) FROM tasks c
-             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done')
-             AS subtasks_done,
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0)
              AS checklist_total,
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
-           {own} AS own_ms, {children} AS children_ms,
+           {own} AS own_ms,
            i.space_id, i.estimate, i.do_on, {until} AS do_until, i.do_at,
            i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
@@ -63,7 +57,6 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "short_id": r.get::<_, Option<String>>("short_id")?,
         "old_id": r.get::<_, Option<String>>("old_id")?,
         "topic_id": r.get::<_, Option<String>>("topic_id")?,
-        "parent_id": r.get::<_, Option<String>>("parent_id")?,
         "title": r.get::<_, String>("title")?,
         "description": r.get::<_, String>("description")?,
         "status": r.get::<_, Option<String>>("status")?,
@@ -74,17 +67,13 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "completed_at": r.get::<_, Option<i64>>("completed_at")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
-        "subtasks": {
-            "total": r.get::<_, i64>("subtasks_total")?,
-            "done": r.get::<_, i64>("subtasks_done")?,
-        },
         "checklist": {
             "total": r.get::<_, i64>("checklist_total")?,
             "done": r.get::<_, i64>("checklist_done")?,
         },
         "time": {
             "own_ms": own_ms,
-            "total_ms": own_ms + r.get::<_, i64>("children_ms")?,
+            "total_ms": own_ms,
         },
         "space_id": r.get::<_, Option<String>>("space_id")?,
         "spaces": super::json_text(r, "spaces")?,
@@ -95,6 +84,10 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "archived_at": r.get::<_, Option<i64>>("archived_at")?,
         "closed_at": r.get::<_, Option<i64>>("closed_at")?,
         "archived": r.get::<_, bool>("archived")?,
+        // Always empty: a `slate` command from when there were subtasks
+        // reads them.
+        "parent_id": null,
+        "subtasks": { "total": 0, "done": 0 },
     }))
 }
 
@@ -123,8 +116,8 @@ pub struct ListQuery {
     pub no_space: Option<bool>,
     pub label: Option<String>,
     pub priority: Option<i64>,
-    /// A parent id for its subtasks, or `none` for top-level tasks only.
-    /// What's related to it counts too: that is what a subtask becomes.
+    /// How a command from before asks for a task's subtasks, now the ones
+    /// related to it, or with `none` for the tasks under no other: all.
     pub parent: Option<String>,
     /// A task's id, for the tasks and notes related to it.
     pub related_to: Option<String>,
@@ -242,14 +235,10 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         arg(&mut sql, " AND i.priority = ?", Sql::Integer(p));
     }
     match q.parent.as_deref() {
-        None => {}
-        Some("none") => sql.push_str(" AND i.parent_id IS NULL"),
+        None | Some("none") => {}
         Some(parent) => arg(
             &mut sql,
-            &format!(
-                " AND (i.parent_id = ? OR {})",
-                crate::links::related_sql("i", "?")
-            ),
+            &format!(" AND {}", crate::links::related_sql("i", "?")),
             Sql::Text(parent.to_owned()),
         ),
     }
@@ -351,8 +340,8 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/v2/tasks/{id}`, with its subtasks, checklist, time
-/// entries and links.
+/// `GET /api/v2/tasks/{id}`, with its checklist, time entries
+/// and links.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let task = engine
         .db
@@ -360,14 +349,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
             let Some(mut task) = read(c, &id)? else {
                 return Ok(None);
             };
-            let mut stmt = c.prepare_cached(&format!(
-                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
-                *SELECT
-            ))?;
-            let children = stmt
-                .query_map([task["id"].as_str().unwrap_or_default()], to_json)?
-                .collect::<Result<Vec<_>, _>>()?;
-            task["children"] = Value::Array(children);
+            // Its subtasks, for a command from when there were any.
+            task["children"] = json!([]);
             let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
             task["checklist_items"] = Value::Array(items);
             let entries = crate::timer::entries(c, task["id"].as_str().unwrap_or_default())?;
@@ -471,8 +454,7 @@ async fn patch(
     Ok(Json(task))
 }
 
-/// `DELETE /api/v2/tasks/{id}`. Subtasks stay; they just lose
-/// their parent from view.
+/// `DELETE /api/v2/tasks/{id}`.
 async fn delete(
     State(engine): State<Engine>,
     caller: Caller,

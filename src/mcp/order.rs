@@ -12,7 +12,7 @@ use crate::model::Entity;
 /// `before` and `after`, for update_task.
 pub fn props() -> Map<String, Value> {
     let props = json!({
-        "before": { "type": "string", "description": "Short id of a task to put this one right before, in the owner's order: on the board, and in lists among tasks as urgent and due the same day. Both need the same status (a status sent in this call counts), or the same parent." },
+        "before": { "type": "string", "description": "Short id of a task to put this one right before, in the owner's order: on the board, and in lists among tasks as urgent and due the same day. Both need the same status (a status sent in this call counts)." },
         "after": { "type": "string", "description": "Short id of a task to put this one right after, the same way. Give before or after, not both." }
     });
     props.as_object().cloned().unwrap_or_default()
@@ -91,20 +91,16 @@ pub fn place_topic_in(
     Ok(())
 }
 
-/// The ids and positions `task` can move among: its siblings if it's a
-/// subtask, else the top tasks (or notes) with its status, in the
-/// order the board shows them.
+/// The ids and positions `task` can move among: the tasks (or notes)
+/// with its status, in the order the board shows them.
 fn group(c: &Connection, task: &Value) -> rusqlite::Result<Vec<(String, String)>> {
     c.prepare_cached(
         "SELECT id, position FROM tasks
          WHERE deleted = 0 AND archived_at IS NULL
-           AND parent_id IS ?1 AND (?1 IS NOT NULL OR status IS ?2)
+           AND status IS ?1
          ORDER BY position, (priority = 0), priority, coalesce(due, '9999'), created_at, id",
     )?
-    .query_map(
-        rusqlite::params![task["parent_id"].as_str(), task["status"].as_str(),],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?
+    .query_map([task["status"].as_str()], |r| Ok((r.get(0)?, r.get(1)?)))?
     .collect()
 }
 
@@ -129,8 +125,7 @@ pub fn place_in(w: &mut LocalWriter<'_>, id: &str, args: &Value) -> Result<(), T
     let beside = other["id"].as_str().unwrap_or_default();
     if !move_in(w, Entity::Task, &list, id, beside, below)? {
         return Err(ToolError(format!(
-            "{} and {} aren't in the same list: they need the same parent, \
-             and the same status unless they're subtasks",
+            "{} and {} aren't in the same list: they need the same status",
             short(&task),
             short(&other)
         )));

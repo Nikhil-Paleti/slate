@@ -385,32 +385,6 @@ pub fn free_spot(
     unreachable!("a canvas always has room further down")
 }
 
-/// A free place for a subtask's card: in a column under its parent's card,
-/// the first gap going down; inside `within` (the parent's frame) when given.
-/// Beside the parent, as `free_spot` finds, when the column is blocked.
-pub fn under_spot(taken: &[Rect], size: (i64, i64), parent: Rect, within: Option<Rect>) -> Rect {
-    let (w, h) = size;
-    for k in 0..24 {
-        let r = Rect {
-            x: parent.x,
-            y: parent.y + parent.h + GAP + k * (h + GAP),
-            w,
-            h,
-        };
-        if within.is_some_and(|f| !r.fits_in(&f)) {
-            break;
-        }
-        if taken
-            .iter()
-            .filter(|t| Some(**t) != within)
-            .all(|t| !r.near(t, GAP / 2))
-        {
-            return r;
-        }
-    }
-    free_spot(taken, size, Some(parent), within)
-}
-
 /// Where a card goes, as the caller asked.
 #[derive(Clone, Debug, Default)]
 pub struct Spot {
@@ -439,21 +413,6 @@ pub fn place_in(
     {
         return Ok(r);
     }
-    // A subtask with no place asked for goes under its parent's card, when
-    // that's on this canvas.
-    let parent = match (&spot.near, &spot.frame) {
-        (None, None) if !spot.loose => {
-            let p: Option<String> = w
-                .tx()
-                .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
-                    r.get(0)
-                })
-                .optional()?
-                .flatten();
-            p.and_then(|p| cards.iter().find(|(t, _)| *t == p).map(|(_, r)| *r))
-        }
-        _ => None,
-    };
     let size = mine.map_or(CARD, |r| (r.w, r.h));
     let near = match &spot.near {
         Some(n) => Some(
@@ -473,10 +432,8 @@ pub fn place_in(
                 .cloned()
                 .ok_or_else(|| anyhow::anyhow!("no frame {id:?} on this canvas"))?,
         ),
-        // Beside a card in a frame, or under a parent in one, stays in that frame.
-        None => near
-            .or(parent)
-            .and_then(|n| frame_holding(&frames, &n).cloned()),
+        // Beside a card in a frame stays in that frame.
+        None => near.and_then(|n| frame_holding(&frames, &n).cloned()),
     };
     let taken: Vec<Rect> = cards
         .iter()
@@ -485,10 +442,7 @@ pub fn place_in(
         .chain(frames.iter().map(|f| f.rect))
         .collect();
     let within = frame.as_ref().map(|f| f.rect);
-    let r = match parent {
-        Some(p) => under_spot(&taken, size, p, within),
-        None => free_spot(&taken, size, near, within),
-    };
+    let r = free_spot(&taken, size, near, within);
     if let Some(f) = &frame
         && !r.fits_in(&f.rect)
     {
@@ -508,25 +462,10 @@ pub fn place_in(
 }
 
 /// Puts a task on the canvas of each of its homes, where all the work homed
-/// there sits, if it isn't there yet: a subtask under its parent, placing
-/// the parent first when that's homed there too.
+/// there sits, if it isn't there yet.
 pub fn place_at_home_in(w: &mut LocalWriter<'_>, task: &str) -> anyhow::Result<()> {
-    let parent: Option<String> = w
-        .tx()
-        .query_row("SELECT parent_id FROM tasks WHERE id = ?1", [task], |r| {
-            r.get(0)
-        })
-        .optional()?
-        .flatten();
-    let theirs = match &parent {
-        Some(p) => homes_of_task(w.tx(), p)?,
-        None => Vec::new(),
-    };
     for home in homes_of_task(w.tx(), task)? {
         let canvas = ensure_in(w, &home)?;
-        if let Some(p) = parent.as_deref().filter(|_| theirs.contains(&home)) {
-            place_in(w, &canvas, p, &Spot::default())?;
-        }
         place_in(w, &canvas, task, &Spot::default())?;
     }
     Ok(())
@@ -555,10 +494,6 @@ pub fn unplace_in(w: &mut LocalWriter<'_>, canvas: &str, task: &str) -> anyhow::
 struct Card {
     /// Its short id.
     key: Option<String>,
-    /// The parent's short id, for a subtask.
-    parent: Option<String>,
-    /// Done and all of its subtasks, leaving out canceled ones, when it has any.
-    subtasks: Option<(i64, i64)>,
     title: String,
     /// None for a note.
     status: Option<String>,
@@ -567,23 +502,14 @@ struct Card {
 
 fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Card>> {
     let mut stmt = c.prepare_cached(
-        "SELECT t.short_id, t.title, t.status, p.short_id,
-                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
-                   AND k.status != 'canceled'),
-                (SELECT COUNT(*) FROM tasks k WHERE k.parent_id = t.id AND k.deleted = 0
-                   AND k.status = 'done')
-         FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id AND p.deleted = 0
-         WHERE t.id = ?1 AND t.deleted = 0",
+        "SELECT short_id, title, status FROM tasks WHERE id = ?1 AND deleted = 0",
     )?;
     let mut out = HashMap::new();
     for id in ids {
         let card = stmt
             .query_row([id], |r| {
-                let (all, done): (i64, i64) = (r.get(4)?, r.get(5)?);
                 Ok(Card {
                     key: r.get(0)?,
-                    parent: r.get(3)?,
-                    subtasks: (all > 0).then_some((done, all)),
                     title: r.get(1)?,
                     status: r.get(2)?,
                     homes: Vec::new(),
@@ -599,51 +525,30 @@ fn cards(c: &Connection, ids: &[String]) -> rusqlite::Result<HashMap<String, Car
 }
 
 /// Tasks and notes homed here that aren't on the canvas yet (none, once the
-/// app has opened it), in their order, each subtask right after its parent.
+/// app has opened it), in their order.
 fn unplaced(c: &Connection, home: &Home, on: &HashSet<String>) -> rusqlite::Result<Vec<String>> {
     let here = match home {
         Home::Topic(_) => "t.topic_id = ?1".to_owned(),
         Home::Space(_) => crate::space_items::task_own("t", "?1"),
     };
     let mut stmt = c.prepare_cached(&format!(
-        "SELECT t.id, t.parent_id FROM tasks t WHERE t.deleted = 0 AND {here}
+        "SELECT t.id FROM tasks t WHERE t.deleted = 0 AND {here}
          ORDER BY t.position, t.created_at"
     ))?;
-    let rows: Vec<(String, Option<String>)> = stmt
-        .query_map([home.id()], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let ids: Vec<String> = stmt
+        .query_map([home.id()], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let ids: HashSet<&str> = rows.iter().map(|(id, _)| id.as_str()).collect();
-    let mut kids: HashMap<&str, Vec<&str>> = HashMap::new();
-    for (id, parent) in &rows {
-        if let Some(p) = parent.as_deref().filter(|p| ids.contains(p)) {
-            kids.entry(p).or_default().push(id);
-        }
-    }
-    let mut out = Vec::new();
-    // Top level first; a subtask whose parent isn't listed (done, or homed
-    // elsewhere) stands on its own.
-    for (id, parent) in &rows {
-        if parent.as_deref().is_some_and(|p| ids.contains(p)) {
-            continue;
-        }
-        out.push(id.clone());
-        for k in kids.get(id.as_str()).into_iter().flatten() {
-            out.push((*k).to_owned());
-        }
-    }
-    Ok(out.into_iter().filter(|id| !on.contains(id)).collect())
+    Ok(ids.into_iter().filter(|id| !on.contains(id)).collect())
 }
 
-/// Those of these tasks that are archived, or whose parent is. Work archived
-/// only with its home stays: a canvas of an archived topic shows it all.
+/// Those of these tasks that are archived themselves. Work archived only
+/// with its home stays: a canvas of an archived topic shows it all.
 fn put_away<'a>(
     c: &Connection,
     tasks: impl Iterator<Item = &'a String>,
 ) -> rusqlite::Result<HashSet<String>> {
-    let mut stmt = c.prepare_cached(
-        "SELECT 1 FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
-         WHERE t.id = ?1 AND (t.archived_at IS NOT NULL OR p.archived_at IS NOT NULL)",
-    )?;
+    let mut stmt =
+        c.prepare_cached("SELECT 1 FROM tasks WHERE id = ?1 AND archived_at IS NOT NULL")?;
     let mut out = HashSet::new();
     for id in tasks {
         if stmt.exists([id])? {
@@ -684,12 +589,6 @@ pub fn outline(
         match &k.status {
             Some(status) => v["status"] = json!(status),
             None => v["kind"] = json!("note"),
-        }
-        if let Some(p) = &k.parent {
-            v["parent"] = json!(p);
-        }
-        if let Some((done, all)) = k.subtasks {
-            v["subtasks"] = json!(format!("{done}/{all}"));
         }
         if !k.homes.contains(home)
             && let Some(h) = k.homes.first()

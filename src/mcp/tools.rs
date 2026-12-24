@@ -170,7 +170,7 @@ pub const TOOLS: &[Tool] = &[
         update_topic, create_label, create_habit, update_habit, check_in, create_space, \
         update_space, log_time, update_time, each with its own arguments. Name a step with `as` and use @name in \
         a later step's arguments for what it made, e.g. a topic then tasks in it, or a task \
-        then its subtasks. If a step fails nothing is saved and the error names the step. \
+        then one related to it. If a step fails nothing is saved and the error names the step. \
         dry_run checks it all and shows the result without saving. Answers with every item \
         in full and the tasks touched.",
         schema: batch::batch_schema,
@@ -202,9 +202,8 @@ pub const TOOLS: &[Tool] = &[
         (titled boxes that group cards by theme, or lanes tied to a status) in reading order, \
         each with the cards inside it, then cards in no frame, the links between cards \
         (off_canvas when the other task isn't on this canvas). Every task and note homed on \
-        the topic or space is on its canvas, done ones too, each subtask under its \
-        parent. A card is a task or a note, named by its short id; parent names a subtask's \
-        parent, subtasks counts a parent's done ones, and lives_in names a card's home when \
+        the topic or space is on its canvas, done ones too. \
+        A card is a task or a note, named by its short id; lives_in names a card's home when \
         that's another topic or space. Positions aren't shown and agents never set them.",
         schema: canvas::get_canvas_schema,
         writes: false,

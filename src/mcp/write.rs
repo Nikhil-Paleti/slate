@@ -63,7 +63,7 @@ pub fn update_task_schema() -> Value {
         "id".into(),
         json!({ "type": "string", "description": "Short id, e.g. 7k3m9x2q." }),
     );
-    props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted, and its subtasks go with it. false brings it back. Setting an archived task back to an open status brings it back too." }));
+    props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted. false brings it back. Setting an archived task back to an open status brings it back too." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
     props.insert("add_spaces".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Space names to put it in as well, keeping the others." }));
@@ -318,7 +318,7 @@ pub async fn show(ctx: &Ctx<'_>, id: String) -> ToolResult {
 }
 
 /// Fields a new task starts with when the agent leaves them out.
-fn task_defaults() -> [(&'static str, Value); 12] {
+fn task_defaults() -> [(&'static str, Value); 11] {
     [
         ("description", json!("")),
         ("priority", json!(0)),
@@ -329,7 +329,6 @@ fn task_defaults() -> [(&'static str, Value); 12] {
         ("do_until", Value::Null),
         ("do_at", Value::Null),
         ("topic_id", Value::Null),
-        ("parent_id", Value::Null),
         ("position", json!("")),
         ("deleted", json!(false)),
     ]
