@@ -66,6 +66,24 @@
     {"text": "december 24", "date": "2026-12-24"},
     {"text": "decem 24", "date": "2026-12-24"}
   ],
+  "spans": [
+    {"text": "wed-fri", "from": "2026-12-09", "to": "2026-12-11"},
+    {"text": "Wednesday-Friday", "from": "2026-12-09", "to": "2026-12-11"},
+    {"text": "wed–fri", "from": "2026-12-09", "to": "2026-12-11"},
+    {"text": "fri-mon", "from": "2026-12-11", "to": "2026-12-14"},
+    {"text": "sun-tue", "from": "2026-12-06", "to": "2026-12-08"},
+    {"text": "today-tomorrow", "from": "2026-12-06", "to": "2026-12-07"},
+    {"text": "tmrw-thu", "from": "2026-12-07", "to": "2026-12-10"},
+    {"text": "12/30-1/2", "from": "2026-12-30", "to": "2027-01-02"},
+    {"text": "wed-wed", "from": "2026-12-09", "to": null},
+    {"text": "wed", "from": "2026-12-09", "to": null},
+    {"text": "dec 24", "from": "2026-12-24", "to": null},
+    {"text": "2026-12-24", "from": "2026-12-24", "to": null},
+    {"text": "fri-today", "from": null, "to": null},
+    {"text": "wed-", "from": null, "to": null},
+    {"text": "sat-nav", "from": null, "to": null},
+    {"text": "12-15", "from": null, "to": null}
+  ],
   "priorities": [
     {"text": "urgent", "priority": 1},
     {"text": "u", "priority": 1},

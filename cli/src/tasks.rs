@@ -480,7 +480,7 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         parsed.do_at = dates::at_flag(t)?;
     }
     if let Some(d) = &a.on {
-        parsed.do_on = dates::flag(d, today)?;
+        (parsed.do_on, parsed.do_until) = (dates::flag(d, today)?, None);
     }
     if parsed.do_at.is_some() && parsed.do_on.is_none() {
         parsed.do_on = Some(today);
@@ -511,6 +511,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         body["estimate"] = json!(parsed.estimate);
         body["do_on"] = json!(parsed.do_on.map(|d| d.to_string()));
         body["do_at"] = json!(parsed.do_at);
+        if let Some(day) = parsed.do_until {
+            body["do_until"] = json!(day.to_string());
+        }
     }
     if let Some(d) = &a.description {
         body["description"] = json!(d);

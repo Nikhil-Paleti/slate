@@ -7,7 +7,7 @@
 
 use jiff::civil::Date;
 
-pub use slate_core::dates::{add, read, weekday, weekday_name};
+pub use slate_core::dates::{add, read, read_days, weekday, weekday_name};
 
 /// Today on this computer's calendar.
 pub fn today() -> Date {

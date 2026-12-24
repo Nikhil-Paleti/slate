@@ -6,7 +6,8 @@
 //
 //   estimate       45m, 2h, 1h30, 1h 30m
 //   day            the day to do it: today, tomorrow, a weekday (mon,
-//                  friday), "next fri", dec 11, 11 dec, 12/11, 2026-12-11
+//                  friday), "next fri", dec 11, 11 dec, 12/11, 2026-12-11;
+//                  or its first and last day in one word: wed-fri, 12/30-1/2
 //   due day        the deadline: due fri, due dec 11
 //   time           10:00, 9:30, 3pm, 9:30pm, "at 3pm": that time on its
 //                  day, today with none
@@ -48,6 +49,8 @@ export interface Parsed {
   due: string | null;
   /** The day to do it. */
   doOn: string | null;
+  /** The last day, when it says several. */
+  doUntil: string | null;
   /** 24-hour HH:MM to do it. */
   doAt: string | null;
   /** A repeat: the line makes a habit on this schedule instead of a task. */
@@ -150,6 +153,20 @@ function readDay(words: Word[], i: number, today: Date): { day: string; take: nu
   return null;
 }
 
+/** A day, or its first and last in one word: wed-fri, today-thu, 12/30-1/2. The second is the first such day from the first one on. */
+function readDays(words: Word[], i: number, today: Date): { day: string; until: string | null; take: number } | null {
+  // "every mon-fri" isn't one stretch of days.
+  const repeats = words[i - 1]?.text.toLowerCase() === 'every';
+  const [, a, b] = (!repeats && /^([^-–]+)[-–](.+)$/.exec(words[i]!.text)) || [];
+  const one = (text: string, from: Date) => readDay([{ text, start: 0, end: 0 }], 0, from)?.day ?? null;
+  const day = a ? one(a, today) : null;
+  // today and tomorrow are what they are, wherever they stand.
+  const until = day && one(b!, /^(tod|today|tmr|tmrw|tomorrow)$/i.test(b!) ? today : new Date(`${day}T12:00:00`));
+  if (day && until && until >= day) return { day, until: until > day ? until : null, take: 1 };
+  const read = readDay(words, i, today);
+  return read && { ...read, until: null };
+}
+
 /** A time of day as 24-hour HH:MM, from 10:00, 9:30, 3pm or 9:30pm. */
 export function readClock(word: string): string | null {
   const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/i.exec(word);
@@ -222,6 +239,7 @@ export function parseQuickAdd(
     estimate: null,
     due: null,
     doOn: null,
+    doUntil: null,
     doAt: null,
     repeat: null,
     tokens: [],
@@ -254,9 +272,10 @@ export function parseQuickAdd(
       out.due = due.day;
       return read('due', due.take + 1);
     }
-    const day = out.doOn === null ? readDay(words, i, ctx.today) : null;
+    const day = out.doOn === null ? readDays(words, i, ctx.today) : null;
     if (day) {
       out.doOn = day.day;
+      out.doUntil = day.until;
       return read('day', day.take);
     }
     const at = out.doAt === null ? readAt(words, i) : null;

@@ -48,6 +48,14 @@ describe('shared parser cases', () => {
     }
   });
 
+  it('reads several days', () => {
+    for (const c of all.spans!) {
+      const p = quick(`x ${c.text}`);
+      const got = p.title === 'x' ? [p.doOn, p.doUntil] : [null, null];
+      expect(got, JSON.stringify(c)).toEqual([want(c, 'from'), want(c, 'to')]);
+    }
+  });
+
   it('reads priorities', () => {
     for (const c of all.priorities!) expect(quick(`x !${c.text}`).priority, JSON.stringify(c)).toBe(want(c, 'priority'));
   });
