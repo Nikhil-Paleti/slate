@@ -3,7 +3,7 @@
 // a note an agent wrote its own way isn't rewritten because he fixed a word.
 
 import { Fragment, type Mark, type Node } from 'prosemirror-model';
-import { RULE, bareLink, columns, definition, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem, type Targets } from '../markdown';
+import { CALLOUT, RULE, bareLink, columns, definition, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem, type Targets } from '../markdown';
 import { lineDiff, weave } from '../merge';
 import { alignOf, marks, nodes, schema } from './schema';
 
@@ -22,7 +22,7 @@ function toNode(b: Block): Node {
     case 'definition':
       return nodes.definition.create(null, schema.text(b.text));
     case 'quote':
-      return nodes.blockquote.create(null, b.inside.length ? b.inside.map(toNode) : [nodes.paragraph.create()]);
+      return nodes.blockquote.create({ callout: b.callout ?? null }, b.inside.length ? b.inside.map(toNode) : [nodes.paragraph.create()]);
     case 'code':
       return nodes.code_block.create({ info: b.info, dollars: b.dollars ?? null }, b.text ? schema.text(b.text) : null);
     case 'rule':
@@ -156,7 +156,13 @@ function write(n: Node): string[] {
       return definition(text)?.end === text.length ? [text] : textLines(n);
     }
     case nodes.blockquote: {
+      const callout = n.attrs.callout as string | null;
       const inside = blockLines(n);
+      if (callout) {
+        // Only text can go right under its first line.
+        const isText = nodes.paragraph === n.content.content.find((k) => !isRoom(k))?.type && !/^[=-]/.test(inside[0]!);
+        inside.unshift(`[!${callout.toUpperCase()}]`, ...(isText || !inside.length ? [] : ['']));
+      } else if (inside.length && CALLOUT.test(inside[0]!)) inside[0] = asText(inside[0]!);
       return (inside.length ? inside : ['']).map((l) => (l ? `> ${l}` : '>'));
     }
     case nodes.code_block: {

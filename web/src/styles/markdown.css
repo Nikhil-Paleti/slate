@@ -1,0 +1,27 @@
+/*
+ * The pieces of Markdown that mica's prose has no look for, in its colors:
+ * a callout is a quote with its line and its name in one of the label ones.
+ */
+.mica-prose .callout {
+  --of-callout: var(--mica-label-blue-text);
+  border-left-color: var(--of-callout);
+  color: var(--mica-on-surface);
+}
+.mica-prose .callout.tip {
+  --of-callout: var(--mica-label-green-text);
+}
+.mica-prose .callout.important {
+  --of-callout: var(--mica-label-purple-text);
+}
+.mica-prose .callout.warning {
+  --of-callout: var(--mica-label-amber-text);
+}
+.mica-prose .callout.caution {
+  --of-callout: var(--mica-label-red-text);
+}
+.mica-prose .callout-title {
+  margin: 0 0 var(--mica-space-1);
+  color: var(--of-callout);
+  font: var(--mica-type-label-large);
+  letter-spacing: var(--mica-tracking-label-large);
+}
