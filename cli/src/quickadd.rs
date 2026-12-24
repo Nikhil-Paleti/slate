@@ -9,6 +9,8 @@
 //!              wed-fri, 12/30-1/2
 //!   due day    the deadline: due fri, due dec 11
 //!   time       3pm, 10:00 or at 3pm: that time on its day, today with none
+//!   repeat     every tue, every mon and wed, every weekday, every day, every
+//!              week, month or year, or daily, weekly, monthly, yearly
 //!   !urgent !high !medium !low !none (or !u !h !m !l, !1 to !4)
 //!   #label     an existing label, or a new one made with the task
 //!   @name      a topic, or else a space; its name without spaces works
@@ -19,6 +21,7 @@
 
 use jiff::civil::Date;
 use serde_json::Value;
+use slate_core::repeat::{self, Often};
 
 use crate::{dates, resolve::squash, view};
 
@@ -40,6 +43,8 @@ pub struct Parsed {
     /// HH:MM.
     pub do_at: Option<String>,
     pub due: Option<Date>,
+    /// How often it comes back.
+    pub repeat: Option<Often>,
 }
 
 /// What the line can name, and what it's for.
@@ -132,7 +137,7 @@ pub fn parse(text: &str, known: &Known<'_>) -> Parsed {
     out
 }
 
-/// Reads an estimate, a day, a deadline or a time at `line[i]` into `out`;
+/// Reads an estimate, a day, a deadline, a time or a repeat at `line[i]` into `out`;
 /// returns how many words it took. Only the first of each counts, so a
 /// second one stays in the title.
 fn planned(line: &[&str], i: usize, today: Date, out: &mut Parsed) -> Option<usize> {
@@ -158,9 +163,14 @@ fn planned(line: &[&str], i: usize, today: Date, out: &mut Parsed) -> Option<usi
         }
     }
     let at = usize::from(words[0].eq_ignore_ascii_case("at"));
-    let time = dates::clock(words.get(at)?).filter(|_| out.do_at.is_none())?;
-    out.do_at = Some(time);
-    Some(at + 1)
+    let time = words.get(at).and_then(|w| dates::clock(w));
+    if let Some(time) = time.filter(|_| out.do_at.is_none()) {
+        out.do_at = Some(time);
+        return Some(at + 1);
+    }
+    let (often, take) = repeat::read(words).filter(|_| out.repeat.is_none())?;
+    out.repeat = Some(often);
+    Some(take)
 }
 
 /// The colour the web app gives a label made from quick-add.
@@ -212,6 +222,7 @@ mod tests {
                 do_until: None,
                 do_at: None,
                 due: Some(jiff::civil::date(2026, 12, 24)),
+                repeat: None,
             }
         );
     }
@@ -243,6 +254,21 @@ mod tests {
             let p = parse(text);
             assert_eq!((p.title.as_str(), p.do_on, p.do_until), (text, None, None));
         }
+    }
+
+    #[test]
+    fn a_repeat_beside_the_rest() {
+        let p = parse("Take the trash out 5m every tue and fri 8pm !high");
+        assert_eq!(p.title, "Take the trash out");
+        assert_eq!((p.estimate, p.do_at.as_deref()), (Some(5), Some("20:00")));
+        assert_eq!((p.repeat, p.do_on), (Some(Often::Days(vec![2, 5])), None));
+        let p = parse("Pay the bills monthly dec 31");
+        assert_eq!(p.title, "Pay the bills");
+        assert_eq!(p.repeat, Some(Often::Month));
+        assert_eq!(p.do_on, Some(jiff::civil::date(2026, 12, 31)));
+        // Only the first counts, and one never starts the title.
+        assert_eq!(parse("Weekly review").repeat, None);
+        assert_eq!(parse("Run every mon every tue").title, "Run every");
     }
 
     #[test]

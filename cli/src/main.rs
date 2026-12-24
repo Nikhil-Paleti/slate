@@ -113,6 +113,12 @@ enum Command {
         #[arg(required = true)]
         tasks: Vec<String>,
     },
+    /// Leave this turn of a repeating task out: it moves to its next date.
+    Skip {
+        /// Ids, like 7k3m9x2q, or the start of each.
+        #[arg(required = true)]
+        tasks: Vec<String>,
+    },
     /// Mark tasks in progress. One with no day yet is set for today, and one
     /// with no estimate needs it: slate start 7k3m -e 2h
     Start {
@@ -315,6 +321,7 @@ fn run(cli: Cli, out: Out) -> Done {
         Command::Move(a) => edit::place(&ctx, a),
         Command::Edit(a) => edit::edit(&ctx, a),
         Command::Done { tasks } => edit::set_status(&ctx, &tasks, "done"),
+        Command::Skip { tasks } => edit::skip(&ctx, &tasks),
         Command::Start { tasks, estimate } => edit::start(&ctx, &tasks, estimate.as_deref()),
         Command::Est { task, length } => edit::estimate(&ctx, &task, &length),
         Command::Today => today::today(&ctx),

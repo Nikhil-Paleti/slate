@@ -109,3 +109,20 @@ fn repeats() {
         assert_eq!(rule.to_json(), c["rule"], "{c}");
     }
 }
+
+#[test]
+fn repeat_words() {
+    for c in cases("repeat_words") {
+        let words: Vec<&str> = text(&c).split_whitespace().collect();
+        let Some((often, take)) = slate_core::repeat::read(&words) else {
+            assert!(c["rule"].is_null(), "{c}");
+            continue;
+        };
+        let rule = often.rule(today());
+        assert_eq!(rule.to_json(), c["rule"], "{c}");
+        let from = rule.from(today()).unwrap().to_string();
+        assert_eq!(from, c["from"].as_str().unwrap(), "{c}");
+        let left = words[take..].join(" ");
+        assert_eq!(left, c["left"].as_str().unwrap_or_default(), "{c}");
+    }
+}

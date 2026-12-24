@@ -109,6 +109,74 @@ impl Rule {
     }
 }
 
+/// How often some words say, before the task's day settles the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Often {
+    /// Weekdays, Monday = 1 ... Sunday = 7, in order.
+    Days(Vec<i8>),
+    Week,
+    Month,
+    Year,
+}
+
+impl Often {
+    /// The rule for a task on `day`: its weekday, its day of the month or its
+    /// date.
+    pub fn rule(self, day: Date) -> Rule {
+        match self {
+            Often::Days(days) => Rule::Week(days),
+            Often::Week => Rule::Week(vec![day.weekday().to_monday_one_offset()]),
+            Often::Month => Rule::Month(day.day()),
+            Often::Year => Rule::Year(day.month(), day.day()),
+        }
+    }
+}
+
+/// Reads how often from the start of a line, and how many words that took:
+/// every tue, every mon and wed, every day, weekday, week, month or year, or
+/// daily, weekly, monthly, yearly.
+pub fn read(words: &[&str]) -> Option<(Often, usize)> {
+    let word = |k: usize| {
+        let w = words.get(k)?.to_ascii_lowercase();
+        Some(w.strip_suffix(',').unwrap_or(&w).to_owned())
+    };
+    let often = |w: &str| {
+        Some(match w {
+            "day" | "daily" => Often::Days((1..=7).collect()),
+            "weekday" | "weekdays" => Often::Days((1..=5).collect()),
+            "week" | "weekly" => Often::Week,
+            "month" | "monthly" => Often::Month,
+            "year" | "yearly" => Often::Year,
+            _ => return None,
+        })
+    };
+    let first = word(0)?;
+    if first == "daily" || matches!(&*first, "weekly" | "monthly" | "yearly") {
+        return Some((often(&first)?, 1));
+    }
+    if first != "every" {
+        return None;
+    }
+    let second = word(1)?;
+    if let Some(o) = often(&second).filter(|_| !second.ends_with("ly")) {
+        return Some((o, 2));
+    }
+    let day = |k: usize| crate::dates::weekday(&word(k)?).map(|d| if d == 0 { 7 } else { d as i8 });
+    let (mut days, mut k) = (Vec::new(), 1);
+    loop {
+        if let Some(d) = day(k) {
+            if !days.contains(&d) {
+                days.push(d);
+            }
+        } else if days.is_empty() || word(k).as_deref() != Some("and") || day(k + 1).is_none() {
+            break;
+        }
+        k += 1;
+    }
+    days.sort_unstable();
+    (!days.is_empty()).then_some((Often::Days(days), k))
+}
+
 /// "every Tuesday", "every Mon, Wed and Fri", "every month on the 1st",
 /// "every year on Apr 15".
 impl std::fmt::Display for Rule {

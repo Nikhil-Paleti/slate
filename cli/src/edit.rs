@@ -49,6 +49,11 @@ pub struct EditArgs {
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
 
+    /// How it comes back once it's done: "every tue", "every mon and wed",
+    /// every weekday, month or year (by its day), or never.
+    #[arg(long, value_name = "HOW OFTEN")]
+    repeat: Option<String>,
+
     /// A topic, or none.
     #[arg(long, alias = "project")]
     topic: Option<String>,
@@ -149,6 +154,12 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             body.insert("do_on".into(), json!(today.to_string()));
         }
         body.insert("do_at".into(), json!(at));
+    }
+
+    if let Some(r) = &a.repeat {
+        let on = body.get("do_on").unwrap_or(&task["do_on"]).as_str();
+        let day = on.and_then(|d| d.parse().ok()).unwrap_or(today);
+        body.insert("repeats".into(), dates::repeat_flag(r, day)?);
     }
 
     let topics = resolve::topics(ctx)?;
@@ -333,6 +344,11 @@ fn editor_command(editor: &str, path: &std::path::Path) -> std::process::Command
 /// more tasks.
 pub fn set_status(ctx: &Ctx, keys: &[String], status: &str) -> Done {
     change_each(ctx, keys, &json!({ "status": status }))
+}
+
+/// `slate skip`: leaves this turn of a repeating task out.
+pub fn skip(ctx: &Ctx, keys: &[String]) -> Done {
+    change_each(ctx, keys, &json!({ "skip": true }))
 }
 
 /// `slate archive` and `slate unarchive`. Archived tasks leave lists but

@@ -77,4 +77,12 @@ describe('shared parser cases', () => {
       expect(repeatText(rule), JSON.stringify(c)).toBe(c.says);
     }
   });
+
+  it('reads a repeat in a title', () => {
+    for (const c of all.repeat_words!) {
+      const p = quick(`x ${c.text}`);
+      const says = c.rule ? [c.rule, c.from, `x ${(c.left as string) ?? ''}`.trimEnd()] : [null, null, `x ${c.text}`];
+      expect([p.repeat, p.doOn, p.title], JSON.stringify(c)).toEqual(says);
+    }
+  });
 });

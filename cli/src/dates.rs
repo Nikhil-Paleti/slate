@@ -60,6 +60,27 @@ pub fn at_flag(text: &str) -> Result<Option<String>, String> {
         .ok_or_else(|| format!("{text:?} isn't a time; try 10:00, 9:30 or 3pm"))
 }
 
+/// What a `--repeat` flag means, for a task on `day`: a rule as the server
+/// takes it, or null for "never".
+pub fn repeat_flag(text: &str, day: Date) -> Result<serde_json::Value, String> {
+    let text = text.trim();
+    let clear = ["never", "none", "clear", "no", "-"];
+    if clear.iter().any(|n| text.eq_ignore_ascii_case(n)) {
+        return Ok(serde_json::Value::Null);
+    }
+    // "tue" and "month" do too.
+    let mut words: Vec<&str> = text.split_whitespace().collect();
+    if slate_core::repeat::read(&words).is_none() {
+        words.insert(0, "every");
+    }
+    match slate_core::repeat::read(&words) {
+        Some((often, take)) if take == words.len() => Ok(often.rule(day).to_json()),
+        _ => Err(format!(
+            "can't read the repeat {text:?}; try every tue, every mon and wed, every weekday, every month, every year or never"
+        )),
+    }
+}
+
 /// A habit's day: like the server, a day runs until 4 AM, so a tick at
 /// 1 AM still counts for the evening before.
 pub fn habit_today() -> Date {
@@ -114,6 +135,21 @@ mod tests {
     use super::*;
 
     const SUN: Date = jiff::civil::date(2026, 12, 6);
+
+    #[test]
+    fn repeats() {
+        for text in ["every tue", "tue", "Tuesday"] {
+            let rule = serde_json::json!({"every": "week", "days": [2]});
+            assert_eq!(repeat_flag(text, SUN), Ok(rule), "{text}");
+        }
+        let monthly = serde_json::json!({"every": "month", "day": 6});
+        assert_eq!(repeat_flag("month", SUN), Ok(monthly.clone()));
+        assert_eq!(repeat_flag("monthly", SUN), Ok(monthly));
+        assert_eq!(repeat_flag("never", SUN), Ok(serde_json::Value::Null));
+        for text in ["", "every", "every tue or so", "3x a week"] {
+            assert!(repeat_flag(text, SUN).is_err(), "{text}");
+        }
+    }
 
     #[test]
     fn times_of_day() {

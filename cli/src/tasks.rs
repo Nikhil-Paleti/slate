@@ -63,6 +63,10 @@ pub struct LsArgs {
     #[arg(long)]
     blocked: bool,
 
+    /// Only open tasks that repeat.
+    #[arg(long)]
+    repeating: bool,
+
     /// From when there were subtasks.
     #[arg(long, hide = true, conflicts_with = "related")]
     top: bool,
@@ -105,7 +109,8 @@ impl LsArgs {
             || self.due.is_some()
             || self.on.is_some()
             || self.needs_plan
-            || self.blocked;
+            || self.blocked
+            || self.repeating;
         !self.tasks && !of_tasks && self.status.is_empty()
     }
 }
@@ -245,6 +250,9 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if a.blocked {
         q.push(("blocked", "true".into()));
     }
+    if a.repeating {
+        q.push(("repeating", "true".into()));
+    }
     if let Some(text) = &a.query {
         q.push(("q", text.clone()));
     }
@@ -342,7 +350,7 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
 
 #[derive(Debug, Args)]
 pub struct AddArgs {
-    /// The quick-add line: title, 45m, fri, !priority, #label, @topic.
+    /// The quick-add line: title, 45m, fri, every month, !priority, #label, @topic.
     text: Vec<String>,
 
     /// backlog, todo (default), in_progress, done or canceled.
@@ -365,6 +373,11 @@ pub struct AddArgs {
     /// The time to do it: 10:00, 9:30 or 3pm. Without --on it's today.
     #[arg(long, value_name = "TIME")]
     at: Option<String>,
+
+    /// How it comes back once it's done: "every tue", "every mon and wed",
+    /// every weekday, month or year (by its day).
+    #[arg(long, value_name = "HOW OFTEN")]
+    repeat: Option<String>,
 
     /// urgent, high, medium, low or none.
     #[arg(short, long)]
@@ -396,7 +409,7 @@ pub struct AddArgs {
 
     /// Save a note instead: something to keep, like a link or an idea. A
     /// note needs no estimate or day, and has no priority.
-    #[arg(long, conflicts_with_all = ["estimate", "on", "until", "at", "priority", "due"])]
+    #[arg(long, conflicts_with_all = ["estimate", "on", "until", "at", "repeat", "priority", "due"])]
     note: bool,
 }
 
@@ -486,8 +499,15 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
     if let Some(d) = &a.on {
         (parsed.do_on, parsed.do_until) = (dates::flag(d, today)?, None);
     }
-    if parsed.do_at.is_some() && parsed.do_on.is_none() {
-        parsed.do_on = Some(today);
+    let on = parsed.do_on.unwrap_or(today);
+    let repeats = match (&a.repeat, parsed.repeat.take()) {
+        (Some(r), _) => dates::repeat_flag(r, on)?,
+        (None, Some(often)) => often.rule(on).to_json(),
+        _ => Value::Null,
+    };
+    // One that repeats with no day starts on the first of its dates.
+    if parsed.do_at.is_some() || !repeats.is_null() {
+        parsed.do_on = Some(on);
     }
     let in_spaces = match &parsed.space {
         Some(id) if a.space.is_empty() => vec![id.clone()],
@@ -519,6 +539,9 @@ pub fn add(ctx: &Ctx, a: AddArgs) -> Done {
         body["do_at"] = json!(parsed.do_at);
         if let Some(day) = parsed.do_until {
             body["do_until"] = json!(day.to_string());
+        }
+        if !repeats.is_null() {
+            body["repeats"] = repeats;
         }
     }
     if let Some(d) = &a.description {

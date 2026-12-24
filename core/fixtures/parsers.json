@@ -145,5 +145,25 @@
     {"rule": {"every": "year", "month": 4, "day": 15}, "says": "Every year on Apr 15", "after": "2027-04-15", "next": "2028-04-15"},
     {"rule": {"every": "year", "month": 2, "day": 29}, "says": "Every year on Feb 29", "after": "2028-02-29", "next": "2029-02-28"},
     {"rule": {"every": "year", "month": 2, "day": 29}, "says": "Every year on Feb 29", "after": "2027-02-28", "next": "2028-02-29"}
+  ],
+  "repeat_words": [
+    {"text": "every tue", "rule": {"every": "week", "days": [2]}, "from": "2026-12-08"},
+    {"text": "every Tuesday,", "rule": {"every": "week", "days": [2]}, "from": "2026-12-08"},
+    {"text": "every sun", "rule": {"every": "week", "days": [7]}, "from": "2026-12-06"},
+    {"text": "every mon, wed fri", "rule": {"every": "week", "days": [1, 3, 5]}, "from": "2026-12-07"},
+    {"text": "every wed and mon and run", "rule": {"every": "week", "days": [1, 3]}, "from": "2026-12-07", "left": "and run"},
+    {"text": "every day", "rule": {"every": "week", "days": [1, 2, 3, 4, 5, 6, 7]}, "from": "2026-12-06"},
+    {"text": "daily", "rule": {"every": "week", "days": [1, 2, 3, 4, 5, 6, 7]}, "from": "2026-12-06"},
+    {"text": "every weekday", "rule": {"every": "week", "days": [1, 2, 3, 4, 5]}, "from": "2026-12-07"},
+    {"text": "Every Week", "rule": {"every": "week", "days": [7]}, "from": "2026-12-06"},
+    {"text": "weekly", "rule": {"every": "week", "days": [7]}, "from": "2026-12-06"},
+    {"text": "every month", "rule": {"every": "month", "day": 6}, "from": "2026-12-06"},
+    {"text": "monthly", "rule": {"every": "month", "day": 6}, "from": "2026-12-06"},
+    {"text": "every year", "rule": {"every": "year", "month": 12, "day": 6}, "from": "2026-12-06"},
+    {"text": "yearly report", "rule": {"every": "year", "month": 12, "day": 6}, "from": "2026-12-06", "left": "report"},
+    {"text": "every", "rule": null},
+    {"text": "every page", "rule": null},
+    {"text": "3x a week", "rule": null},
+    {"text": "month", "rule": null}
   ]
 }
