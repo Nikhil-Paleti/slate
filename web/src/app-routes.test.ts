@@ -207,7 +207,8 @@ describe('the open task', () => {
 
   it('Esc goes back a task at a time, and focus returns to the row', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
+    session.replica.edit('topic', 'shut', { name: 'Shut', archived_at: 5 });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', topic_id: 'shut', status: 'todo' });
     flushSync();
     const row = document.querySelector<HTMLElement>('.main [data-task="a"] .open')!;
     row.focus();
@@ -322,9 +323,10 @@ describe('the open task', () => {
     expect(status('.task-panel')).toBeNull();
   });
 
-  it('offers Unarchive on one archived itself, and nothing on one archived with its parent', async () => {
+  it('offers Unarchive on one archived itself, and nothing on one archived with its topic', async () => {
     const { ui, session } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
+    session.replica.edit('topic', 'shut', { name: 'Shut', archived_at: 5 });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', topic_id: 'shut', status: 'todo' });
     session.replica.edit('task', 'a', { archived_at: 5 });
     ui.open = 'a';
     flushSync();
@@ -346,7 +348,8 @@ describe('the open task', () => {
 
   it("the browser's Back closes the page, a task at a time, and Forward opens it again", async () => {
     const { ui, session, past } = await setup();
-    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', parent_id: 'a', status: 'todo' });
+    session.replica.edit('topic', 'shut', { name: 'Shut', archived_at: 5 });
+    session.replica.edit('task', 'k', { title: 'Read the trace', old_id: 'WRK-42', topic_id: 'shut', status: 'todo' });
     ui.open = 'a';
     flushSync();
     ui.open = 'k';

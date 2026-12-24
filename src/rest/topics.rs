@@ -20,7 +20,7 @@ pub fn routes() -> Router<Engine> {
         .route("/api/v2/topics/{id}", get(one).patch(patch).delete(delete))
 }
 
-/// Progress counts every live task in the topic, subtasks included.
+/// Progress counts every live task in the topic.
 /// Canceled tasks don't count toward the total. Time adds up every
 /// entry on the topic's tasks.
 static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {

@@ -33,10 +33,6 @@ pub struct SettingsArgs {
     /// choice.
     #[arg(long, alias = "area-view", value_name = "VIEW", ignore_case = true, value_parser = ["tasks", "canvas", "none"])]
     space_view: Option<String>,
-    /// Whether a task's subtasks show in the app without opening it first:
-    /// on, or off to start them folded.
-    #[arg(long, value_name = "ON", ignore_case = true, value_parser = ["on", "off"])]
-    expand_subtasks: Option<String>,
     /// The largest picture slate takes, in MB, or none for no limit.
     #[arg(long, value_name = "MB")]
     file_max_mb: Option<String>,
@@ -80,16 +76,11 @@ fn show(v: &Value) -> String {
     };
     format!(
         "evening starts  {}\nweek starts     {week}\narchive         {archive}\ntasks open in   {opens}\n\
-         topics open in  {}\nspaces open in  {}\nsubtasks        {}\n\
+         topics open in  {}\nspaces open in  {}\n\
          largest picture {}\nunused pictures {}\ntheme           {}",
         v["evening_at"].as_str().unwrap_or("-"),
         v["topic_view"].as_str().unwrap_or("-"),
         v["space_view"].as_str().unwrap_or("-"),
-        if v["expand_subtasks"] == true {
-            "expanded"
-        } else {
-            "folded"
-        },
         v["file_max_mb"]
             .as_i64()
             .map_or("-".into(), |n| format!("{n} MB")),
@@ -103,9 +94,8 @@ fn show(v: &Value) -> String {
 /// `slate settings [--evening 21:00|none] [--week-start monday|none]
 /// [--archive-after 90d|none] [--open-in page|side|none]
 /// [--topic-view list|board|canvas|none] [--space-view tasks|canvas|none]
-/// [--expand-subtasks on|off] [--file-max-mb 20|none]
-/// [--remove-files-after 30d|none] [--theme green|none]`:
-/// shows or sets them.
+/// [--file-max-mb 20|none] [--remove-files-after 30d|none]
+/// [--theme green|none]`: shows or sets them.
 pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
     let mut body = Map::new();
     if let Some(e) = &a.evening {
@@ -161,12 +151,6 @@ pub fn settings(ctx: &Ctx, a: SettingsArgs) -> Done {
             }
         };
         body.insert("file_max_mb".into(), v);
-    }
-    if let Some(on) = &a.expand_subtasks {
-        body.insert(
-            "expand_subtasks".into(),
-            on.eq_ignore_ascii_case("on").into(),
-        );
     }
     for (field, given) in [
         ("open_in", &a.open_in),

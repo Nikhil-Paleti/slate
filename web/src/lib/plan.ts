@@ -33,15 +33,9 @@ export function startOn(t: Pick<Task, 'do_on' | 'do_until'>, day: string | null)
   return { do_on: day, do_until: to > from ? addDays(day, daysBetween(from, to)) : null };
 }
 
-/** Whether it's open work with no estimate or no day. A subtask is part of its parent's plan. */
+/** Whether it's open work with no estimate or no day. */
 export function needsPlan(t: Task): boolean {
-  return t.status !== null && !isClosed(t) && t.parent_id === null && (t.estimate === null || t.do_on === null);
-}
-
-/** The days it's planned for: a subtask without its own takes its parent's. */
-export function planDays(t: Task, tasks: ReadonlyMap<string, Task>): Span | null {
-  const parent = t.parent_id ? tasks.get(t.parent_id) : undefined;
-  return planSpan(t) ?? (parent ? planSpan(parent) : null);
+  return t.status !== null && !isClosed(t) && (t.estimate === null || t.do_on === null);
 }
 
 /** What's the most days a task shows on: past a year, a last day is a slip of the finger. */
@@ -59,8 +53,7 @@ export function dayShare(t: Pick<Task, 'do_on' | 'do_until' | 'estimate'>): numb
   return Math.round((t.estimate ?? 0) / (span ? daysBetween(span.from, span.to) + 1 : 1));
 }
 
-/** What these tasks add up to in a day, in minutes. A subtask's time is part of its parent's, when that's here too. */
+/** What these tasks add up to in a day, in minutes. */
 export function minutesOf(tasks: readonly Task[]): number {
-  const here = new Set(tasks.map((t) => t.id));
-  return tasks.reduce((n, t) => n + (t.parent_id && here.has(t.parent_id) ? 0 : dayShare(t)), 0);
+  return tasks.reduce((n, t) => n + dayShare(t), 0);
 }

@@ -63,15 +63,14 @@ describe('filters', () => {
       task('late', { do_on: '2026-12-01', ...plan }),
       task('did', { do_on: '2026-12-01', status: 'done', ...plan }),
       task('now', { do_on: '2026-12-06', ...plan }),
-      task('part', { parent_id: 'now' }),
       task('soon', { do_on: '2026-12-13' }),
       task('far', { do_on: '2026-12-14', ...plan }),
       task('bare'),
       task('note', { status: null, do_on: '2026-12-06' }),
     ];
     expect(shown(tasks, { day: ['late'] })).toEqual(['late']);
-    expect(shown(tasks, { day: ['today'] })).toEqual(['now', 'part']);
-    expect(shown(tasks, { day: ['week'] })).toEqual(['now', 'part', 'soon']);
+    expect(shown(tasks, { day: ['today'] })).toEqual(['now']);
+    expect(shown(tasks, { day: ['week'] })).toEqual(['now', 'soon']);
     expect(shown(tasks, { day: ['unplanned'] })).toEqual(['soon', 'bare']);
   });
 
@@ -98,11 +97,6 @@ describe('filters', () => {
     expect(shown(tasks, { space: ['garden'] })).toEqual(['shed', 'bed']);
     expect(shown(tasks, { space: ['none'] })).toEqual(['loose']);
     expect(shown(tasks, { topic: ['bed', 'none'] })).toEqual(['bed', 'home', 'loose']);
-  });
-
-  it('files a subtask where its parent is', () => {
-    const tasks = [task('gate', { space_id: 'home' }), task('hinge', { parent_id: 'gate' }), task('odd'), task('end', { parent_id: 'odd' })];
-    expect(shown(tasks, { space: ['none'] })).toEqual(['odd', 'end']);
   });
 
   it('puts a value in, takes it out, and drops a kind left empty', () => {

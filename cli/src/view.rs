@@ -48,7 +48,7 @@ pub fn priority_name(p: i64) -> &'static str {
 }
 
 /// A task's status, or that it's a note.
-fn status_cell(st: Style, s: Option<&str>) -> String {
+pub fn status_cell(st: Style, s: Option<&str>) -> String {
     let Some(s) = s else {
         return st.cyan("▪ Note");
     };
@@ -116,7 +116,7 @@ fn by_id(list: &[Value]) -> HashMap<String, String> {
 }
 
 /// How long a task should take and the day to do it (red once missed), or
-/// which of the two it lacks. A note and a subtask need neither.
+/// which of the two it lacks. A note needs neither.
 fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
     let status = i["status"].as_str();
     let closed = matches!(status, Some("done" | "canceled"));
@@ -145,7 +145,7 @@ fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
             _ => text,
         });
     }
-    if status.is_some() && !closed && i["parent_id"].is_null() {
+    if status.is_some() && !closed {
         match (estimate, day) {
             (None, None) => cells.push(st.dim("no plan")),
             (None, _) => cells.push(st.dim("no estimate")),
@@ -157,7 +157,7 @@ fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
 }
 
 /// One task as table cells: id, status, priority, then the title with its
-/// labels, topic, subtask and checklist counts, plan and deadline.
+/// labels, topic, checklist count, plan and deadline.
 pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     let closed = matches!(i["status"].as_str(), Some("done" | "canceled"));
     let mut title = i["title"].as_str().unwrap_or("").to_owned();
@@ -177,10 +177,6 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
     if let Some(p) = i["topic_id"].as_str() {
         let name = names.topics.get(p).map(String::as_str).unwrap_or(p);
         extra.push(st.cyan(&format!("@{}", name.replace(' ', ""))));
-    }
-    let subs = &i["subtasks"];
-    if subs["total"].as_i64().unwrap_or(0) > 0 {
-        extra.push(st.dim(&format!("{}/{}", subs["done"], subs["total"])));
     }
     let list = &i["checklist"];
     if list["total"].as_i64().unwrap_or(0) > 0 {
@@ -205,7 +201,7 @@ pub fn row(st: Style, i: &Value, names: &Names, today: Date) -> Vec<String> {
 }
 
 /// The full view of one task for `slate show`.
-pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today: Date) -> String {
+pub fn detail(st: Style, i: &Value, names: &Names, today: Date) -> String {
     let mut out = format!(
         "{}  {}\n",
         st.bold(i["short_id"].as_str().unwrap_or("?")),
@@ -286,13 +282,6 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     }
     out.push_str(&facts.join(&st.dim(" · ")));
     out.push('\n');
-    if let Some(p) = parent {
-        out.push_str(&st.dim(&format!(
-            "Subtask of {} {}\n",
-            p["short_id"].as_str().unwrap_or("?"),
-            p["title"].as_str().unwrap_or("")
-        )));
-    }
     if let Some(time) = crate::time::summary(st, i) {
         out.push_str(&time);
         out.push('\n');
@@ -313,24 +302,6 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
     if !links.is_empty() {
         out.push('\n');
         out.push_str(&crate::links::text(st, &links));
-        out.push('\n');
-    }
-    let children = i["children"].as_array().cloned().unwrap_or_default();
-    if !children.is_empty() {
-        let done = children.iter().filter(|c| c["status"] == "done").count();
-        out.push_str(&format!(
-            "\n{}\n",
-            st.bold(&format!("Subtasks {done}/{}", children.len()))
-        ));
-        let rows: Vec<Vec<String>> = children
-            .iter()
-            .map(|c| {
-                let mut r = row(st, c, names, today);
-                r[0] = format!("  {}", r[0]);
-                r
-            })
-            .collect();
-        out.push_str(&crate::out::table(&rows));
         out.push('\n');
     }
     out.pop();
@@ -361,25 +332,19 @@ mod tests {
         let i = json!({
             "short_id": "PER-3", "title": "Renew car registration", "status": "in_progress",
             "priority": 2, "labels": ["e"], "due": "2026-12-11", "do_on": "2026-12-09", "estimate": 90, "description": "Bring the **form**.\n",
-            "children": [{"short_id": "PER-4", "title": "Find form", "status": "done", "priority": 0, "labels": []}],
             "checklist_items": [{"text": "Insurance card", "done": true}, {"text": "Smog check", "done": false}],
         });
-        let parent = json!({"short_id": "PER-1", "title": "Car"});
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(
-            detail(st, &i, Some(&parent), &names, today),
+            detail(st, &i, &names, today),
             "PER-3  Renew car registration\n\
              ◐ In progress · High · due Fri · do on Wed · est 1h30 · #errand\n\
-             Subtask of PER-1 Car\n\
              \n\
              Bring the **form**.\n\
              \n\
              Checklist 1/2\n  \
              1 ✓ Insurance card\n  \
-             2 ○ Smog check\n\
-             \n\
-             Subtasks 1/1\n  \
-             PER-4  ● Done  ·  Find form"
+             2 ○ Smog check"
         );
     }
 
@@ -394,7 +359,7 @@ mod tests {
             "short_id": "PER-3", "title": "Renew car registration", "status": "todo",
             "priority": 2, "labels": ["e"], "topic_id": "h", "due": "2026-12-11",
             "estimate": 90, "do_on": "2026-12-07", "do_at": "10:00",
-            "subtasks": {"total": 2, "done": 1}, "checklist": {"total": 3, "done": 0},
+            "checklist": {"total": 3, "done": 0},
         });
         let today = jiff::civil::date(2026, 12, 6);
         assert_eq!(
@@ -403,7 +368,7 @@ mod tests {
                 "PER-3",
                 "○ Todo",
                 "High",
-                "Renew car registration  #errand @HomeStuff 1/2 ☑0/3 ~1h30 tomorrow 10:00 due Fri"
+                "Renew car registration  #errand @HomeStuff ☑0/3 ~1h30 tomorrow 10:00 due Fri"
             ]
         );
         let title = |i: Value| row(st, &i, &names, today)[3].clone();
@@ -417,17 +382,13 @@ mod tests {
             "it's on its last day"
         );
         assert!(late(jiff::civil::date(2026, 12, 9)));
-        assert!(
-            detail(st, &several, None, &names, today).contains("do on yesterday to Tue at 10:00")
-        );
+        assert!(detail(st, &several, &names, today).contains("do on yesterday to Tue at 10:00"));
         let i = |status: Value| json!({"title": "Paint", "status": status});
         assert_eq!(title(i(json!("backlog"))), "Paint  no plan");
         assert_eq!(title(i(json!("done"))), "Paint");
         assert_eq!(title(i(Value::Null)), "Paint", "a note needs none");
         let mut half = i(json!("todo"));
         half["estimate"] = json!(30);
-        assert_eq!(title(half.clone()), "Paint  ~30m no day");
-        half["parent_id"] = json!("a");
-        assert_eq!(title(half), "Paint  ~30m", "nor does a subtask");
+        assert_eq!(title(half), "Paint  ~30m no day");
     }
 }
