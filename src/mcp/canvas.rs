@@ -905,8 +905,8 @@ mod tests {
         // One put in Home too, by hand, has a card on both.
         patch("/api/v2/tasks/a", json!({"spaces": ["home"]})).await;
         assert_eq!(on(&app, json!({"space": "home"})).await, ["00000001"]);
-        // As has one in two spaces and no topic; its subtask goes with it
-        // only where it was put itself, and stands on its own there.
+        // As has one in two spaces and no topic, and what is related to it
+        // stays where it was put itself.
         patch(
             "/api/v2/tasks/c",
             json!({"spaces": ["rust", "home"], "estimate": 30, "do_on": "2026-12-18"}),

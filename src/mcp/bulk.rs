@@ -156,7 +156,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut tasks = Vec::with_capacity(ids.len());
         for id in &ids {
             if let Some(t) = crate::rest::tasks::read(w.tx(), id)? {
-                tasks.push(names.task(&t, None, false));
+                tasks.push(names.task(&t, false));
             }
         }
         let mut out = json!({

@@ -1,10 +1,8 @@
 //! Tools that only read.
 
-use std::collections::HashMap;
-
 use serde_json::{Value, json};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use super::names::{Names, priority_number};
 use super::tools::{Ctx, ToolError, ToolResult};
@@ -32,12 +30,12 @@ pub fn list_tasks_schema() -> Value {
             "do_on_before": { "type": "string", "description": "Only tasks set to be worked on on or before this date, YYYY-MM-DD." },
             "do_on_after": { "type": "string", "description": "Only tasks set to be worked on on or after this date, YYYY-MM-DD, any of its days if it takes several. With do_on_before, a range, like what is planned this week." },
             "day": { "type": "string", "description": "Only tasks planned for this day (their do_on, or any day from it to their do_until): YYYY-MM-DD, today or tomorrow. The today tool shows a day whole." },
-            "needs_plan": { "type": "boolean", "description": "true: only open tasks with no estimate or no day (subtasks aside: they're in their parent's plan)." },
+            "needs_plan": { "type": "boolean", "description": "true: only open tasks with no estimate or no day." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
             "related_to": { "type": "string", "description": "A task's or note's short id, for what is related to it." },
             "blocked": { "type": "boolean", "description": "true: only open tasks that another open task blocks, named in blocked_by; false: leaves those out." },
-            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic, parent task or space. only lists just archived work; include lists both." },
+            "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic or space. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
         },
@@ -192,11 +190,9 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 Err(e) => return Ok(Err(e)),
             };
             let more = rows.len() as i64 > limit;
-            let mut parents = HashMap::new();
             let mut out = Vec::new();
             for i in rows.iter().take(limit as usize) {
-                let parent = parent_key(c, &mut parents, &i["parent_id"])?;
-                let mut task = names.task(i, parent.as_deref(), false);
+                let mut task = names.task(i, false);
                 super::links::show_blockers(c, i, &mut task)?;
                 out.push(task);
             }
@@ -211,27 +207,6 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         .await?
 }
 
-/// A parent's short id, remembered across one list.
-pub(super) fn parent_key(
-    c: &rusqlite::Connection,
-    seen: &mut HashMap<String, String>,
-    parent_id: &Value,
-) -> rusqlite::Result<Option<String>> {
-    let Some(id) = parent_id.as_str() else {
-        return Ok(None);
-    };
-    if let Some(k) = seen.get(id) {
-        return Ok(Some(k.clone()));
-    }
-    let short: Option<Option<String>> = c
-        .prepare_cached("SELECT short_id FROM tasks WHERE id = ?1")?
-        .query_row([id], |r| r.get(0))
-        .optional()?;
-    let key = short.flatten().unwrap_or_else(|| id.to_owned());
-    seen.insert(id.to_owned(), key.clone());
-    Ok(Some(key))
-}
-
 pub fn get_task_schema() -> Value {
     json!({
         "type": "object",
@@ -243,7 +218,7 @@ pub fn get_task_schema() -> Value {
     })
 }
 
-/// `get_task`: one task in full, with its subtasks and checklist.
+/// `get_task`: one task in full, with its checklist and links.
 pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let Some(id) = args["id"].as_str().map(str::to_owned) else {
         return Err(ToolError("id is required, e.g. 7k3m9x2q".into()));
@@ -258,7 +233,7 @@ pub async fn get_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 }
 
 /// One task in full, as `get_task` and every task write answer: its
-/// description, space, subtasks, checklist and links.
+/// description, space, checklist and links.
 pub fn task_view(
     c: &rusqlite::Connection,
     names: &Names,
@@ -267,21 +242,9 @@ pub fn task_view(
     let Some(task) = crate::rest::tasks::read(c, given)? else {
         return Ok(None);
     };
-    let parent = parent_key(c, &mut HashMap::new(), &task["parent_id"])?;
-    let mut out = names.task(&task, parent.as_deref(), true);
+    let mut out = names.task(&task, true);
     super::links::show_blockers(c, &task, &mut out)?;
     super::time::show_entries(c, task["id"].as_str().unwrap_or_default(), &mut out)?;
-    let mut stmt = c.prepare_cached(&format!(
-        "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
-        *tasks::SELECT
-    ))?;
-    let children: Vec<Value> = stmt
-        .query_map([task["id"].as_str().unwrap_or_default()], tasks::to_json)?
-        .map(|child| Ok(names.task(&child?, None, false)))
-        .collect::<rusqlite::Result<_>>()?;
-    if !children.is_empty() {
-        out["children"] = Value::Array(children);
-    }
     let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
     if !items.is_empty() {
         out["checklist"] = super::checklist::shape(&items);

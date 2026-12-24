@@ -14,32 +14,21 @@ const LISTED: usize = 5;
 const MINUTE: i64 = 60_000;
 
 /// `estimates`: over the finished tasks that have both an estimate and
-/// time, the two sums, and the tasks furthest off. A task's time takes in
-/// its subtasks', so a subtask of an estimated task isn't counted again.
-/// Null when no task has both. `untimed` counts the finished ones with no
-/// time on them, their subtasks or their parent.
+/// time, the two sums, and the tasks furthest off. Null
+/// when no task has both. `untimed` counts the finished ones with no time
+/// on them.
 pub fn estimates(work: &HashMap<String, Work>, days: &Days) -> (Value, usize) {
-    let mut below: HashMap<&str, i64> = HashMap::new();
-    for w in work.values() {
-        if let Some(parent) = &w.parent {
-            *below.entry(parent).or_default() += w.time_ms;
-        }
-    }
-    let spent = |w: &Work| w.time_ms + below.get(w.id.as_str()).copied().unwrap_or(0);
-    let parent = |w: &Work| w.parent.as_ref().and_then(|p| work.get(p));
-
     let done = work
         .values()
         .filter(|w| w.done_at().is_some_and(|at| days.holds(at)));
     let (mut both, mut untimed) = (Vec::new(), 0);
     for w in done {
-        let ms = spent(w);
+        let ms = w.time_ms;
         if ms == 0 {
-            untimed += usize::from(parent(w).is_none_or(|p| spent(p) == 0));
+            untimed += 1;
             continue;
         }
-        let in_parents = parent(w).is_some_and(|p| p.estimate.is_some());
-        if let Some(minutes) = w.estimate.filter(|m| *m > 0 && !in_parents) {
+        if let Some(minutes) = w.estimate.filter(|m| *m > 0) {
             both.push((w, minutes, ms));
         }
     }

@@ -2,15 +2,13 @@
 //! (web/src/lib/today.ts). Each task shows once, in the first list that
 //! holds it.
 
-use std::collections::{HashMap, HashSet};
-
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde_json::{Value, json};
 use slate_core::dates::share;
 
 use super::names::Names;
-use super::read::{Filter, parent_key};
+use super::read::Filter;
 use super::tools::{Ctx, ToolError, ToolResult};
 use crate::habits::{parse_date, server_zone};
 use crate::rest::tasks::MAX_LIST;
@@ -66,12 +64,9 @@ fn timed(mut tasks: Vec<Value>) -> Vec<Value> {
 }
 
 /// What tasks add up to in a day, in minutes: one that takes several days
-/// counts an even share. A subtask's time is part of its parent's, when
-/// that's here too.
-fn minutes<'a>(tasks: impl Iterator<Item = &'a Value> + Clone) -> i64 {
-    let here: HashSet<&str> = tasks.clone().filter_map(|t| t["id"].as_str()).collect();
+/// counts an even share.
+fn minutes<'a>(tasks: impl Iterator<Item = &'a Value>) -> i64 {
     tasks
-        .filter(|t| t["parent_id"].as_str().is_none_or(|p| !here.contains(p)))
         .filter_map(|t| {
             let days = (t["do_on"].as_str(), t["do_until"].as_str());
             Some(share(t["estimate"].as_i64()?, days.0, days.1))
@@ -136,12 +131,10 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if is_today {
                 out["needs_plan"] = json!(unplanned);
             }
-            let mut parents = HashMap::new();
             for (key, tasks) in &lists {
                 let mut shown = Vec::with_capacity(tasks.len());
                 for t in tasks {
-                    let parent = parent_key(c, &mut parents, &t["parent_id"])?;
-                    let mut task = names.task(t, parent.as_deref(), false);
+                    let mut task = names.task(t, false);
                     super::links::show_blockers(c, t, &mut task)?;
                     shown.push(task);
                 }

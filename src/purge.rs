@@ -126,13 +126,6 @@ pub fn purge_space(c: &mut Connection, id: &str, dry_run: bool) -> anyhow::Resul
                  OR id IN (SELECT task_id FROM spaceitems WHERE space_id = ?1 AND deleted = 0)
                  OR topic_id IN (SELECT id FROM purge WHERE entity = 'topic'))",
         ),
-        // Their subtasks, which may be in no space themselves.
-        (
-            "task",
-            "SELECT id FROM tasks WHERE deleted = 1 AND ?1 IS NOT NULL
-               AND parent_id IN (SELECT id FROM purge WHERE entity = 'task')
-               AND id NOT IN (SELECT id FROM purge WHERE entity = 'task')",
-        ),
         (
             "habit",
             "SELECT id FROM habits WHERE deleted = 1 AND space_id = ?1",
@@ -310,7 +303,7 @@ mod tests {
             ),
             (
                 "/api/v2/tasks",
-                json!({"id": "k", "title": "Secret step", "parent_id": "t"}),
+                json!({"id": "k", "title": "Secret step", "topic_id": "launch"}),
             ),
             (
                 "/api/v2/tasks",
@@ -494,7 +487,7 @@ mod tests {
         assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
         assert_eq!(
             (dry.links, dry.canvases, dry.placements, dry.frames),
-            (2, 1, 2, 1)
+            (1, 1, 2, 1)
         );
         assert_eq!(dry.spaceitems, 3, "with the other task's place in it");
         assert!(dry.changes > 0);

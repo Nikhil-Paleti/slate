@@ -17,8 +17,10 @@ note is a task with no status.
   takes its main space's. `space_id` is the main one.
 - **Tasks**: title, markdown description, `status` (`backlog`, `todo`,
   `in_progress`, `done`, `canceled`, or null for a note), priority (0 none,
-  1 urgent, 2 high, 3 medium, 4 low), labels, due date, topic, and one level
-  of subtasks. `estimate` (minutes) is how long it should take, and `do_on`
+  1 urgent, 2 high, 3 medium, 4 low), labels, due date and topic. There
+  are no subtasks: links say what a task is related to and blocked by, and
+  the `parent_id` an app or a command from before sends becomes one.
+  `estimate` (minutes) is how long it should take, and `do_on`
   the day you mean to do it, apart from its due date. `do_at` (24-hour
   `HH:MM`) is the time on that day; with no `do_on` it means nothing and
   apps ignore it. A task that takes several days has its last one in
@@ -29,14 +31,12 @@ note is a task with no status.
   the API refuses a last day before the first, and sync takes it.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.
-- **Notes**: a task with no status, for a link, idea or reference. It has no
-  subtasks, and stays out of Today, a topic's progress and the calendar.
+- **Notes**: a task with no status, for a link, idea or reference. It
+  stays out of Today, a topic's progress and the calendar.
   Giving it a status makes it a task, and taking the status away makes it a
-  note again; its estimate, days and time entries stay. A task with subtasks
-  keeps its status.
+  note again; its estimate, days and time entries stay.
 - **Plans**: a new task needs an `estimate` and a `do_on` day, and so does a
-  note that gets a status. A subtask needs neither: it's part of its parent's
-  plan. An open task that has both can't lose one. The API refuses
+  note that gets a status. An open task that has both can't lose one. The API refuses
   with `needs_plan`; sync never does, so nothing made offline is lost. A task
   without a plan, from before this or from an old app, keeps its status and
   can be edited, and moving it to `todo` or `in_progress` asks for both.
@@ -116,8 +116,7 @@ note is a task with no status.
   and on the canvas of each space it was put in besides (its own space
   items), done ones too. One that's in a space only through its topic
   shows on the topic's canvas alone, the same one from every space. Work
-  with no placement there yet gets one at a free spot (a subtask under its
-  parent) when the app opens the canvas, and MCP's `create_task` places it
+  with no placement there yet gets one at a free spot when the app opens the canvas, and MCP's `create_task` places it
   at once. A placement's id is `place_` and the same
   hash as a link's, of `<canvas id>|<task id>`, so one task has one place on
   a canvas.
@@ -177,8 +176,8 @@ out) looks back over those days. The app, `slate review` and the `review`
 tool all show its numbers (`src/review`). Archived work counts.
 
 - `done` tasks, how many of them agents finished (`done_by_agents`) and how
-  many have no time on them, their subtasks or their parent
-  (`done_untimed`); `canceled`, `topics_finished` and `time_ms`.
+  many have no time on them (`done_untimed`); `canceled`, `topics_finished`
+  and `time_ms`.
 - `previous`: the same for the days it's compared with, as many from
   `before` on, or the ones right before. Null when slate had no tasks yet.
 - `spaces`, each with its `topics`: what was `done` there, what was
@@ -212,9 +211,9 @@ for per-week habits), `rate` over the last 30 days, `week_done` and
 day, so pass `?today=YYYY-MM-DD`; a day ends at 4 AM. `GET` one habit adds
 a year of `checkins` (`?history=` days).
 
-Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
-and `time`: `own_ms` on the task itself and `total_ms` with its subtasks. `GET` one task adds its `children`,
-its `checklist_items` in order, its `time_entries`, newest first, and
+Tasks come with `checklist` (`total`, `done`) and `time` (`own_ms`, and
+`total_ms`, now the same). `parent_id`, `subtasks` and `children` are always
+empty, for a command from before. `GET` one task adds its `checklist_items` in order, its `time_entries`, newest first, and
 its `links`, each with its `role` from this task's side (`blocks`,
 `blocked_by` or `relates`) and the `task` at the other end.
 They show their `short_id`, and `old_id` when there is one.
@@ -240,12 +239,13 @@ counts as open), `next_task` (the first open one, work in progress first),
 
 Task list filters: `space` (its own or its topic's, any of them), `status`
 (comma separated, `none` for notes), `topic`, `label`,
-`priority`, `parent` (an id, or `none` for top level), `due_before`,
+`priority`, `related_to` (a task's id), `blocked` (`true` for open work with
+an open task in its way, `false` for the rest), `due_before`,
 `due_after`, `do_on_before`, `do_on_after` (each a YYYY-MM-DD bound; a task
 of several days fits when any of them does), `q`
 (words in the title or description, as search reads them), `no_space=true`
 (no topic and no space at all), `needs_plan=true` (open, with no estimate or
-no day, and not a subtask), `notes` (`exclude`, the default, `only` or
+no day), `notes` (`exclude`, the default, `only` or
 `include`), `archived` (`exclude`, the default, `only` or
 `include`), `sort` (`priority`, `manual`, `updated`, `created`, `due`),
 `limit`.
@@ -267,8 +267,8 @@ out) reviews those days: tasks done and topics finished in them, by
 space and then topic, with the time tracked in them and how many
 tasks were canceled. Archived work counts; notes don't.
 
-Work is archived when it is itself, or its topic or parent task is, or
-every space it's in is (a topic: itself or every space it's in). Tasks and topics show this as
+Work is archived when it is itself, or its topic is, or every
+space it's in is (a topic: itself or every space it's in). Tasks and topics show this as
 `archived`; `archived_at` is only their own. Lists leave archived work out
 unless asked.
 
