@@ -162,6 +162,13 @@ describe('renderMarkdown', () => {
     for (const not of ['> [!NOTE] same line', '> [!OTHER]\n> x', '> x\n> [!NOTE]', '[!NOTE]\nx']) expect(md(not), not).not.toContain('callout');
   });
 
+  it('reads footnotes, and [^1] where there is one', () => {
+    expect(md('So[^1] it is[^b][^c].\n\n[^1]: Because.\n[^b]: One\n\n    - two\nlazy')).toBe(
+      '<p>So<sup>1</sup> it is<sup>b</sup>[^c].</p><div class="footnote" data-n="1"><p>Because.</p></div><div class="footnote" data-n="b"><p>One</p><ul><li>two<br>lazy</li></ul></div>',
+    );
+    expect(md('Not[^1] here `[^1]`')).toBe('<p>Not[^1] here <code>[^1]</code></p>');
+  });
+
   it('names math for what draws it, and leaves money alone', () => {
     const tex = (s: string) => [...md(s).matchAll(/data-math="(\w+)" data-tex="([^"]*)"/g)].map((m) => `${m[1]} ${m[2]}`);
     expect(tex('So $x^2$, ($a_1*b_2*c$) and $`a*b*`$ or $$y$$ here')).toEqual(['line x^2', 'line a_1*b_2*c', 'line a*b*', 'large y']);

@@ -20,7 +20,7 @@
   import { drawn } from '../lib/write/drawn';
   import { typing } from '../lib/write/keys';
   import { autoLinks } from '../lib/write/links';
-  import { mathMarks } from '../lib/write/math';
+  import { sourceMarks } from '../lib/write/sources';
   import { paste, sliceOf, textOf } from '../lib/write/paste';
   import { pieces } from '../lib/write/pieces.svelte';
   import { nodes } from '../lib/write/schema';
@@ -171,7 +171,7 @@
     view = new EditorView(place, {
       state: EditorState.create({
         doc: readDoc(first),
-        plugins: [hint, mathMarks, autoLinks, evenTables, drawn, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
+        plugins: [hint, sourceMarks, autoLinks, evenTables, drawn, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
       }),
       nodeViews: pieces(pictures),
       attributes: () => ({ class: `mica-prose${large ? ' large' : ''}`, role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-placeholder': placeholder }),
@@ -324,6 +324,7 @@
   .page-text :global(.drawn-block.wrong > pre) {
     display: block;
   }
+  .page-text :global(.source .math),
   .page-text :global(.math.source),
   .page-text :global(.math .source) {
     font-family: var(--mica-font-mono);

@@ -71,6 +71,14 @@ describe('writing on the page', () => {
     expect(props.onsave).not.toHaveBeenCalled();
   });
 
+  it('counts footnotes in the order the text gets to them', () => {
+    const { page, props, done } = setup('One[^b][^a], again[^b].\n\n[^a]: Second\n[^b]: First');
+    expect([...page.querySelectorAll('sup.drawn')].map((x) => x.textContent)).toEqual(['1', '2', '1']);
+    expect([...page.querySelectorAll('.footnote')].map((x) => `${x.getAttribute('data-n')} ${x.textContent}`)).toEqual(['2 Second', '1 First']);
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+  });
+
   it('says what goes there while it is empty', () => {
     const { page, write, done } = setup('');
     expect(page.querySelector('.hint')?.getAttribute('data-hint')).toBe('Add a description…');

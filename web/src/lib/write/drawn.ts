@@ -1,14 +1,12 @@
-// Math on the page shows drawn, and as its source while the cursor is in
-// it. The page itself always holds the source.
+// Math and [^1] on the page show drawn, and as their source while the cursor
+// is in them. The page itself always holds the source.
 
 import type { Node } from 'prosemirror-model';
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
 import { drawMath } from '../draw-math';
-import { readInline } from '../markdown';
-import { marks, nodes } from './schema';
-
-const isMath = (n: Node | null | undefined): boolean => !!n?.isText && !!marks.math.isInSet(n.marks);
+import { noteKey, readInline } from '../markdown';
+import { isSource, marks, nodes } from './schema';
 
 /** What draws a block of code that isn't shown as code. */
 type Draw = (el: HTMLElement, source: string) => Promise<string | null>;
@@ -18,26 +16,52 @@ const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW[n.
 /** Whether he's writing: when he isn't, all of it is drawn. */
 const writing = new PluginKey<boolean>('writing');
 
-/** Where math in a line is, from its first dollar to past its last. */
-function mathAround(state: EditorState): { from: number; to: number; text: string }[] {
-  const out: { from: number; to: number; text: string }[] = [];
-  state.doc.descendants((n, pos, parent) => {
-    if (!isMath(n)) return !n.isTextblock || n.childCount > 0;
-    const last = out.at(-1);
-    if (last?.to === pos && parent?.type !== nodes.code_block) (last.to += n.nodeSize), (last.text += n.text!);
-    else out.push({ from: pos, to: pos + n.nodeSize, text: n.text! });
+interface Source {
+  from: number;
+  to: number;
+  text: string;
+  isMath: boolean;
+}
+
+/** Where math and footnotes in the lines are, from their first letter to past their last. */
+function sourcesIn(state: EditorState): Source[] {
+  const out: Source[] = [];
+  state.doc.descendants((n, pos) => {
+    if (!isSource(n)) return !n.isTextblock || n.childCount > 0;
+    const isMath = !!marks.math.isInSet(n.marks);
+    // Two footnotes side by side are one text.
+    for (const m of n.text!.matchAll(isMath ? /[^]+/g : /\[\^[^\]]+\]|[^]+/g)) {
+      const last = out.at(-1);
+      const from = pos + m.index;
+      // Part of it can be bold.
+      if (last?.to === from && last.isMath === isMath && !whole(last)) (last.to += m[0].length), (last.text += m[0]);
+      else out.push({ from, to: from + m[0].length, text: m[0], isMath });
+    }
     return false;
   });
   return out;
 }
 
-/** Math as it's drawn in a line. */
-function widget(text: string): (view: EditorView) => HTMLElement {
+const whole = ({ text, isMath }: Source): boolean => (isMath ? readInline(text)[0]?.kind === 'math' : text.endsWith(']'));
+
+/** What number each footnote has: they're counted as the text gets to them, as GitHub does. */
+function numbersOf(state: EditorState, sources: Source[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (label: string) => void (out.has(noteKey(label)) || out.set(noteKey(label), out.size + 1));
+  for (const s of sources) if (!s.isMath) add(s.text.slice(2, -1));
+  // Then those that nothing leads to yet.
+  state.doc.descendants((n) => void (n.type === nodes.footnote && add(n.attrs.label as string)));
+  return out;
+}
+
+/** Math as it's drawn in a line, or a footnote's number. */
+function widget(text: string, number: number | null): (view: EditorView) => HTMLElement {
   return (view) => {
-    const el = document.createElement('span');
+    const el = document.createElement(number ? 'sup' : 'span');
     el.className = 'drawn';
-    const [math] = readInline(text);
-    if (math?.kind === 'math') void drawMath(el, math.tex, math.large).then((wrong) => mark(el, wrong));
+    const [math] = number ? [] : readInline(text);
+    if (number) el.textContent = String(number);
+    else if (math?.kind === 'math') void drawMath(el, math.tex, math.large).then((wrong) => mark(el, wrong));
     el.addEventListener('mousedown', (e) => {
       if (e.button) return;
       e.preventDefault();
@@ -64,15 +88,19 @@ export const drawn = new Plugin<boolean>({
       const out: Decoration[] = [];
       /** How often each has come up, so one that only moved isn't drawn again. */
       const times = new Map<string, number>();
-      for (const m of mathAround(state)) {
+      const sources = sourcesIn(state);
+      const numbers = numbersOf(state, sources);
+      for (const m of sources) {
         if (isIn && from <= m.to && to >= m.from) out.push(Decoration.inline(m.from, m.to, { class: 'source' }));
         else {
           const n = times.get(m.text) ?? 0;
           times.set(m.text, n + 1);
-          out.push(Decoration.widget(m.from, widget(m.text), { side: -1, key: `${n} ${m.text}`, ignoreSelection: true, marks: [] }), Decoration.inline(m.from, m.to, { class: 'hidden' }));
+          const number = m.isMath ? null : numbers.get(noteKey(m.text.slice(2, -1)))!;
+          out.push(Decoration.widget(m.from, widget(m.text, number), { side: -1, key: `${n} ${number} ${m.text}`, ignoreSelection: true, marks: [] }), Decoration.inline(m.from, m.to, { class: 'hidden' }));
         }
       }
       state.doc.descendants((n, pos) => {
+        if (n.type === nodes.footnote) out.push(Decoration.node(pos, pos + n.nodeSize, { 'data-n': String(numbers.get(noteKey(n.attrs.label as string))) }));
         // One with nothing in it has nothing to draw.
         if (drawOf(n) && (!n.textContent.trim() || (isIn && from <= pos + n.nodeSize && to >= pos))) out.push(Decoration.node(pos, pos + n.nodeSize, {}, { open: true }));
         return !n.isTextblock;

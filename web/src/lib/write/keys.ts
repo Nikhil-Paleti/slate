@@ -39,6 +39,7 @@ const rules = inputRules({
       (m, before) => before.childCount + (before.attrs.start as number) === Number(m[1]),
     ),
     wrappingInputRule(/^\s*>\s$/, nodes.blockquote),
+    wrappingInputRule(/^\[\^([^\]\s]+)\]:\s$/, nodes.footnote, (m) => ({ label: m[1]! }), () => false),
     // A box, in a list or on its own.
     new InputRule(/^\[([ xX]?)\]\s$/, (state, m, start, end) => {
       const done = /x/i.test(m[1]!);
