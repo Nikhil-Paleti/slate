@@ -214,8 +214,9 @@ mod tests {
         let app = TestApp::new().await;
         seed(&app).await;
         for title in ["Milk", "Eggs"] {
-            let new = json!({"title": title, "parent": "00000003"});
-            tool(&app, "create_task", new).await;
+            let parent = tool(&app, "get_task", json!({"id": "00000003"})).await;
+            let new = json!({"title": title, "parent_id": parent["uid"]});
+            app.post("/api/v2/tasks", new).await;
         }
         let out = json!({"id": "00000005", "before": "00000004"});
         tool(&app, "update_task", out).await;

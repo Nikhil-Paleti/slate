@@ -141,7 +141,9 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
                 let mut shown = Vec::with_capacity(tasks.len());
                 for t in tasks {
                     let parent = parent_key(c, &mut parents, &t["parent_id"])?;
-                    shown.push(names.task(t, parent.as_deref(), false));
+                    let mut task = names.task(t, parent.as_deref(), false);
+                    super::links::show_blockers(c, t, &mut task)?;
+                    shown.push(task);
                 }
                 out[*key] = json!(shown);
             }
@@ -192,9 +194,10 @@ mod tests {
             tool(&app, "create_task", args).await;
         }
         let parent = tool(&app, "list_tasks", json!({"query": "three"})).await;
-        let part = json!({"title": "Part of three", "parent": parent["tasks"][0]["id"],
+        let parent = tool(&app, "get_task", json!({"id": parent["tasks"][0]["id"]})).await;
+        let part = json!({"title": "Part of three", "parent_id": parent["uid"],
                           "do_on": on(0), "estimate": 20});
-        tool(&app, "create_task", part).await;
+        app.post("/api/v2/tasks", part).await;
         tool(
             &app,
             "create_task",

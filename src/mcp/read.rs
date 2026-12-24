@@ -35,7 +35,8 @@ pub fn list_tasks_schema() -> Value {
             "needs_plan": { "type": "boolean", "description": "true: only open tasks with no estimate or no day (subtasks aside: they're in their parent's plan)." },
             "unestimated": { "type": "boolean", "description": "true: only tasks with no estimate; false: only tasks with one." },
             "kind": { "type": "string", "enum": ["task", "note", "all"], "description": "task (default) leaves notes out; note lists only notes; all lists both." },
-            "parent": { "type": "string", "description": "A task's short id, for its subtasks; or none for top-level tasks only." },
+            "related_to": { "type": "string", "description": "A task's or note's short id, for what is related to it." },
+            "blocked": { "type": "boolean", "description": "true: only open tasks that another open task blocks, named in blocked_by; false: leaves those out." },
             "archived": { "type": "string", "enum": ["exclude", "only", "include"], "description": "exclude (default) leaves archived work out: archived itself, or with its topic, parent task or space. only lists just archived work; include lists both." },
             "sort": { "type": "string", "enum": ["priority", "due", "do_on", "updated", "created", "manual"], "description": "Default priority (urgent first)." },
             "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Default 50." }
@@ -51,6 +52,7 @@ pub struct Filter {
     label: Option<String>,
     space: Option<String>,
     parent: Option<String>,
+    related_to: Option<String>,
 }
 
 impl Filter {
@@ -106,6 +108,7 @@ impl Filter {
                 due_after: arg("due_after").map(str::to_owned),
                 do_on_after: day.or(arg("do_on_after").map(str::to_owned)),
                 needs_plan: args["needs_plan"].as_bool(),
+                blocked: args["blocked"].as_bool(),
                 unestimated: args["unestimated"].as_bool(),
                 no_space: args["no_space"].as_bool(),
                 archived: arg("archived").map(str::to_owned),
@@ -117,6 +120,7 @@ impl Filter {
             label: arg("label").map(str::to_owned),
             space: arg("space").map(str::to_owned),
             parent: arg("parent").map(str::to_owned),
+            related_to: arg("related_to").map(str::to_owned),
         })
     }
 
@@ -158,14 +162,12 @@ impl Filter {
         if let Some(l) = &self.label {
             q.label = Some(names.label(l)?.id.clone());
         }
+        let id = |given: &str| super::links::task_id(c, given);
         q.parent = match self.parent.as_deref() {
             None | Some("none") => self.parent.clone(),
-            Some(p) => Some(
-                crate::rest::tasks::read(c, p)?
-                    .and_then(|i| i["id"].as_str().map(str::to_owned))
-                    .ok_or_else(|| ToolError(format!("no task {p:?}")))?,
-            ),
+            Some(p) => Some(id(p)?),
         };
+        q.related_to = self.related_to.as_deref().map(id).transpose()?;
         let (sql, sql_args) = tasks::list_sql(q)?;
         let mut stmt = c.prepare_cached(&sql)?;
         let rows = stmt
@@ -194,7 +196,9 @@ pub async fn list_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             let mut out = Vec::new();
             for i in rows.iter().take(limit as usize) {
                 let parent = parent_key(c, &mut parents, &i["parent_id"])?;
-                out.push(names.task(i, parent.as_deref(), false));
+                let mut task = names.task(i, parent.as_deref(), false);
+                super::links::show_blockers(c, i, &mut task)?;
+                out.push(task);
             }
             let mut out = json!({ "tasks": out, "more": more });
             match filter.notes_left_out(c, any) {
@@ -265,6 +269,7 @@ pub fn task_view(
     };
     let parent = parent_key(c, &mut HashMap::new(), &task["parent_id"])?;
     let mut out = names.task(&task, parent.as_deref(), true);
+    super::links::show_blockers(c, &task, &mut out)?;
     super::time::show_entries(c, task["id"].as_str().unwrap_or_default(), &mut out)?;
     let mut stmt = c.prepare_cached(&format!(
         "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",

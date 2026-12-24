@@ -124,7 +124,13 @@ pub struct ListQuery {
     pub label: Option<String>,
     pub priority: Option<i64>,
     /// A parent id for its subtasks, or `none` for top-level tasks only.
+    /// What's related to it counts too: that is what a subtask becomes.
     pub parent: Option<String>,
+    /// A task's id, for the tasks and notes related to it.
+    pub related_to: Option<String>,
+    /// `true` for open work with an open task in its way, `false` for
+    /// everything else.
+    pub blocked: Option<bool>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
     /// Due on or after this date (YYYY-MM-DD).
@@ -240,9 +246,26 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         Some("none") => sql.push_str(" AND i.parent_id IS NULL"),
         Some(parent) => arg(
             &mut sql,
-            " AND i.parent_id = ?",
+            &format!(
+                " AND (i.parent_id = ? OR {})",
+                crate::links::related_sql("i", "?")
+            ),
             Sql::Text(parent.to_owned()),
         ),
+    }
+    if let Some(other) = &q.related_to {
+        arg(
+            &mut sql,
+            &format!(" AND {}", crate::links::related_sql("i", "?")),
+            Sql::Text(other.clone()),
+        );
+    }
+    if let Some(blocked) = q.blocked {
+        sql.push_str(&format!(
+            " AND {} = {}",
+            crate::links::blocked_sql("i"),
+            i64::from(blocked)
+        ));
     }
     // Date ranges: each bound keeps tasks that have that date, within it. A
     // task that takes several days fits when any of them does.

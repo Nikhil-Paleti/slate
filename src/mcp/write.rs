@@ -15,7 +15,7 @@ const STATUS: &str = "backlog, todo, in_progress, done or canceled";
 fn task_fields() -> Map<String, Value> {
     let props = json!({
         "title": { "type": "string", "description": "Short and specific, like a commit subject." },
-        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep, like a course, a link or an idea: a task with no status. It takes no time or subtasks, and task lists skip it. Send note to make a task a note, and task to make a note a task." },
+        "kind": { "type": "string", "enum": ["task", "note"], "description": "task (default): work to do. note: something to keep, like a course, a link or an idea: a task with no status. It takes no time, and task lists skip it. Send note to make a task a note, and task to make a note a task." },
         "description": { "type": "string", "description": "Markdown." },
         "status": { "type": "string", "enum": ["backlog", "todo", "in_progress", "done", "canceled", "none"], "description": "none is a note." },
         "priority": { "type": "string", "description": "urgent, high, medium, low or none; u, h, m, l or 1-4 also work." },
@@ -28,10 +28,11 @@ fn task_fields() -> Map<String, Value> {
         "do_until": { "type": ["string", "null"], "description": "YYYY-MM-DD: the last day to work on it, for a task that takes several, with do_on the first. It shows on each day, weekends too, and is late only after this one; its estimate is for all of them. Changing do_on alone moves this along. null makes it a task of one day." },
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day, or on each of its days; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
         "topic": { "type": ["string", "null"], "description": "Topic name or id, or null for none." },
-        "parent": { "type": ["string", "null"], "description": "Short id of the parent task (one level deep), or null." },
         "spaces": super::spaces::spaces_schema("the spaces to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's spaces already, so name only others.")
     });
-    props.as_object().cloned().unwrap_or_default()
+    let mut props = props.as_object().cloned().unwrap_or_default();
+    props.extend(super::links::props());
+    props
 }
 
 pub fn create_task_schema() -> Value {
@@ -46,7 +47,7 @@ pub fn create_task_schema() -> Value {
     );
     props.insert(
         "near".into(),
-        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own topic's or space's canvas comes first if that card is there. Either way, a task in a topic or space also goes on that one's canvas, a subtask under its parent." }),
+        json!({ "type": "string", "description": "Short id of a card on a canvas: the new task or note goes on that canvas beside it (and in its frame). Its own topic's or space's canvas comes first if that card is there. Either way, a task in a topic or space also goes on that one's canvas." }),
     );
     props.insert(
         "link".into(),
@@ -89,12 +90,7 @@ fn names_list(v: &Value, what: &str) -> Result<Vec<String>, ToolError> {
 
 /// Turns an agent's arguments into task fields. `current_labels` are the
 /// task's label ids, for add/remove.
-fn fields(
-    c: &rusqlite::Connection,
-    names: &Names,
-    args: &Value,
-    current_labels: Vec<String>,
-) -> Result<Fields, ToolError> {
+fn fields(names: &Names, args: &Value, current_labels: Vec<String>) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
     for key in ["title", "description"] {
         match &args[key] {
@@ -178,16 +174,6 @@ fn fields(
             Some(p) => json!(names.topic(p)?.id),
         };
         f.insert("topic_id".into(), id);
-    }
-    if let Some(parent) = args.get("parent") {
-        let id = match parent.as_str() {
-            None => Value::Null,
-            Some(p) => crate::rest::tasks::read(c, p)
-                .map_err(|e| ToolError(e.to_string()))?
-                .map(|i| i["id"].clone())
-                .ok_or_else(|| ToolError(format!("no parent task {p:?}")))?,
-        };
-        f.insert("parent_id".into(), id);
     }
     if let Some(spaces) = args.get("spaces") {
         let ids = super::spaces::space_ids(names, spaces, "spaces")?;
@@ -349,6 +335,24 @@ fn task_defaults() -> [(&'static str, Value); 12] {
     ]
 }
 
+/// A task made with the old `parent` goes where that one is, as a subtask
+/// did, unless it says where.
+fn home_of_parent(c: &rusqlite::Connection, args: &Value, f: &mut Fields) -> Result<(), ToolError> {
+    let Some(parent) = args["parent"].as_str() else {
+        return Ok(());
+    };
+    if f.contains_key("topic_id") || f.contains_key("spaces") {
+        return Ok(());
+    }
+    if let Some(p) = crate::rest::tasks::read(c, parent)? {
+        match &p["topic_id"] {
+            Value::Null => f.insert("spaces".into(), p["spaces"].clone()),
+            topic => f.insert("topic_id".into(), topic.clone()),
+        };
+    }
+    Ok(())
+}
+
 /// Creates a task inside an open write and returns its id, with the names of
 /// the closed topic or space it opened again.
 pub fn create_task_in(
@@ -376,7 +380,8 @@ pub fn create_task_in(
         Value::Array(a) if a.is_empty() => vec![],
         v => super::checklist::texts(v, "checklist")?,
     };
-    let mut f = fields(w.tx(), names, args, vec![])?;
+    let mut f = fields(names, args, vec![])?;
+    home_of_parent(w.tx(), args, &mut f)?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, vec![], made);
     f.insert("id".into(), json!(w.new_id()));
@@ -387,6 +392,7 @@ pub fn create_task_in(
     let (id, fields) = rest::prepare(f, &task_defaults(), &["title"])?;
     rest::insert_in(w, Entity::Task, &id, fields)?;
     super::checklist::add_in(w, &id, checklist)?;
+    super::links::connect_in(w, &id, args)?;
     match (&args["near"], &args["link"]) {
         (Value::Null, Value::Null) => {}
         (Value::Null, _) => return Err(ToolError("link needs near: the card to link from".into())),
@@ -416,7 +422,7 @@ pub fn update_task_in(
         .flatten()
         .filter_map(|l| l.as_str().map(str::to_owned))
         .collect();
-    let mut f = fields(w.tx(), names, args, labels.clone())?;
+    let mut f = fields(names, args, labels.clone())?;
     let made = new_labels(w, names, args)?;
     add_label_ids(&mut f, labels, made);
     super::spaces::add_and_remove(names, args, &task["spaces"], &mut f)?;
@@ -429,7 +435,8 @@ pub fn update_task_in(
     }
     let id = task["id"].as_str().unwrap_or_default().to_owned();
     let checklist = super::checklist::task_edits_in(w, &id, args)?;
-    if f.is_empty() && !checklist && !super::order::asked(args) {
+    let connected = super::links::connect_in(w, &id, args)?;
+    if f.is_empty() && !checklist && !connected && !super::order::asked(args) {
         return Err(ToolError("nothing to change".into()));
     }
     if !f.is_empty() {
@@ -457,8 +464,10 @@ where
 
 /// `create_task`.
 pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let given = args.clone();
     let (id, reopened) = in_write(ctx, move |w, names| create_task_in(w, names, &args)).await?;
     let mut task = show(ctx, id).await?;
+    super::links::say_related(&given, &mut task);
     if !reopened.is_empty() {
         task["reopened"] = json!(reopened);
     }
@@ -467,8 +476,11 @@ pub async fn create_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 /// `update_task`.
 pub async fn update_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let given = args.clone();
     let id = in_write(ctx, move |w, names| update_task_in(w, names, &args)).await?;
-    show(ctx, id).await
+    let mut task = show(ctx, id).await?;
+    super::links::say_related(&given, &mut task);
+    Ok(task)
 }
 
 #[cfg(test)]
@@ -486,18 +498,16 @@ mod tests {
             &app,
             "create_task",
             json!({"title": "  Ship the beta ", "priority": "high",
-                   "labels": ["bug"], "topic": "launch", "due": "2026-12-24",
-                   "parent": "00000001"}),
+                   "labels": ["bug"], "topic": "launch", "due": "2026-12-24"}),
         )
         .await;
         assert_eq!(new["id"], "00000004");
         assert_eq!(new["title"], "Ship the beta");
-        assert_eq!(new["status"], "backlog", "no estimate, so Backlog");
+        assert_eq!(new["status"], "backlog", "as it was made");
         assert_eq!(new["priority"], "high");
         assert_eq!(new["labels"], json!(["bug"]));
         assert_eq!(new["topic"], "Launch");
         assert_eq!(new["due"], "2026-12-24");
-        assert_eq!(new["parent"], "00000001");
 
         let plain = tool(&app, "create_task", json!({"title": "Call mom"})).await;
         assert_eq!(plain["id"], "00000005");
@@ -505,7 +515,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_subtask_goes_in_its_parents_topic() {
+    async fn an_old_parent_makes_a_related_task() {
         let app = TestApp::new().await;
         seed(&app).await;
         let kid = tool(
@@ -514,7 +524,25 @@ mod tests {
             json!({"title": "Repro the bug", "parent": "00000001"}),
         )
         .await;
+        let link = |id: &str, title: &str| json!([{"role": "relates", "task": id, "title": title, "status": "backlog"}]);
+        assert_eq!(kid["links"], link("00000001", "Fix login bug"), "{kid}");
+        assert!(kid.get("parent").is_none(), "{kid}");
+        // It goes where a subtask did, and the answer says what was made.
         assert_eq!(kid["topic"], "Launch", "{kid}");
+        let note = kid["note"].as_str().unwrap();
+        assert!(note.contains("related_to"), "{note}");
+        let groceries = tool(
+            &app,
+            "update_task",
+            json!({"id": "00000003", "spaces": ["Personal"]}),
+        )
+        .await;
+        let kid = json!({"title": "Find a bag", "parent": groceries["id"]});
+        assert_eq!(
+            tool(&app, "create_task", kid).await["spaces"],
+            json!(["Personal"])
+        );
+
         let loose = tool(&app, "create_task", json!({"title": "Read the logs"})).await;
         assert!(loose.get("topic").is_none(), "{loose}");
         let moved = tool(
@@ -523,7 +551,85 @@ mod tests {
             json!({"id": loose["id"], "parent": "00000001"}),
         )
         .await;
-        assert_eq!(moved["topic"], "Launch", "{moved}");
+        assert_eq!(moved["links"], link("00000001", "Fix login bug"), "{moved}");
+        assert!(moved.get("topic").is_none(), "it stays where it is");
+        // One that blocks it still does, and it's a filter too.
+        let blocks = json!({"id": loose["id"], "blocked_by": ["00000001"]});
+        tool(&app, "update_task", blocks).await;
+        let again = json!({"id": loose["id"], "parent": "00000001"});
+        let same = tool(&app, "update_task", again).await;
+        assert_eq!(same["links"][0]["role"], "blocked_by", "{same}");
+        let parts = tool(&app, "list_tasks", json!({"parent": "00000001"})).await;
+        assert_eq!(parts["tasks"][0]["title"], "Repro the bug", "{parts}");
+        assert_eq!(parts["tasks"].as_array().unwrap().len(), 1, "{parts}");
+    }
+
+    #[tokio::test]
+    async fn connects_tasks_as_it_makes_and_changes_them() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let new = json!({"title": "Ship it", "related_to": ["00000003"], "blocked_by": "00000001"});
+        let new = tool(&app, "create_task", new).await;
+        let roles = |t: &Value| -> Vec<(String, String)> {
+            let text = |v: &Value| v.as_str().unwrap().to_owned();
+            let links = t["links"].as_array().unwrap();
+            let mut roles: Vec<_> = links
+                .iter()
+                .map(|l| (text(&l["role"]), text(&l["task"])))
+                .collect();
+            roles.sort();
+            roles
+        };
+        let is = |role: &str, id: &str| (role.to_owned(), id.to_owned());
+        assert_eq!(
+            roles(&new),
+            [is("blocked_by", "00000001"), is("relates", "00000003")]
+        );
+        assert_eq!(new["blocked_by"], json!(["00000001"]));
+        assert!(new.get("note").is_none(), "{new}");
+
+        // Lists name what's in the way, and can ask for it.
+        let titles = async |args: Value| -> Vec<String> {
+            let out = tool(&app, "list_tasks", args).await;
+            let tasks = out["tasks"].as_array().unwrap().clone();
+            tasks
+                .iter()
+                .map(|t| t["title"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        assert_eq!(titles(json!({"blocked": true})).await, ["Ship it"]);
+        assert_eq!(
+            titles(json!({"blocked": false})).await,
+            ["Fix login bug", "Buy groceries"]
+        );
+        assert_eq!(titles(json!({"related_to": "00000003"})).await, ["Ship it"]);
+        // Blocking isn't being related.
+        assert!(titles(json!({"related_to": "00000001"})).await.is_empty());
+
+        // Saying it the other way takes the place of how they were.
+        let swap = json!({"id": new["id"], "blocked_by": ["00000003"], "related_to": ["00000001"]});
+        let new = tool(&app, "update_task", swap).await;
+        assert_eq!(new["blocked_by"], json!(["00000003"]));
+        tool(
+            &app,
+            "update_task",
+            json!({"id": "00000003", "status": "done"}),
+        )
+        .await;
+        assert!(titles(json!({"blocked": true})).await.is_empty());
+        for (args, want) in [
+            (json!({"related_to": [new["id"]]}), "two different tasks"),
+            (json!({"blocked_by": ["zzz"]}), "no task \"zzz\""),
+            (
+                json!({"blocked_by": [3]}),
+                "blocked_by is a list of short ids",
+            ),
+        ] {
+            let mut args = args;
+            args["id"] = new["id"].clone();
+            let msg = tool_error(&app, "update_task", args).await;
+            assert!(msg.contains(want), "{want}: {msg}");
+        }
     }
 
     #[tokio::test]
@@ -668,9 +774,6 @@ mod tests {
             (&task["status"], &task["do_on"]),
             (&json!("todo"), &json!("2026-12-28"))
         );
-        // A subtask is part of its parent's plan.
-        let part = json!({"title": "First half", "parent": task["id"], "status": "todo"});
-        assert_eq!(tool(&app, "create_task", part).await["status"], "todo");
         // One from before keeps its status until it moves on.
         let edit = json!({"id": "00000001", "title": "Fix the login"});
         tool(&app, "update_task", edit).await;
@@ -779,7 +882,7 @@ mod tests {
             (json!({"title": "x", "topic": "Garden"}), "no topic"),
             (json!({"title": "x", "due": "tomorrow"}), "YYYY-MM-DD"),
             (json!({"title": "x", "status": "doing"}), "status must be"),
-            (json!({"title": "x", "parent": "WRK-9"}), "no parent"),
+            (json!({"title": "x", "parent": "WRK-9"}), "no task"),
         ];
         for (args, want) in bad {
             let msg = tool_error(&app, "create_task", args.clone()).await;
