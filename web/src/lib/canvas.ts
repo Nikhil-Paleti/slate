@@ -3,7 +3,6 @@
 // "x,y,w,h". Ids are worked out the same way as the server (src/engine.rs),
 // so a canvas opened, or a card placed, on two devices offline is one row.
 
-import { ownArchived } from './archive';
 import { ownIn } from './space-items';
 import { isLive, linksOf, oldestFirst, stableId, type Role } from './links';
 import type { Replica } from './replica.svelte';
@@ -75,7 +74,7 @@ export function cardsOn(r: Replica, canvas: string): Card[] {
     const task = r.tasks.get(p.task_id);
     const rect = parseRect(p.rect);
     // Archived work is off the canvas, but keeps its place for when it's brought back.
-    if (!task || task.deleted || ownArchived(task, r) || !rect) continue;
+    if (!task || task.deleted || task.archived_at != null || !rect) continue;
     out.push({ task, placement: p, rect });
   }
   return out.sort((a, b) => readingOrder(a.rect, b.rect));
@@ -94,41 +93,16 @@ export const homedIn = (r: Pick<Replica, 'moreSpaces' | 'topics' | 'spaces'>, ho
 const byPosition = (a: Task, b: Task) =>
   a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created;
 
-/**
- * Every task and note homed here, done ones too, in their own order, each
- * subtask right after its parent; a subtask whose parent lives elsewhere
- * stands on its own.
- */
+/** Every task and note homed here, done ones too, in their own order. */
 export function homedOn(r: Replica, home: Home): Task[] {
-  // Archived work, or work whose parent is, stays off; its home being archived doesn't count here.
-  const all = [...r.tasks.values()]
-    .filter((t) => !t.deleted && !ownArchived(t, r) && homedIn(r, home, t))
-    .sort(byPosition);
-  const ids = new Set(all.map((t) => t.id));
-  const kids = new Map<string, Task[]>();
-  for (const t of all) {
-    if (t.parent_id && ids.has(t.parent_id)) kids.set(t.parent_id, [...(kids.get(t.parent_id) ?? []), t]);
-  }
-  return all.filter((t) => !(t.parent_id && ids.has(t.parent_id))).flatMap((t) => [t, ...(kids.get(t.id) ?? [])]);
-}
-
-/**
- * A free place for a subtask's card: in a column under its parent's card,
- * the first gap going down, as the server's under_spot does; beside the
- * parent when the column is blocked.
- */
-export function underSpot(taken: Rect[], size: { w: number; h: number }, parent: Rect): Rect {
-  for (let k = 0; k < 24; k++) {
-    const c = { x: parent.x, y: parent.y + tall(parent) + GAP + k * (size.h + GAP), ...size };
-    if (taken.every((t) => !near(c, t, GAP / 2))) return c;
-  }
-  return freeSpot(taken, size, parent);
+  // Archived work stays off; its home being archived doesn't count here.
+  return [...r.tasks.values()].filter((t) => !t.deleted && t.archived_at == null && homedIn(r, home, t)).sort(byPosition);
 }
 
 /**
  * Puts every task and note homed here on the canvas if it isn't on it yet:
- * where it was before if it had a place, else under its parent for a
- * subtask, else at the next free place. Returns the ones it placed.
+ * where it was before if it had a place, else at the next free place.
+ * Returns the ones it placed.
  */
 export function placeHomed(r: Replica, home: Home): string[] {
   const canvas = canvasId(home.id);
@@ -139,11 +113,7 @@ export function placeHomed(r: Replica, home: Home): string[] {
   const size = { w: CARD.w, h: CARD.h };
   for (const t of missing) {
     const before = r.placements.get(placementId(canvas, t.id));
-    const parent = t.parent_id ? on.get(t.parent_id) : undefined;
-    const at = parseRect(before?.rect ?? null) ?? {
-      ...(parent ? underSpot([...on.values()], size, parent) : freeSpot([...on.values()], size)),
-      h: 0,
-    };
+    const at = parseRect(before?.rect ?? null) ?? { ...freeSpot([...on.values()], size), h: 0 };
     r.edit('placement', placementId(canvas, t.id), { canvas_id: canvas, task_id: t.id, rect: rectText(at), deleted: false });
     on.set(t.id, at);
   }
@@ -283,32 +253,9 @@ export function linksOff(r: Replica, cards: Card[]): Map<string, OffLink[]> {
   return off;
 }
 
-/** Each subtask on the canvas whose parent is on it too: the fixed lines to draw between them. */
-export function parentLines(cards: Card[]): { parent: string; child: string }[] {
-  const on = new Set(cards.map((c) => c.task.id));
-  return cards
-    .filter((c) => c.task.parent_id && on.has(c.task.parent_id))
-    .map((c) => ({ parent: c.task.parent_id!, child: c.task.id }));
-}
-
-/**
- * Moves cards to new top-left corners, keeping their sizes. A card's
- * subtasks on the canvas come along by the same amount, unless they moved
- * themselves.
- */
+/** Moves cards to new top-left corners, keeping their sizes. */
 export function moveCards(r: Replica, canvas: string, moves: { id: string; x: number; y: number }[]): void {
-  const moving = new Set(moves.map((m) => m.id));
-  const along: { id: string; x: number; y: number }[] = [];
   for (const m of moves) {
-    const from = parseRect(r.placements.get(placementId(canvas, m.id))?.rect ?? null);
-    if (!from) continue;
-    for (const c of cardsOn(r, canvas)) {
-      if (c.task.parent_id === m.id && !moving.has(c.task.id)) {
-        along.push({ id: c.task.id, x: c.rect.x + m.x - from.x, y: c.rect.y + m.y - from.y });
-      }
-    }
-  }
-  for (const m of [...moves, ...along]) {
     const p = r.placements.get(placementId(canvas, m.id));
     const rect = p && !p.deleted ? parseRect(p.rect) : null;
     if (!rect) continue;
@@ -414,112 +361,74 @@ export const ARRANGE_GAP = 72;
 /** How many card widths a row of arranged cards runs to before it wraps. */
 const ARRANGE_COLUMNS = 4;
 
-/** A parent and the subtasks that hang under it, laid out as one block. */
-interface Family {
-  parent: Card;
-  kids: Card[];
-}
-
 /**
- * Cards as families, each subtask with its parent when they're together,
- * gathered into runs of families linked to each other. Runs come in reading
- * order of their first family, and inside a run each family follows one
+ * Cards gathered into runs of cards linked to each other. Runs come in
+ * reading order of their first card, and inside a run each card follows one
  * it's linked to, so linked cards stay near each other.
  */
-function families(cards: Card[], links: Link[] = []): Family[][] {
-  const ids = new Set(cards.map((c) => c.task.id));
-  const kids = new Map<string, Card[]>();
-  const top: Card[] = [];
-  for (const c of cards) {
-    const p = c.task.parent_id;
-    if (p && ids.has(p)) kids.set(p, [...(kids.get(p) ?? []), c]);
-    else top.push(c);
+function runsOf(cards: Card[], links: Link[] = []): Card[][] {
+  const near = new Map<string, Set<string>>(cards.map((c) => [c.task.id, new Set()]));
+  for (const { from_id: a, to_id: b } of links) {
+    if (a && b && near.has(a) && near.has(b)) near.get(a)!.add(b), near.get(b)!.add(a);
   }
-  const fams = top.map((parent) => ({ parent, kids: kids.get(parent.task.id) ?? [] }));
-  const familyOf = new Map<string, Family>();
-  for (const f of fams) for (const c of [f.parent, ...f.kids]) familyOf.set(c.task.id, f);
-  const near = new Map<Family, Set<Family>>(fams.map((f) => [f, new Set()]));
-  for (const l of links) {
-    const a = familyOf.get(l.from_id ?? '');
-    const b = familyOf.get(l.to_id ?? '');
-    if (a && b && a !== b) near.get(a)!.add(b), near.get(b)!.add(a);
-  }
-  const runs: Family[][] = [];
-  const seen = new Set<Family>();
-  const visit = (f: Family, run: Family[]) => {
-    if (seen.has(f)) return;
-    seen.add(f);
-    run.push(f);
-    for (const g of fams) if (near.get(f)!.has(g)) visit(g, run);
+  const runs: Card[][] = [];
+  const seen = new Set<Card>();
+  const visit = (c: Card, run: Card[]) => {
+    if (seen.has(c)) return;
+    seen.add(c);
+    run.push(c);
+    for (const other of cards) if (near.get(c.task.id)!.has(other.task.id)) visit(other, run);
   };
-  for (const f of fams) {
-    if (seen.has(f)) continue;
-    const run: Family[] = [];
-    visit(f, run);
+  for (const c of cards) {
+    if (seen.has(c)) continue;
+    const run: Card[] = [];
+    visit(c, run);
     runs.push(run);
   }
   return runs;
 }
 
 /**
- * Lays families out from `at`: each parent with its subtasks in a row under
- * it, families side by side until a row reaches `wrap` wide. A run of linked
- * families starts a new row rather than break across one, when it fits in
- * a row. Returns where each card goes and the size it all takes.
+ * Lays cards out from `at`, side by side until a row reaches `wrap` wide. A
+ * run of linked cards starts a new row rather than break across one, when it
+ * fits in a row. Returns where each card goes and the size it all takes.
  */
 function layOut(
-  runs: Family[][],
+  runs: Card[][],
   at: { x: number; y: number },
   wrap: number,
   height: (c: Card) => number,
 ): { moves: Map<string, Rect>; w: number; h: number } {
   const moves = new Map<string, Rect>();
-  const block = (f: Family) => {
-    const kidsWide = f.kids.reduce((w, k) => w + k.rect.w, 0) + Math.max(0, f.kids.length - 1) * GAP;
-    const kidsTall = Math.max(0, ...f.kids.map(height));
-    return {
-      f,
-      w: Math.max(f.parent.rect.w, kidsWide),
-      h: height(f.parent) + (f.kids.length ? ARRANGE_GAP + kidsTall : 0),
-    };
-  };
-  const blocks = runs.flatMap((run) => {
-    const bs = run.map(block);
-    const wide = bs.reduce((w, b) => w + b.w, 0) + (bs.length - 1) * ARRANGE_GAP;
-    return bs.map((b, i) => ({ ...b, runWide: i === 0 ? wide : 0 }));
-  });
   let x = 0;
   let y = 0;
   let rowH = 0;
   let w = 0;
-  for (const b of blocks) {
-    const room = b.runWide && b.runWide <= wrap ? b.runWide : b.w;
-    if (x > 0 && x + room > wrap) {
-      x = 0;
-      y += rowH + ARRANGE_GAP;
-      rowH = 0;
-    }
-    moves.set(b.f.parent.task.id, { ...b.f.parent.rect, x: at.x + x, y: at.y + y });
-    let kx = at.x + x;
-    const ky = at.y + y + height(b.f.parent) + ARRANGE_GAP;
-    for (const k of b.f.kids) {
-      moves.set(k.task.id, { ...k.rect, x: kx, y: ky });
-      kx += k.rect.w + GAP;
-    }
-    w = Math.max(w, x + b.w);
-    rowH = Math.max(rowH, b.h);
-    x += b.w + ARRANGE_GAP;
+  for (const run of runs) {
+    const wide = run.reduce((sum, c) => sum + c.rect.w, 0) + (run.length - 1) * ARRANGE_GAP;
+    run.forEach((c, i) => {
+      const room = i === 0 && wide <= wrap ? wide : c.rect.w;
+      if (x > 0 && x + room > wrap) {
+        x = 0;
+        y += rowH + ARRANGE_GAP;
+        rowH = 0;
+      }
+      moves.set(c.task.id, { ...c.rect, x: at.x + x, y: at.y + y });
+      w = Math.max(w, x + c.rect.w);
+      rowH = Math.max(rowH, height(c));
+      x += c.rect.w + ARRANGE_GAP;
+    });
   }
-  return { moves, w, h: blocks.length ? y + rowH : 0 };
+  return { moves, w, h: moves.size ? y + rowH : 0 };
 }
 
 /**
  * Tidies a canvas. Frames go side by side in reading order from where the
  * first one is, each sized to hold its cards, and the cards in no frame go
- * in rows under them. Cards keep their reading order, and each parent has
- * its subtasks in a row under it. Cards and frames sit far enough apart for
- * a link's label to show between them. `height` gives a card's height as
- * drawn, where known. Returns a function that puts every card and frame back.
+ * in rows under them. Cards keep their reading order, linked ones near each
+ * other. Cards and frames sit far enough apart for a link's label to show
+ * between them. `height` gives a card's height as drawn, where known.
+ * Returns a function that puts every card and frame back.
  */
 export function arrange(r: Replica, canvas: string, height?: (taskId: string) => number | undefined): () => void {
   const frames = framesOn(r, canvas);
@@ -554,9 +463,9 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   let x = start.x;
   let bottom = start.y;
   for (const f of frames) {
-    const fams = families(inFrame.get(f.frame.id)!, links);
-    const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, fams.flat().length));
-    const inner = layOut(fams, { x: x + GAP, y: start.y + FRAME_HEADER }, columns * CARD.w + (columns - 1) * ARRANGE_GAP, tallOf);
+    const runs = runsOf(inFrame.get(f.frame.id)!, links);
+    const columns = Math.min(ARRANGE_COLUMNS - 1, Math.max(1, runs.flat().length));
+    const inner = layOut(runs, { x: x + GAP, y: start.y + FRAME_HEADER }, columns * CARD.w + (columns - 1) * ARRANGE_GAP, tallOf);
     place(inner.moves);
     const rect = { x, y: start.y, w: Math.max(CARD.w, inner.w) + 2 * GAP, h: FRAME_HEADER + Math.max(CARD.h, inner.h) + GAP };
     keep('frame', f.frame.id, f.frame.rect);
@@ -567,7 +476,7 @@ export function arrange(r: Replica, canvas: string, height?: (taskId: string) =>
   if (loose.length) {
     // Twice the room under the frames, for the labels of links that leave them.
     const y = frames.length ? bottom + 2 * ARRANGE_GAP : start.y;
-    place(layOut(families(loose, links), { x: start.x, y }, wrap, tallOf).moves);
+    place(layOut(runsOf(loose, links), { x: start.x, y }, wrap, tallOf).moves);
   }
   return () => {
     for (const b of before.values()) r.edit(b.entity, b.id, { rect: b.rect });
@@ -594,9 +503,8 @@ export function shownBounds(r: Replica, canvas: string, height?: (taskId: string
 
 /**
  * Moves a card into a frame, at the first free place in its rows, or out of
- * every frame when `frameId` is null; its subtasks on the canvas come along.
- * A frame with no room left grows down by a row. Returns a function that
- * puts the card, its subtasks and the frame back.
+ * every frame when `frameId` is null. A frame with no room left grows down
+ * by a row. Returns a function that puts the card and the frame back.
  */
 export function moveToFrame(r: Replica, canvas: string, taskId: string, frameId: string | null): () => void {
   const cards = cardsOn(r, canvas);
@@ -604,7 +512,7 @@ export function moveToFrame(r: Replica, canvas: string, taskId: string, frameId:
   if (!card) return () => {};
   const frames = framesOn(r, canvas);
   if ((frameOf(frames, card.rect)?.frame.id ?? null) === frameId) return () => {};
-  const others = cards.filter((c) => c.task.id !== taskId && c.task.parent_id !== taskId).map((c) => c.rect);
+  const others = cards.filter((c) => c.task.id !== taskId).map((c) => c.rect);
   const size = { w: CARD.w, h: CARD.h };
   const target = frames.find((f) => f.frame.id === frameId);
   let at: Rect;

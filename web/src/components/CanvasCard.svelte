@@ -7,7 +7,7 @@
   // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
-  import { Badge, Card, Icon, ProgressCount } from 'mica';
+  import { Badge, Card, Icon } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
@@ -54,7 +54,6 @@
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
-  const subtasks = $derived(screen.progressOf(task));
   const related = $derived(screen.relatedOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** The site the first link in its notes points to, like "arxiv.org". */
@@ -121,16 +120,9 @@
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
-      {#if labels.length || subtasks || checklist || related || away.length}
+      {#if labels.length || checklist || related || away.length}
         <span class="meta">
           {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
-          {#if subtasks}
-            <ProgressCount
-              value={subtasks.done}
-              max={subtasks.total}
-              label="Subtasks {subtasks.done} of {subtasks.total} done"
-            />
-          {/if}
           {#if checklist}<ChecklistCount progress={checklist} />{/if}
           {#if related}<RelatedCount progress={related} />{/if}
           {#if away.length}<OffCanvasLinks {screen} links={away} {onopen} {onput} card />{/if}

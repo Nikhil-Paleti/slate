@@ -9,11 +9,11 @@
 
 <script lang="ts">
   // A topic's or a space's canvas: all of its tasks and notes as
-  // cards on a plane, done ones too, each subtask under its parent. Work
-  // with no place yet gets one as the canvas opens or as it's made. Drag a
-  // card (or Shift and the arrows) to move it, with its subtasks; resize a
-  // note by its handles; Delete removes a selected link or frame, or takes
-  // off a card of another home's work. Double-click or Enter opens one.
+  // cards on a plane, done ones too. Work with no place yet gets one as the
+  // canvas opens or as it's made. Drag a card (or Shift and the arrows) to
+  // move it; resize a note by its handles; Delete removes a selected link or
+  // frame, or takes off a card of another home's work. Double-click or Enter
+  // opens one.
   // Frames are titled areas: drag one by its header and its cards come along.
   // A lane is a frame tied to a status: a task moved into it takes that status.
   // Double-click a frame's header (or Enter on it) to name it, color it or
@@ -49,7 +49,6 @@
     framesOn,
     linksOff,
     linksOn,
-    parentLines,
     moveCards,
     moveFrames,
     homedIn,
@@ -84,13 +83,12 @@
   const lines = $derived(linksOn(r, cards));
   /** What each card is linked to that isn't here, for the count on it. */
   const away = $derived(linksOff(r, cards));
-  const family = $derived(parentLines(cards));
   const frames = $derived(framesOn(r, canvas));
   // Everything homed here sits on the canvas: place what has no place yet,
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
     void r.tasks.size;
-    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.parent_id, void t.deleted;
+    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.deleted;
     untrack(() => placeHomed(r, home));
   });
 
@@ -403,11 +401,6 @@
           onadd={f.frame.lane ? (ids) => intoLane(f.frame.lane!, ids) : undefined}
           onopen={(id) => ((editingFrame = id), (freshFrame = false))}
         />
-      {/each}
-      <!-- A subtask hangs under its parent by a heavier fixed line: drawn
-           from the subtask's parent, never selected or deleted like a link. -->
-      {#each family as f (f.child)}
-        <CanvasConnector from={f.parent} to={f.child} fromSide="bottom" toSide="top" end="none" weight="heavy" interactive={false} class="parent-line" />
       {/each}
       {#each lines as l (l.id)}
         <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />
