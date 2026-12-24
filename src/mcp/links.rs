@@ -1,7 +1,8 @@
 //! Tools for links between tasks: `link_tasks` and `unlink_tasks`. A task's
 //! links show in `get_task`, each named by the other task's short id.
 
-use serde_json::{Value, json};
+use rusqlite::Connection;
+use serde_json::{Map, Value, json};
 
 use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::{in_write, show};
@@ -39,12 +40,111 @@ pub fn unlink_tasks_schema() -> Value {
 }
 
 /// A task's links as an agent sees them: the role from this task's side and
-/// the other task's short id and title.
+/// the other task's short id, title and status.
 pub fn shape(links: &[Value]) -> Value {
     links
         .iter()
-        .map(|l| json!({ "role": l["role"], "task": l["task"]["short_id"], "title": l["task"]["title"] }))
+        .map(|l| {
+            let other = &l["task"];
+            let status = other["status"].as_str().unwrap_or("note");
+            json!({ "role": l["role"], "task": other["short_id"], "title": other["title"],
+                    "status": status })
+        })
         .collect()
+}
+
+/// Says in `out` what is in the way of an open task.
+pub fn show_blockers(c: &Connection, task: &Value, out: &mut Value) -> rusqlite::Result<()> {
+    let open = matches!(
+        task["status"].as_str(),
+        Some("backlog" | "todo" | "in_progress")
+    );
+    if open {
+        let blockers = links::blockers(c, task["id"].as_str().unwrap_or_default())?;
+        if !blockers.is_empty() {
+            out["blocked_by"] = json!(blockers);
+        }
+    }
+    Ok(())
+}
+
+/// The id of a task an agent named.
+pub fn task_id(c: &Connection, given: &str) -> Result<String, ToolError> {
+    crate::rest::tasks::read(c, given)?
+        .and_then(|t| t["id"].as_str().map(str::to_owned))
+        .ok_or_else(|| ToolError(format!("no task {given:?}")))
+}
+
+/// `create_task` and `update_task`'s arguments that connect a task.
+pub fn props() -> Map<String, Value> {
+    let list = |what: &str| {
+        json!({ "type": "array", "items": { "type": "string" },
+                "description": format!("Short ids of {what} Added to what it's connected to already; unlink_tasks takes one away.") })
+    };
+    let props = json!({
+        "related_to": list("tasks and notes this is related to, like the parts of one piece of work."),
+        "blocked_by": list("tasks that have to be done before this one."),
+    });
+    props.as_object().cloned().unwrap_or_default()
+}
+
+/// The ids an argument names: a list of them, or one alone.
+fn named(c: &Connection, args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
+    let bad = || ToolError(format!("{key} is a list of short ids"));
+    match &args[key] {
+        Value::Null => Ok(vec![]),
+        Value::String(one) => Ok(vec![task_id(c, one)?]),
+        Value::Array(list) => list
+            .iter()
+            .map(|v| task_id(c, v.as_str().ok_or_else(bad)?))
+            .collect(),
+        _ => Err(bad()),
+    }
+}
+
+/// Connects a task as `related_to`, `blocked_by` and the old `parent` say.
+/// Whether they said anything.
+pub fn connect_in(w: &mut LocalWriter<'_>, id: &str, args: &Value) -> Result<bool, ToolError> {
+    let mut said = false;
+    // An agent that remembers subtasks. The two may be connected already.
+    for other in named(w.tx(), args, "parent")? {
+        said = true;
+        join(w, &other, id, "relates", true)?;
+    }
+    for other in named(w.tx(), args, "related_to")? {
+        said = true;
+        join(w, &other, id, "relates", false)?;
+    }
+    for other in named(w.tx(), args, "blocked_by")? {
+        said = true;
+        join(w, &other, id, "blocks", false)?;
+    }
+    Ok(said)
+}
+
+fn join(
+    w: &mut LocalWriter<'_>,
+    from: &str,
+    to: &str,
+    kind: &str,
+    unless_connected: bool,
+) -> Result<(), ToolError> {
+    if from == to {
+        return Err(ToolError("a link joins two different tasks".into()));
+    }
+    if !unless_connected || !links::connected(w.tx(), from, to)? {
+        links::save_in(w, from, to, kind)?;
+    }
+    Ok(())
+}
+
+/// What an answer says to an agent that gave a `parent`.
+pub fn say_related(args: &Value, out: &mut Value) {
+    if args["parent"].is_string() {
+        out["note"] = json!(
+            "slate has no subtasks now, so this task is related to the one given as parent. Use related_to."
+        );
+    }
 }
 
 /// The two tasks an agent named: their ids, in order.
@@ -53,9 +153,7 @@ fn ends(w: &LocalWriter<'_>, args: &Value) -> Result<(String, String), ToolError
         let given = args[field]
             .as_str()
             .ok_or_else(|| ToolError(format!("{field} is required, e.g. 7k3m9x2q")))?;
-        crate::rest::tasks::read(w.tx(), given)?
-            .and_then(|t| t["id"].as_str().map(str::to_owned))
-            .ok_or_else(|| ToolError(format!("no task {given:?}")))
+        task_id(w.tx(), given)
     };
     Ok((find("from")?, find("to")?))
 }
@@ -122,7 +220,7 @@ mod tests {
         assert_eq!(out["id"], "00000001");
         assert_eq!(
             out["links"],
-            json!([{"role": "blocks", "task": "00000003", "title": "Buy groceries"}])
+            json!([{"role": "blocks", "task": "00000003", "title": "Buy groceries", "status": "backlog"}])
         );
         // The same link again is still one link.
         tool(
@@ -134,7 +232,7 @@ mod tests {
         let out = tool(&app, "get_task", json!({"id": "00000003"})).await;
         assert_eq!(
             out["links"],
-            json!([{"role": "blocked_by", "task": "00000001", "title": "Fix login bug"}])
+            json!([{"role": "blocked_by", "task": "00000001", "title": "Fix login bug", "status": "backlog"}])
         );
 
         let e = tool_error(

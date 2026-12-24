@@ -91,7 +91,7 @@ task.do_until | update_task.do_until
 task.do_at | update_task.do_at
 task.topic_id | update_task.topic
 task.space_id | update_task.spaces
-task.parent_id | update_task.parent
+task.parent_id | - subtasks are related tasks now: update_task.related_to
 task.position | update_task.before
 task.archived_at | update_task.archived
 task.short_id | - made with the task, and never changed
@@ -114,7 +114,10 @@ topic.deleted | delete_topic
 /// `what the app does | tool.argument`.
 const DOES: &str = "
 Make a card, as a task or a note | create_task.status
-Make a subtask | create_task.parent
+Relate a card to others | update_task.related_to
+Say what blocks a card | update_task.blocked_by
+See what is blocked | list_tasks.blocked
+See what is related to a card | list_tasks.related_to
 Change many cards at once | update_tasks.set
 Bring back a deleted card | delete_task.restore
 Bring back a deleted topic | delete_topic.restore

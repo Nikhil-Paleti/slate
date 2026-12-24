@@ -55,6 +55,11 @@ fn between(c: &Connection, one: &str, other: &str) -> rusqlite::Result<Vec<Betwe
     .collect()
 }
 
+/// Whether two tasks are connected, either way.
+pub fn connected(c: &Connection, one: &str, other: &str) -> rusqlite::Result<bool> {
+    Ok(!between(c, one, other)?.is_empty())
+}
+
 /// Connects two tasks this way, in place of how they were, and returns the
 /// link's id. A removed link comes back, and one that already says it is
 /// left as it is.
@@ -175,6 +180,47 @@ pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
         }
     }
     Ok(out)
+}
+
+/// SQL for whether the task `t` is related to the one whose id is `other`.
+/// Blocking wins, so two tasks where one blocks the other aren't.
+pub fn related_sql(t: &str, other: &str) -> String {
+    let joins = |l: &str| {
+        format!(
+            "{l}.deleted = 0 AND (({l}.from_id = {t}.id AND {l}.to_id = {other})
+                               OR ({l}.to_id = {t}.id AND {l}.from_id = {other}))"
+        )
+    };
+    format!(
+        "(EXISTS (SELECT 1 FROM links l WHERE {})
+          AND NOT EXISTS (SELECT 1 FROM links b WHERE b.kind = 'blocks' AND {}))",
+        joins("l"),
+        joins("b")
+    )
+}
+
+/// What is in the way of a task: from the links `l` into it, the tasks `b`
+/// they come from that are still open and not archived.
+const IN_THE_WAY: &str = "FROM links l JOIN tasks b ON b.id = l.from_id
+     WHERE l.deleted = 0 AND l.kind = 'blocks' AND b.deleted = 0 AND b.archived_at IS NULL
+       AND b.status IN ('backlog', 'todo', 'in_progress')";
+
+/// SQL for whether the task `t` is open and something is in its way.
+pub fn blocked_sql(t: &str) -> String {
+    format!(
+        "(coalesce({t}.status, '') IN ('backlog', 'todo', 'in_progress')
+          AND EXISTS (SELECT 1 {IN_THE_WAY} AND l.to_id = {t}.id))"
+    )
+}
+
+/// The short ids of what is in a task's way, oldest link first.
+pub fn blockers(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<String>> {
+    c.prepare_cached(&format!(
+        "SELECT coalesce(b.short_id, b.id) {IN_THE_WAY} AND l.to_id = ?1
+         ORDER BY l.created_at, l.id"
+    ))?
+    .query_map([task_id], |r| r.get(0))?
+    .collect()
 }
 
 /// One live link by id, as `id`, `from_id`, `to_id` and `kind`.

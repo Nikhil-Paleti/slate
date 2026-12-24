@@ -550,43 +550,15 @@ mod tests {
     async fn an_agent_s_new_work_goes_on_its_home_canvas() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(
-            &app,
-            "create_task",
-            json!({"title": "Plan the demo", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "create_task",
-            json!({"title": "Book the room", "topic": "Launch", "parent": "00000004"}),
-        )
-        .await;
+        let mut ids = Vec::new();
+        for title in ["Plan the demo", "Book the room"] {
+            let new = json!({"title": title, "topic": "Launch"});
+            let made = tool(&app, "create_task", new).await;
+            ids.push(made["uid"].as_str().unwrap().to_owned());
+        }
         let r = rects(&app).await;
-        let row = |id: &str| -> Vec<i64> {
-            let id = r
-                .keys()
-                .find(|k| k.as_str() == id)
-                .cloned()
-                .unwrap_or_default();
-            r[&id].split(',').map(|n| n.parse().unwrap()).collect()
-        };
-        let ids: Vec<String> = app
-            .engine
-            .db
-            .call(|c| {
-                let mut s = c.prepare("SELECT id FROM tasks WHERE title IN ('Plan the demo', 'Book the room') ORDER BY title DESC")?;
-                let ids = s.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-                Ok(ids)
-            })
-            .await
-            .unwrap();
-        let (parent, sub) = (row(&ids[0]), row(&ids[1]));
-        assert_eq!(
-            sub[0], parent[0],
-            "the subtask sits under its parent: {r:?}"
-        );
-        assert!(sub[1] > parent[1], "{r:?}");
+        assert!(ids.iter().all(|id| r.contains_key(id)), "{r:?}");
+        assert_ne!(r[&ids[0]], r[&ids[1]], "each has its own place");
     }
 
     #[tokio::test]
@@ -1245,7 +1217,7 @@ mod tests {
         .await;
         assert_eq!(
             next["links"],
-            json!([{"role": "relates", "task": "00000004", "title": "Ownership chapter"}])
+            json!([{"role": "relates", "task": "00000004", "title": "Ownership chapter", "status": "note"}])
         );
         let out = tool(&app, "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(
