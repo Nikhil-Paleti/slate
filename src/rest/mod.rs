@@ -140,10 +140,12 @@ pub fn insert_in(
     }
     end_position(w.tx(), entity, &mut fields)?;
     // A short id the caller made goes in before slate makes one, then a
-    // task's topic, as in [`update_in`].
+    // task's topic, as in [`update_in`]. Its status goes last, since
+    // finishing a repeating task copies the rest to the next one.
     fields.sort_by_key(|(f, _)| match f.as_str() {
         "short_id" => 0,
         "topic_id" => 1,
+        "status" => 3,
         _ => 2,
     });
     for (field, value) in fields {
@@ -296,11 +298,19 @@ fn set_in(
     if let Some(topic) = body.remove("topic_id") {
         w.set(entity, id, "topic_id", topic)?;
     }
+    // Its status goes last: finishing a repeating task copies the rest.
+    let status = match entity {
+        Entity::Task => body.remove("status"),
+        _ => None,
+    };
     for (field, value) in body {
         w.set(entity, id, &field, value)?;
     }
     if let Some(spaces) = spaces {
         space_items::set_in(w, entity, id, &spaces)?;
+    }
+    if let Some(status) = status {
+        w.set(entity, id, "status", status)?;
     }
     if topic_space {
         space_items::needs_space(w.tx(), id)?;

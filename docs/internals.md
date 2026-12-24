@@ -37,6 +37,14 @@ note is a task with no status.
   first of the rule's dates. `missed_on` is the turn it took the place of,
   when that was missed, and `next_on` (read only) the next turn's date. On a
   note a rule means nothing until it's a task.
+  **Only the server makes the next turn** (`src/repeats.rs`), in the write
+  that finishes one, so apps, agents and the command just set `status`. Its id
+  comes from the finished one's (`stable_id("task", "repeat|<id>")`), so two
+  devices that tick the same one get one next turn. It takes along everything
+  but the time, the history and the links to other tasks, and the finished one
+  is archived. Reopening that one takes the next away again; if the next was
+  changed by then, both stay and the reopened one stops repeating. Canceling,
+  archiving or deleting one makes no next.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.
 - **Notes**: a task with no status, for a link, idea or reference. It
