@@ -10,7 +10,7 @@ use slate_core::dates::share;
 use super::names::Names;
 use super::read::Filter;
 use super::tools::{Ctx, ToolError, ToolResult};
-use crate::habits::{parse_date, server_zone};
+use crate::habits::parse_date;
 use crate::rest::tasks::MAX_LIST;
 
 /// How many urgent or high tasks `up_next` holds.
@@ -26,14 +26,9 @@ pub fn today_schema() -> Value {
     })
 }
 
-/// Today on the owner's calendar, as the app's Today screen has it.
-fn calendar_today() -> Date {
-    server_zone().to_datetime(jiff::Timestamp::now()).date()
-}
-
 /// The day an argument names, as YYYY-MM-DD.
 pub fn day(given: &str, field: &str) -> Result<Date, ToolError> {
-    let today = calendar_today();
+    let today = crate::plan::today();
     let day = match given.trim() {
         "today" => Some(today),
         "tomorrow" => today.checked_add(1.day()).ok(),
@@ -76,7 +71,7 @@ fn minutes<'a>(tasks: impl Iterator<Item = &'a Value>) -> i64 {
 
 /// `today`.
 pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
-    let now = calendar_today();
+    let now = crate::plan::today();
     let on = match &args["day"] {
         Value::Null => now,
         Value::String(s) => day(s, "day")?,
@@ -147,7 +142,6 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 
 #[cfg(test)]
 mod tests {
-    use super::calendar_today;
     use crate::mcp::test::{items, seed, tool, tool_error};
     use crate::testutil::TestApp;
     use jiff::ToSpan;
@@ -164,7 +158,12 @@ mod tests {
     async fn a_day_holds_what_is_late_planned_and_due() {
         let app = TestApp::new().await;
         seed(&app).await;
-        let on = |n: i64| calendar_today().checked_add(n.days()).unwrap().to_string();
+        let on = |n: i64| {
+            crate::plan::today()
+                .checked_add(n.days())
+                .unwrap()
+                .to_string()
+        };
         for (title, more) in [
             ("Any time", json!({"do_on": on(0), "estimate": 30})),
             (

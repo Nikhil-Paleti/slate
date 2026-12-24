@@ -95,6 +95,9 @@ task.estimate | edit --estimate
 task.do_on | edit --on
 task.do_until | edit --until
 task.do_at | edit --at
+task.repeats | - the command for it comes next
+task.repeat_day | - slate works out which turn it is
+task.missed_on | - slate notes the turn that was missed
 task.space_id | edit --space
 task.archived_at | archive
 task.position | move --before

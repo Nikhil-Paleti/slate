@@ -133,6 +133,11 @@ pub fn insert_in(
         fields.retain(|(f, _)| f != "topic_id");
         fields.push(("topic_id".into(), Value::from(topic)));
     }
+    if entity == Entity::Task {
+        let mut body: Fields = fields.into_iter().collect();
+        crate::repeats::start(w.tx(), id, &mut body)?;
+        fields = body.into_iter().collect();
+    }
     end_position(w.tx(), entity, &mut fields)?;
     // A short id the caller made goes in before slate makes one, then a
     // task's topic, as in [`update_in`].
@@ -281,6 +286,7 @@ fn set_in(
         body.insert("do_at".into(), Value::Null);
     }
     if entity == Entity::Task {
+        crate::repeats::start(w.tx(), id, &mut body)?;
         crate::plan::move_days(w.tx(), id, &mut body)?;
     }
     let planned = entity == Entity::Task && body.contains_key("do_at");

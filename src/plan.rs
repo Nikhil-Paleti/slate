@@ -29,6 +29,13 @@ pub struct Plan {
     day: bool,
 }
 
+/// Today on his calendar, as the app's Today screen has it.
+pub fn today() -> jiff::civil::Date {
+    crate::habits::server_zone()
+        .to_datetime(jiff::Timestamp::now())
+        .date()
+}
+
 /// SQL that is true for open work with no estimate or no day: `t` is a
 /// `tasks` alias.
 pub fn missing_sql(t: &str) -> String {

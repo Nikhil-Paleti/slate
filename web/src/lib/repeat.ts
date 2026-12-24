@@ -2,7 +2,12 @@
 // every year on a date. The server and the slate command work the dates out
 // the same way (core/src/repeat.rs), and core/fixtures/parsers.json tests both.
 
+import { itemsOf } from './checklist';
 import { addDays, weekday } from './habits';
+import { planSpan, startOn } from './plan';
+import { sameValue, type Replica } from './replica.svelte';
+import type { Task } from './types';
+import { daysBetween, isClosed } from './view';
 
 /** Weekdays run from Monday = 1 to Sunday = 7. A day a month doesn't have is its last day. */
 export type Repeats = { every: 'week'; days: number[] } | { every: 'month'; day: number } | { every: 'year'; month: number; day: number };
@@ -57,4 +62,51 @@ export function repeatText(rule: Repeats): string {
 function nth(n: number): string {
   const teen = n > 10 && n < 14;
   return `${n}${(!teen && ['th', 'st', 'nd', 'rd'][n % 10]) || 'th'}`;
+}
+
+/** Whether a task will come back: open, with a rule. Lists show only this turn. */
+export function isRepeating(t: Task): t is Task & { repeats: Repeats } {
+  return t.repeats !== null && t.status !== null && !isClosed(t);
+}
+
+/** The date after this turn: past the date it stands for and all of its days, so moving its day doesn't move the rest. */
+export function nextTurn(t: Task): string | null {
+  if (!t.repeats) return null;
+  const days = [t.repeat_day ?? t.do_on, planSpan(t)?.to].filter((d) => typeof d === 'string').sort();
+  return days.length ? nextDate(t.repeats, days.at(-1)!) : null;
+}
+
+/** "Tue, Dec 29", with the year when it's half a year off or more. */
+export function turnText(day: string, today: string): string {
+  const far = daysBetween(today, day) >= 180;
+  return new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: far ? 'numeric' : undefined });
+}
+
+/** "Missed Dec 22", on the turn that took a missed one's place. */
+export function missedText(t: Task): string | null {
+  if (!isRepeating(t) || !t.missed_on) return null;
+  return `Missed ${new Date(`${t.missed_on}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+}
+
+/**
+ * Sets how a task repeats, or that it doesn't. Its day stays when it's one of
+ * the rule's dates, and else moves to the first after it, or after `today` for
+ * a day that has passed; the server does the same (src/repeats.rs).
+ */
+export function setRepeats(r: Replica, t: Task, rule: Repeats | null, today: string): void {
+  if (sameValue(rule, t.repeats)) return;
+  if (!rule) return r.edit('task', t.id, { repeats: null, repeat_day: null, missed_on: null });
+  const on = t.do_on ?? today;
+  const day = dateFrom(rule, on) === on ? on : dateFrom(rule, on > today ? on : today);
+  r.edit('task', t.id, { ...(day === t.do_on ? {} : startOn(t, day)), repeats: rule, repeat_day: day, missed_on: null });
+}
+
+/** Leaves this turn out: the same task moves on to the next date, its checklist unticked. Returns an undo, or null for one that doesn't repeat. */
+export function skipTurn(r: Replica, t: Task): (() => void) | null {
+  const day = nextTurn(t);
+  if (!day) return null;
+  return r.withUndo(() => {
+    for (const k of itemsOf(r.checkitems.values(), t.id)) if (k.done) r.edit('checkitem', k.id, { done: false });
+    r.edit('task', t.id, { ...startOn(t, day), repeat_day: day, missed_on: null, ...(t.status === 'in_progress' ? { status: 'todo' as const } : {}) });
+  });
 }

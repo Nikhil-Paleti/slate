@@ -45,6 +45,10 @@ pub fn record(
     stamp: &Hlc,
     author: &Author,
 ) -> rusqlite::Result<()> {
+    // Which turn of a repeat it is follows from the rest.
+    if matches!(edit.field, "repeat_day" | "missed_on") {
+        return Ok(());
+    }
     let Edit {
         task, field, value, ..
     } = edit;

@@ -26,6 +26,7 @@ pub mod old_writes;
 pub mod order;
 pub mod plan;
 pub mod purge;
+pub mod repeats;
 pub mod resolve;
 pub mod rest;
 pub mod review;

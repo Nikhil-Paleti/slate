@@ -1,6 +1,8 @@
 // What slate stores, as the server's sync log describes it. Field names
 // match the server's columns so a pulled change maps straight onto a row.
 
+import type { Repeats } from './repeat';
+
 export type Entity =
   | 'label'
   | 'space'
@@ -127,6 +129,12 @@ export interface Task extends Base {
   do_until: string | null;
   /** 24-hour HH:MM on its do_on day; ignored without one. */
   do_at: string | null;
+  /** How it comes back once it's done; null for a task that doesn't. */
+  repeats: Repeats | null;
+  /** YYYY-MM-DD this turn of a repeat stands for, wherever its day was moved. */
+  repeat_day: string | null;
+  /** The turn this one took the place of, when that was missed. */
+  missed_on: string | null;
 }
 
 /** A task that is work to do. */
@@ -360,6 +368,9 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       do_on: null,
       do_until: null,
       do_at: null,
+      repeats: null,
+      repeat_day: null,
+      missed_on: null,
     },
     habit: {
       ...base,

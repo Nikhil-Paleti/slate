@@ -32,7 +32,7 @@ const ONE_UPDATE_MS: i64 = 5 * 60 * 1000;
 
 /// Keeps a change to a task's own field, with values as JSON text and `old`
 /// None if it was never set. Its order in a list isn't kept, since one drag
-/// can change that for many tasks.
+/// can change that for many tasks, nor which turn of a repeat it is.
 pub fn record(
     tx: &Transaction<'_>,
     task: &str,
@@ -41,7 +41,10 @@ pub fn record(
     stamp: &Hlc,
     author: &Author,
 ) -> rusqlite::Result<()> {
-    if matches!(field, "position" | "short_id" | "old_id" | "deleted") {
+    if matches!(
+        field,
+        "position" | "short_id" | "old_id" | "deleted" | "repeat_day" | "missed_on"
+    ) {
         return Ok(());
     }
     let old = old.map_or_else(|| unset(field).to_string(), str::to_owned);
