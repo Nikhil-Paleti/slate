@@ -207,17 +207,15 @@ describe('a new card', () => {
     expect(page()).not.toBeNull();
   });
 
-  it('makes a habit from a title that repeats, on Enter', async () => {
-    const { r } = await setup();
+  it('makes a task that repeats from its title, on Enter', async () => {
+    const { r, made } = await setup();
     press('c');
-    type('Stretch every mon wed');
-    expect(page()!.getAttribute('aria-label')).toBe('New habit');
-    expect(page()!.querySelector('.props')).toBeNull();
-    expect(page()!.textContent).toContain('It repeats, so it’s a habit: Mon Wed.');
+    type('Stretch 15m every mon wed');
     press('Enter');
-    expect(page()).toBeNull();
-    expect([...r.habits.values()]).toMatchObject([{ name: 'Stretch', schedule: { days: [1, 3] } }]);
-    expect(lastToast()?.text).toBe('Added habit “Stretch”');
+    expect(page()!.getAttribute('aria-label')).toBe('New task');
+    expect(title().value).toBe('Stretch');
+    expect(made('Stretch')).toMatchObject({ status: 'todo', repeats: { every: 'week', days: [1, 3] } });
+    expect(r.habits.size).toBe(0);
   });
 
   it("takes the palette's words as its title", async () => {

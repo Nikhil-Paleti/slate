@@ -188,7 +188,7 @@
   const highlighted = $derived(ui.highlighted ? session.replica.tasks.get(ui.highlighted) : undefined);
   /** The task S, P, M and E act on: the open one, else the highlighted row; none under Settings or on a new card with nothing in it. */
   const target = $derived(
-    ui.settings || (newCard && (!newCard.made || newCard.kind === 'habit')) ? undefined : (openTask ?? highlighted),
+    ui.settings || (newCard && !newCard.made) ? undefined : (openTask ?? highlighted),
   );
   let picking = $state<'status' | 'priority' | null>(null);
 

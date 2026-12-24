@@ -105,18 +105,27 @@ describe('parseQuickAdd', () => {
     expect(parse('Buy 12 eggs').doAt).toBeNull();
   });
 
-  it('reads a repeat as a habit schedule', () => {
-    expect(parse('Floss daily').repeat).toEqual({ every: 'day' });
-    expect(parse('Stretch every day').repeat).toEqual({ every: 'day' });
-    expect(parse('Standup notes every weekday').repeat).toEqual({ days: [1, 2, 3, 4, 5] });
-    const p = parse('Run every mon, wed fri');
-    expect([p.title, p.repeat]).toEqual(['Run', { days: [1, 3, 5] }]);
-    expect(parse('Gym every sun').repeat).toEqual({ days: [7] });
-    expect(parse('Climb 3x a week').repeat).toEqual({ per_week: 3 });
-    expect(parse('Climb 2 times a week').repeat).toEqual({ per_week: 2 });
-    expect(parse('Buy 3 apples').repeat).toBeNull();
-    expect(parse('every day counts').repeat).toBeNull();
-    expect(parse('Read every').repeat).toBeNull();
+  it('reads a repeat, from the day in the title or today', () => {
+    // Today is Sunday, December 6.
+    const read = (t: string) => [parse(t).title, parse(t).repeat, parse(t).doOn];
+    const week = (...days: number[]) => ({ every: 'week', days });
+    expect(read('Take the trash out 5m every tue')).toEqual(['Take the trash out', week(2), '2026-12-08']);
+    expect(read('Run every mon, wed fri')).toEqual(['Run', week(1, 3, 5), '2026-12-07']);
+    expect(read('Run every sun and wed and stretch')).toEqual(['Run and stretch', week(3, 7), '2026-12-06']);
+    expect(read('Standup notes every weekday')).toEqual(['Standup notes', week(1, 2, 3, 4, 5), '2026-12-07']);
+    for (const t of ['Floss daily', 'Floss every day']) expect(read(t)).toEqual(['Floss', week(1, 2, 3, 4, 5, 6, 7), '2026-12-06']);
+    // These go by the day it says, wherever that stands, or by today.
+    for (const t of ['Plan every week', 'Plan weekly']) expect(read(t)).toEqual(['Plan', week(7), '2026-12-06']);
+    expect(read('Pay the bills monthly dec 31')).toEqual(['Pay the bills', { every: 'month', day: 31 }, '2026-12-31']);
+    expect(read('Pay the bills every month')).toEqual(['Pay the bills', { every: 'month', day: 6 }, '2026-12-06']);
+    expect(read('Taxes 4/15 every year')).toEqual(['Taxes', { every: 'year', month: 4, day: 15 }, '2027-04-15']);
+    expect(read('Taxes yearly').slice(1)).toEqual([{ every: 'year', month: 12, day: 6 }, '2026-12-06']);
+    // A day that isn't one of its own moves to the next that is, with the rest of its days.
+    expect(parse('Clean every tue 3pm wed-thu')).toMatchObject({ doOn: '2026-12-15', doUntil: '2026-12-16', doAt: '15:00' });
+    expect(parse('Clean every tue').tokens.at(-1)).toMatchObject({ kind: 'repeat', text: 'every tue' });
+    // Only the first counts, and these are only words.
+    expect(read('Run every mon every tue').slice(0, 2)).toEqual(['Run every', week(1)]);
+    for (const t of ['every day counts', 'Read every', 'Read every page', 'Climb 3x a week', 'Weekly review', 'Read the month']) expect(read(t)).toEqual([t, null, null]);
   });
 
   it('reads times of day', () => {
