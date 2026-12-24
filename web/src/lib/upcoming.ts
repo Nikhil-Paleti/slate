@@ -1,7 +1,8 @@
-// Everything dated from today on, a group per day: a task shows on the day
+// Everything dated from today on, a group per day: a task shows on each day
 // it's planned for, or on its due day when it has no plan day. There's no
 // window: every dated day ahead shows, and days with nothing are left out.
 
+import { daysOf, planSpan } from './plan';
 import { byTime } from './today';
 import type { Task } from './types';
 import { isClosed, today } from './view';
@@ -14,11 +15,6 @@ export interface Day {
   tasks: Task[];
 }
 
-/** The day a task sits on: its plan day, else its due day. */
-export function dayOf(i: Task): string | null {
-  return i.do_on ?? i.due;
-}
-
 export function upcoming(tasks: Iterable<Task>, now = new Date()): Day[] {
   const t = today(now);
   const tomorrow = new Date(now);
@@ -26,9 +22,11 @@ export function upcoming(tasks: Iterable<Task>, now = new Date()): Day[] {
   const tm = today(tomorrow);
   const days = new Map<string, Task[]>();
   for (const i of tasks) {
-    const d = dayOf(i);
-    if (i.deleted || isClosed(i) || d === null || d < t) continue;
-    days.set(d, [...(days.get(d) ?? []), i]);
+    if (i.deleted || isClosed(i)) continue;
+    const span = planSpan(i);
+    for (const d of span ? daysOf(span) : i.due ? [i.due] : []) {
+      if (d >= t) days.set(d, [...(days.get(d) ?? []), i]);
+    }
   }
   return [...days.keys()].sort().map((date) => ({
     date,

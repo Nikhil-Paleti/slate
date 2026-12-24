@@ -13,6 +13,7 @@ import {
   boardColumns,
   dayLabel,
   dueLabel,
+  planLabel,
   groupTasks,
   taskKey,
   tasksOnly,
@@ -38,6 +39,15 @@ describe('view', () => {
     expect(at('2025-12-20')?.text).toBe('Dec 2025');
     expect(at('2027-09-01')?.text).toBe('Sep 2027');
     expect(dueLabel(task('a'), NOW)).toBeNull();
+  });
+
+  it('writes the days a task takes, late once the last is past', () => {
+    const at = (from: string, to: string) => planLabel(task('a', { status: 'todo' }), { from, to }, NOW);
+    expect(at('2026-12-06', '2026-12-06')).toEqual({ text: 'Today', urgent: false });
+    expect(at('2026-12-04', '2026-12-06')).toEqual({ text: 'Dec 4 – 6', urgent: false });
+    expect(at('2026-12-30', '2027-01-02')).toEqual({ text: 'Dec 30 – Jan 2', urgent: false });
+    expect(at('2026-12-04', '2026-12-05')).toEqual({ text: 'Dec 4 – 5', urgent: true });
+    expect(planLabel(task('a'), null, NOW)).toBeNull();
   });
 
   it('labels a day this year without the year, and before with it', () => {

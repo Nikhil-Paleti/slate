@@ -18,8 +18,8 @@
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
     // Text only, up to "16h 30m / 12h" in a badge.
     { id: 'time', label: 'Time', width: '112px', hideBelow: 720 },
-    // Room for "Tomorrow" and the Plan it button.
-    { id: 'day', label: 'Day', width: '88px' },
+    // Room for "Dec 30 – Jan 2" and the Plan it button.
+    { id: 'day', label: 'Day', width: '104px' },
     { id: 'due', label: 'Due', width: '80px', align: 'end' },
     // Last, away from where a press opens the task. Beside a docked panel
     // there's no room; the panel has its own.
@@ -69,8 +69,8 @@
   import type { TaskTime } from '../lib/time';
   import type { Label } from '../lib/types';
   import { PARENT_WORDS, titleOf } from '../lib/names';
-  import { needsPlan } from '../lib/plan';
-  import { clockLabel, dueLabel, isClosed, planLabel, type Progress } from '../lib/view';
+  import { needsPlan, planSpan, type Span } from '../lib/plan';
+  import { clockLabel, dueLabel, isClosed, planLabel, spanLabel, type Progress } from '../lib/view';
   import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
@@ -87,7 +87,7 @@
     progress,
     checklist,
     time = null,
-    planned = task.do_on,
+    planned = planSpan(task),
     onplan,
     now,
     tree = false,
@@ -121,8 +121,8 @@
     checklist: Progress | null;
     /** Tracked time, with subtasks added. */
     time?: TaskTime | null;
-    /** The day it's planned for: its own, or a subtask's parent's. */
-    planned?: string | null;
+    /** The days it's planned for: its own, or a subtask's parent's. */
+    planned?: Span | null;
     /** Asks for the estimate and the day of a task that has no plan. */
     onplan?: () => void;
     now: Date;
@@ -158,6 +158,7 @@
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, now));
   const on = $derived(note ? null : planLabel(task, planned, now));
+  const several = $derived(!!planned && planned.to > planned.from);
   /** Beside the title: subtasks done of all, or over the closed ones how many those are. */
   const count = $derived(progress && (copy ? `${progress.done} done` : `${progress.done}/${progress.total}`));
 
@@ -189,7 +190,7 @@
         e.stopPropagation();
         onplan();
       }}>Plan it</Button>
-  {:else if on}<span class:urgent={on.urgent} title={planned ?? undefined}>{at && columns ? clockLabel(at) : on.text}</span>{/if}
+  {:else if on}<span class:urgent={on.urgent} title={planned && (several ? `${planned.from} to ${planned.to}` : planned.from)}>{at && columns ? clockLabel(at) : on.text}</span>{/if}
 {/snippet}
 
 {#snippet lead()}
@@ -210,6 +211,7 @@
   {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
+    {#if planned && several}<span class="when">{spanLabel(planned)}</span>{/if}
     {#if due}<span class="when" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
     {#if home}<span class="place">{home}</span>{/if}
     {#if labels.length}<LabelChips {labels} />{/if}

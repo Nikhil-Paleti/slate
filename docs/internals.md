@@ -23,7 +23,8 @@ note is a task with no status.
   `HH:MM`) is the time on that day; with no `do_on` it means nothing and
   apps ignore it. A task that takes several days has its last one in
   `do_until`, from `do_on` on, weekends and all, and its `estimate` is for
-  all of them. A `do_until` that isn't after `do_on` means nothing, and the
+  all of them. It shows on each of them for an even share of that, and is
+  late only after the last. A `do_until` that isn't after `do_on` means nothing, and the
   API shows it as null. Moving `do_on` alone moves `do_until` along with it;
   the API refuses a last day before the first, and sync takes it.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it

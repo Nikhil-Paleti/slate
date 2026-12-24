@@ -75,6 +75,17 @@ describe('filters', () => {
     expect(shown(tasks, { day: ['unplanned'] })).toEqual(['soon', 'bare']);
   });
 
+  it('finds a task that takes several days by any of them, and as late only after the last', () => {
+    const tasks = [
+      task('over', { do_on: '2026-12-01', do_until: '2026-12-05' }),
+      task('on', { do_on: '2026-12-01', do_until: '2026-12-06' }),
+      task('soon', { do_on: '2026-12-13', do_until: '2026-12-20' }),
+    ];
+    expect(shown(tasks, { day: ['late'] })).toEqual(['over']);
+    expect(shown(tasks, { day: ['today'] })).toEqual(['on']);
+    expect(shown(tasks, { day: ['week'] })).toEqual(['on', 'soon']);
+  });
+
   it('finds work by label, a deleted one counting as none', () => {
     const tasks = [task('a', { labels: ['errand', 'plan'] }), task('b', { labels: ['gone'] }), task('c')];
     expect(shown(tasks, { label: ['plan'] })).toEqual(['a']);

@@ -97,6 +97,18 @@ describe('today', () => {
     });
   });
 
+  it('holds a task that takes several days on each of them, and calls it late only after the last', () => {
+    const shed = task('shed', { do_on: '2026-12-05', do_until: '2026-12-07', do_at: '09:00', estimate: 360 });
+    const on = (now: number, day = `2026-12-0${now}`) => dayPlan([shed, task('any', { do_on: '2026-12-06' })], day, new Date(2026, 11, now, 9));
+    const held = (now: number, day?: string) => on(now, day).find((s) => s.tasks.includes(shed))?.key;
+    expect([4, 5, 6, 7, 8].map((d) => held(d))).toEqual([undefined, 'today', 'today', 'today', 'late']);
+    expect([held(4, '2026-12-06'), held(4, '2026-12-08')]).toEqual(['day', undefined]);
+    // Timed first, though it started earlier. Each day counts a third of it.
+    expect(on(6)[0]!.tasks.map((t) => t.id)).toEqual(['shed', 'any']);
+    expect([6, 8].map((d) => plannedMinutes(on(d)))).toEqual([120, 120]);
+    expect([...dayMarks([shed]).keys()]).toEqual(['2026-12-05', '2026-12-06', '2026-12-07']);
+  });
+
   it('knows his evening only once he has set it', () => {
     expect(isEvening(new Date(2026, 11, 6, 22, 0), null)).toBe(false);
     expect(isEvening(new Date(2026, 11, 6, 20, 59), '21:00')).toBe(false);
