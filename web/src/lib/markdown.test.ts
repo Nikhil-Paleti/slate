@@ -114,7 +114,7 @@ describe('renderMarkdown', () => {
       'docs.rs/serde > https://docs.rs/serde',
       'notes.com > https://notes.com',
     ]);
-    for (const not of ['main.rs', 'src/main.rs', 'lib.rs/', 'e.g. this', 'Node.js', 'a.b.c', '1.5', 'install.sh', 'x.community', 'me@notes.com', 'end.In', 'window.open', '`notes.com`', '[a](main.rs)', '[a](README.md)', '[a](docs/a.md)', '[a](#part)', '[a](/x)', '[a](x)', '[a](1.5)'])
+    for (const not of ['main.rs', 'src/main.rs', 'lib.rs/', 'e.g. this', 'Node.js', 'a.b.c', '1.5', 'install.sh', 'x.community', 'me@notes', 'end.In', 'window.open', '`notes.com`', '[a](main.rs)', '[a](README.md)', '[a](docs/a.md)', '[a](#part)', '[a](/x)', '[a](x)', '[a](1.5)'])
       expect(to(not), not).toEqual([]);
   });
 
@@ -142,6 +142,18 @@ describe('renderMarkdown', () => {
     expect(md('https://a.b/[y](https://b.c/onclick=x//)')).toBe(`<p>${before}${link}</p>`);
     expect(md('https://a.b/![y](slate-file:a)')).toBe(`<p>${before}<img data-file="a" alt="y"></p>`);
     expect(md('[z](https://a.b/![y](slate-file:a))')).not.toMatch(/href="[^"]*<img/);
+  });
+
+  it('reads what goes on over a line end, letters by name, titles and [words][label]', () => {
+    expect(md('**a\nb** `c\nd`\\\ne')).toBe('<p><strong>a<br>b</strong> <code>c d</code><br>e</p>');
+    expect(md('&copy; &mdash; &#8364; &x20ac; &amp;lt; AT&T; \\&copy;')).toBe('<p>© — € &amp;x20ac; &amp;lt; AT&amp;T; &amp;copy;</p>');
+    expect(md('[a][x] [X] [no]\n\n[x]: notes.com "Notes"')).toBe(
+      '<p><a href="https://notes.com" title="Notes" target="_blank" rel="noopener noreferrer">a</a> <a href="https://notes.com" title="Notes" target="_blank" rel="noopener noreferrer">X</a> [no]</p>',
+    );
+    expect(md('~a~ ~~b~~ ~~~c~~~ ~d~~ ~5 to ~6')).toBe('<p><del>a</del> <del>b</del> ~~~c~~~ ~d~~ ~5 to ~6</p>');
+    expect(md('me@a.co, <me@a.co>, https://a.b/w_(x)?y=1&z=2). www.a.co')).toMatch(/mailto:me@a\.co.*mailto:me@a\.co.*"https:\/\/a\.b\/w_\(x\)\?y=1&amp;z=2".*"https:\/\/www\.a\.co"/);
+    expect(md('[see https://a.b/x here](https://c.d)')).toContain('>see https://a.b/x here</a>');
+    expect(md('<b title="*x*">*y*</b>')).toBe('<p>&lt;b title=&quot;*x*&quot;&gt;<em>y</em>&lt;/b&gt;</p>');
   });
 
   it('writes a picture and finds the ones in a text', () => {

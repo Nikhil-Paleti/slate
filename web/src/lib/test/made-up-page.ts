@@ -12,7 +12,7 @@ function dice(seed: number) {
   };
 }
 
-const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '===', '<b>', 'é', '🙂', '2 * 3'];
+const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '===', '<b>', '<', '&amp;', '&', 'me@a.co', '"', 'é', '🙂', '2 * 3'];
 
 /** The same page for the same seed. */
 export function madeUp(seed: number): Node {
@@ -22,7 +22,7 @@ export function madeUp(seed: number): Node {
       const words = Array.from({ length: 1 + d(5) }, () => PIECES[d(PIECES.length)]!).join('');
       let on: Node['marks'] = [];
       for (const m of ['strong', 'em', 'strike', 'code'] as const) if (!d(5)) on = marks[m].create().addToSet(on);
-      if (!d(6)) on = marks.link.create({ href: d(2) ? 'https://a.b/c_d' : 'https://a.b/x(y)*z*' }).addToSet(on);
+      if (!d(6)) on = marks.link.create({ href: d(2) ? 'https://a.b/c_d' : 'https://a.b/x(y)*z*', title: d(3) ? '' : 'It is "so"' }).addToSet(on);
       return !d(9) ? nodes.picture.create({ file: 'f1', alt: 'A `gate` [x]' }, null, on.filter((m) => m.type !== marks.code)) : schema.text(words, on);
     });
   const para = () => nodes.paragraph.create(null, d(4) ? text() : [...text(), nodes.hard_break.create(), ...text()]);

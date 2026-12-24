@@ -11,6 +11,8 @@ export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
     paragraph: { content: 'inline*', group: 'block', parseDOM: [{ tag: 'p' }], toDOM: () => ['p', 0] },
+    /** [words]: https://… says where [words] go. It shows as it's written. */
+    definition: { content: 'text*', marks: '', group: 'block', parseDOM: [{ tag: 'p.definition', priority: 60 }], toDOM: () => ['p', { class: 'definition' }, 0] },
     heading: {
       attrs: { level: { default: 1, validate: 'number' } },
       content: '(text | picture)*',
@@ -108,10 +110,11 @@ export const schema = new Schema({
   // In the order they wrap each other.
   marks: {
     link: {
-      attrs: { href: { validate: 'string' } },
+      /** `title` shows on hover. `picture`: it's written as one, but on a site and not kept in slate. */
+      attrs: { href: { validate: 'string' }, title: { default: '', validate: 'string' }, picture: { default: false, validate: 'boolean' } },
       inclusive: false,
-      parseDOM: [{ tag: 'a[href]', getAttrs: (el) => (safeUrl(el.getAttribute('href')!) ? { href: safeUrl(el.getAttribute('href')!) } : false) }],
-      toDOM: (m) => ['a', { href: m.attrs.href as string, target: '_blank', rel: 'noopener noreferrer' }, 0],
+      parseDOM: [{ tag: 'a[href]', getAttrs: (el) => (safeUrl(el.getAttribute('href')!) ? { href: safeUrl(el.getAttribute('href')!), title: el.title } : false) }],
+      toDOM: (m) => ['a', { href: m.attrs.href as string, ...(m.attrs.title && { title: m.attrs.title as string }), target: '_blank', rel: 'noopener noreferrer' }, 0],
     },
     strong: {
       parseDOM: [
