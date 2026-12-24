@@ -140,4 +140,22 @@ describe('sidebar', () => {
     expect(status.textContent).toContain('Synced');
     unmount(comp);
   });
+
+  it('folds to its icons from its menu button, keeps the spaces for the wide menu, and remembers it', async () => {
+    const { ui, target, comp } = await setup();
+    const menu = () => target.querySelector<HTMLButtonElement>('.mica-sidebar-top button')!;
+    expect(menu().getAttribute('aria-label')).toBe('Collapse sidebar');
+    menu().click();
+    flushSync();
+    expect(ui.menuCollapsed).toBe(true);
+    expect(new Ui(localStorage).menuCollapsed).toBe(true);
+    expect(target.querySelector('.mica-sidebar')!.classList).toContain('collapsed');
+    expect(menu().getAttribute('aria-label')).toBe('Expand sidebar');
+    expect(target.querySelector('button[aria-label="New"]')).not.toBeNull();
+    expect(target.querySelector('.sync .mica-visually-hidden')).not.toBeNull();
+    ui.toggleMenu();
+    flushSync();
+    expect(target.querySelector('.mica-sidebar')!.classList).not.toContain('collapsed');
+    unmount(comp);
+  });
 });

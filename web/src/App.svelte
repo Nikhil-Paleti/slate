@@ -320,6 +320,13 @@
       e.preventDefault();
       return;
     }
+    // [ and ] hide the left menu and a task page's details, or show them again.
+    if (!phone.current && !ui.settings && (e.key === '[' || e.key === ']')) {
+      if (e.key === '[') ui.toggleMenu();
+      else ui.toggleDetails();
+      e.preventDefault();
+      return;
+    }
     if (covered && !ui.settings && (e.key === 'j' || e.key === 'k')) {
       step(e.key === 'j' ? 1 : -1, true);
       e.preventDefault();

@@ -68,6 +68,10 @@ interface Saved {
   calendarView?: CalendarView;
   calendarInbox?: boolean;
   calendarTracked?: boolean;
+  /** The left menu is folded to its icons, on this device. */
+  menuCollapsed?: boolean;
+  /** A task's page hides the details beside its text, on this device. */
+  detailsHidden?: boolean;
 }
 
 const TOPIC_VIEWS: readonly TopicView[] = ['list', 'board', 'canvas'];
@@ -174,6 +178,10 @@ export class Ui {
     else this.layout = view;
     this.save();
   }
+  /** The left menu is folded to its icons: [ or its menu button opens it out again. */
+  menuCollapsed = $state(false);
+  /** A task's page shows its text alone, without the details beside it: ] shows them again. */
+  detailsHidden = $state(false);
   /** Spaces whose topics show in the sidebar; every one starts folded. */
   unfolded = $state<string[]>([]);
   /** Spaces and topics whose description he hid from their page. */
@@ -345,6 +353,8 @@ export class Ui {
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
         if (typeof saved.calendarInbox === 'boolean') this.calendarInbox = saved.calendarInbox;
         if (typeof saved.calendarTracked === 'boolean') this.calendarTracked = saved.calendarTracked;
+        this.menuCollapsed = saved.menuCollapsed === true;
+        this.detailsHidden = saved.detailsHidden === true;
       }
     } catch {
       // Start fresh.
@@ -368,6 +378,8 @@ export class Ui {
       calendarView: this.calendarView,
       calendarInbox: this.calendarInbox,
       calendarTracked: this.calendarTracked,
+      menuCollapsed: this.menuCollapsed,
+      detailsHidden: this.detailsHidden,
     };
     this.storage?.setItem(KEY, JSON.stringify(saved));
   }
@@ -448,6 +460,18 @@ export class Ui {
     this.#uncover();
     this.page = 'notes';
     this.topic = null;
+    this.save();
+  }
+
+  /** Folds the left menu to its icons, or opens it out again. */
+  toggleMenu(): void {
+    this.menuCollapsed = !this.menuCollapsed;
+    this.save();
+  }
+
+  /** Hides the details beside a task's text on its page, or shows them again. */
+  toggleDetails(): void {
+    this.detailsHidden = !this.detailsHidden;
     this.save();
   }
 

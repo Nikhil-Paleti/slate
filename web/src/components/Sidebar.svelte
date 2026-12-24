@@ -25,8 +25,8 @@
   );
 </script>
 
-<Sidebar label="Sidebar">
-  {#snippet header()}
+<Sidebar label="Sidebar" bind:collapsed={() => ui.menuCollapsed, (folded) => ui.menuCollapsed !== folded && ui.toggleMenu()}>
+  {#snippet brand()}
     <div class="brand">
       <AppMark name="slate" bare decorative>
         {#snippet mark()}
@@ -39,13 +39,22 @@
       </AppMark>
       slate
     </div>
-    <div class="new">
+  {/snippet}
+
+  {#snippet header(folded)}
+    <div class="new" class:folded>
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}
-          <Button {...props as object}>
-            {#snippet icon()}<Icon name="plus" />{/snippet}
-            New
-          </Button>
+          {#if folded}
+            <Button {...props as object} label="New">
+              {#snippet icon()}<Icon name="plus" />{/snippet}
+            </Button>
+          {:else}
+            <Button {...props as object}>
+              {#snippet icon()}<Icon name="plus" />{/snippet}
+              New
+            </Button>
+          {/if}
         {/snippet}
       </Menu>
       <Button variant="ghost" label="Search" onclick={() => (ui.palette = true)}>
@@ -83,9 +92,10 @@
 
   <SpacesNav {screen} />
 
-  {#snippet footer()}
-    <div class="foot">
-      <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} />
+  {#snippet footer(folded)}
+    <!-- Folded, the menu is 56px wide: the buttons stack, and the sync words go to the dot's tooltip. -->
+    <div class="foot" class:folded>
+      <StatusDot class="sync" size="sm" live state={syncState.state} label={syncState.text} hideLabel={folded} />
       <Button variant="ghost" size="sm" label="Archive" aria-current={ui.at === 'archive' ? 'page' : undefined} onclick={() => ui.showArchive()}>
         {#snippet icon()}<Icon name="archive" filled={ui.at === 'archive'} />{/snippet}
       </Button>
@@ -108,13 +118,11 @@
     padding-left: var(--mica-space-4);
   }
 
-  /* The logo stands in the column of the icons below. */
+  /* The logo sits beside mica's menu button. */
   .brand {
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
-    height: var(--mica-space-12);
-    padding: 0 var(--mica-space-4);
     font: var(--mica-type-title-medium);
     letter-spacing: var(--mica-tracking-title-medium);
   }
@@ -125,7 +133,17 @@
     gap: var(--mica-space-2);
   }
 
-  .new > :global(:first-child) {
+  .new:not(.folded) > :global(:first-child) {
     flex: 1;
+  }
+
+  .new.folded,
+  .foot.folded {
+    flex-direction: column;
+  }
+
+  .foot.folded :global(.sync) {
+    flex: none;
+    padding-left: 0;
   }
 </style>
