@@ -52,8 +52,11 @@ impl Week {
                 hlc: hlc.to_string(),
             });
         }
-        let mut author = Author::user("Nikhil");
-        author.agent = (who != "me").then(|| who.to_owned());
+        let mut author = match who {
+            "slate" => Author::server(),
+            _ => Author::user("Nikhil"),
+        };
+        author.agent = (!matches!(who, "me" | "slate")).then(|| who.to_owned());
         let out = self.app.engine.push(author, "mac".into(), changes).await;
         for o in out.unwrap() {
             assert_eq!(serde_json::to_value(o).unwrap()["result"], "accepted");
@@ -274,6 +277,47 @@ async fn a_task_of_several_days_is_late_only_after_the_last() {
             ("moved", json!(2))
         ]
     );
+}
+
+#[tokio::test]
+async fn each_turn_of_a_repeating_task_is_a_plan_of_its_own() {
+    let mut w = Week::new().await;
+    let turn = |day: &str| json!({"do_on": day, "repeat_day": day});
+    for id in ["missed", "skipped", "done"] {
+        w.task(id, at(1, 12), turn("2026-05-04")).await;
+        w.set(
+            id,
+            at(1, 12),
+            json!({"repeats": {"every": "week", "days": [1, 5]}}),
+        )
+        .await;
+    }
+    // slate moved this one from Monday to Friday, and it was done then.
+    w.write("slate", at(8, 4), "task", "missed", turn("2026-05-08"))
+        .await;
+    w.set("missed", at(8, 20), json!({"status": "done"})).await;
+    // He left Monday's out, before it came.
+    w.set("skipped", at(3, 12), turn("2026-05-08")).await;
+    w.set("done", at(4, 20), json!({"status": "done"})).await;
+
+    let r = w.the_week().await;
+    // Missed: missed's Monday and skipped's Friday. done's next turn is
+    // Friday's too, and still open.
+    assert_eq!(
+        r["plans"],
+        json!({"from": "2026-05-04", "planned": 5, "kept": 2})
+    );
+    let mut slipped = titles(&r["slipped"]);
+    slipped.sort();
+    assert_eq!(slipped, ["done", "skipped"]);
+    // Neither the move nor the turn slate made is his doing.
+    let sum = |kind: &str| -> i64 {
+        let rows = r["hours"]["rows"].as_array().unwrap().iter();
+        rows.flat_map(|row| row["you"][kind].as_array().unwrap())
+            .filter_map(Value::as_i64)
+            .sum()
+    };
+    assert_eq!((sum("created"), sum("updated"), sum("finished")), (0, 0, 2));
 }
 
 #[tokio::test]

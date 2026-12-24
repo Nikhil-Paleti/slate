@@ -5,7 +5,7 @@
 //! kept if the task was done by the end of the day. So a task moved from
 //! Monday, on Monday, to Tuesday and done then is one plan missed and one
 //! kept. One that takes several days is one plan, for the last of them: it
-//! isn't late before that.
+//! isn't late before that. Each turn of a repeating task has plans of its own.
 
 use std::collections::HashMap;
 
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::Days;
 use super::work::{Work, day_of};
-use crate::activity::Replan;
+use crate::activity::{Day, Replan};
 
 /// A plan changed again this soon was a slip of the finger.
 const MEANT_MS: i64 = 5 * 60 * 1000;
@@ -29,6 +29,8 @@ struct Plan {
     day: Date,
     from: i64,
     until: i64,
+    /// Which turn of a repeating task it's for, counting up.
+    turn: usize,
 }
 
 /// The days a task was planned for, one after another. From before the
@@ -37,11 +39,13 @@ fn plans(w: &Work, moves: &[Replan]) -> Vec<Plan> {
     let day = |d: &Option<String>| d.as_deref().and_then(crate::habits::parse_date);
     let mut out: Vec<Plan> = Vec::new();
     let mut from = w.created_at;
-    let before = |last: bool, now: Option<Date>| {
-        let first = moves.iter().find(|m| m.last == last);
+    let before = |which: Day, now: Option<Date>| {
+        let first = moves.iter().find(|m| m.which == which);
         first.map_or(now, |m| day(&m.old))
     };
-    let (mut on, mut last) = (before(false, w.do_on), before(true, w.do_until));
+    let mut on = before(Day::First, w.do_on);
+    let mut last = before(Day::Last, w.do_until);
+    let mut turn = 0;
     let ends = moves.iter().map(|m| (m.at, Some(m)));
     for (until, next) in ends.chain([(i64::MAX, None)]) {
         // The last of its days; one before the first means nothing.
@@ -49,12 +53,21 @@ fn plans(w: &Work, moves: &[Replan]) -> Vec<Plan> {
         if let Some(day) = now.filter(|_| until - from >= MEANT_MS) {
             match out.last_mut().filter(|p| p.day == day) {
                 Some(p) => p.until = until,
-                None => out.push(Plan { day, from, until }),
+                None => out.push(Plan {
+                    day,
+                    from,
+                    until,
+                    turn,
+                }),
             }
         }
         from = until;
         if let Some(m) = next {
-            *(if m.last { &mut last } else { &mut on }) = day(&m.new);
+            match m.which {
+                Day::First => on = day(&m.new),
+                Day::Last => last = day(&m.new),
+                Day::Turn => turn += usize::from(m.old.is_some() && m.new.is_some()),
+            }
         }
     }
     out
@@ -118,7 +131,9 @@ impl<'a> Plans<'a> {
             if w.done_at().is_some_and(|at| at < days.start) {
                 continue;
             }
-            let then: Vec<&Plan> = plans.iter().filter(|p| p.from < days.end).collect();
+            let then = plans.iter().filter(|p| p.from < days.end);
+            let turn = then.clone().next_back().map_or(0, |p| p.turn);
+            let then: Vec<&Plan> = then.filter(|p| p.turn == turn).collect();
             let (Some(first), Some(last)) = (then.first(), then.last()) else {
                 continue;
             };

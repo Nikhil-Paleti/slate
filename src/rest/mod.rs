@@ -255,6 +255,10 @@ fn set_in(
         return Err(not_found(entity).into());
     }
     let mut body = body;
+    let skip = match entity {
+        Entity::Task => body.remove("skip"),
+        _ => None,
+    };
     let spaces = match body.remove("spaces") {
         Some(given) if holds_spaces(entity) => {
             one_of(body.contains_key("space_id"))?;
@@ -311,6 +315,11 @@ fn set_in(
     }
     if let Some(status) = status {
         w.set(entity, id, "status", status)?;
+    }
+    match skip {
+        None | Some(Value::Bool(false)) => {}
+        Some(Value::Bool(true)) => crate::repeats::skip(w, id)?,
+        Some(_) => return Err(ApiError::BadRequest("skip must be true or false".into()).into()),
     }
     if topic_space {
         space_items::needs_space(w.tx(), id)?;

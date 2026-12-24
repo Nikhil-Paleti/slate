@@ -56,7 +56,10 @@ pub fn events<'a>(
         }
     };
     for w in work.values() {
-        push(w.created_at, 0, w.made_by.as_deref());
+        // The next turn of a repeating task is slate's doing.
+        if !crate::repeats::made(&w.id) {
+            push(w.created_at, 0, w.made_by.as_deref());
+        }
         if let Some(at) = w.done_at() {
             push(at, 2, w.set_by.as_deref());
         }
