@@ -181,6 +181,7 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("using {} for files", dir.display()))?;
     tracing::info!(path = %dir.display(), "files ready");
     tokio::spawn(slate::archive::keep_sweeping(engine.clone()));
+    tokio::spawn(slate::repeats::keep_moving(engine.clone()));
     tokio::spawn(files.clone().keep_sweeping(engine.clone()));
     let mut app = slate::app(engine.clone(), auth).layer(axum::Extension(files));
     if let Some(url) = args.sign_out_url {

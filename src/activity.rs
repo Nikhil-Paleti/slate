@@ -19,9 +19,13 @@ use crate::hlc::Hlc;
 /// it takes several.
 const PLANNED: [&str; 2] = ["do_on", "do_until"];
 
+/// The date a turn of a repeating task stands for: another one is another
+/// turn, with plans of its own.
+const TURN: &str = "repeat_day";
+
 /// The fields whose values are kept, before and after: every change of
 /// these has its row.
-const KEPT: [&str; 3] = [PLANNED[0], PLANNED[1], "status"];
+const KEPT: [&str; 4] = [PLANNED[0], PLANNED[1], "status", TURN];
 
 /// What's set this soon after a task is made is part of making it.
 const MAKING_MS: i64 = 1000;
@@ -32,7 +36,7 @@ const ONE_UPDATE_MS: i64 = 5 * 60 * 1000;
 
 /// Keeps a change to a task's own field, with values as JSON text and `old`
 /// None if it was never set. Its order in a list isn't kept, since one drag
-/// can change that for many tasks, nor which turn of a repeat it is.
+/// can change that for many tasks.
 pub fn record(
     tx: &Transaction<'_>,
     task: &str,
@@ -43,7 +47,7 @@ pub fn record(
 ) -> rusqlite::Result<()> {
     if matches!(
         field,
-        "position" | "short_id" | "old_id" | "deleted" | "repeat_day" | "missed_on"
+        "position" | "short_id" | "old_id" | "deleted" | "missed_on"
     ) {
         return Ok(());
     }
@@ -74,10 +78,16 @@ fn add(
     at: i64,
     author: &Author,
 ) -> rusqlite::Result<()> {
-    // What slate does by itself is nobody's activity.
-    if author.user == SERVER_NODE {
+    // What slate does by itself is nobody's activity, but moving a missed
+    // turn to its next date ends a plan.
+    let slate = author.user == SERVER_NODE;
+    if slate && !PLANNED.contains(&field) && field != TURN {
         return Ok(());
     }
+    let agent = match slate {
+        true => Some(SERVER_NODE),
+        false => author.agent.as_deref(),
+    };
     let making: bool = tx
         .prepare_cached(
             "SELECT NOT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND ?2 - created_at > ?3)",
@@ -93,9 +103,7 @@ fn add(
                     WHERE at BETWEEN ?1 - ?2 AND ?1 + ?2
                       AND task_id = ?3 AND field = ?4 AND agent IS ?5)",
             )?
-            .query_row(params![at, ONE_UPDATE_MS, task, field, author.agent], |r| {
-                r.get(0)
-            })?;
+            .query_row(params![at, ONE_UPDATE_MS, task, field, agent], |r| r.get(0))?;
         if same {
             return Ok(());
         }
@@ -110,7 +118,7 @@ fn add(
         field,
         values.map(|v| v.0),
         values.map(|v| v.1),
-        author.agent
+        agent
     ])?;
     Ok(())
 }
@@ -129,14 +137,16 @@ pub struct Update {
 }
 
 /// The updates in `[from, to)`, oldest first: changes to a task close
-/// together count once, at the first. Finishing one isn't an update.
+/// together count once, at the first. Finishing one isn't an update, and
+/// neither is what slate moved.
 pub fn updates(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Update>> {
     let mut stmt = c.prepare(
         "SELECT task_id, at, agent FROM task_activity
          WHERE at >= ?1 AND at < ?2 AND NOT (field = 'status' AND value = '\"done\"')
+           AND agent IS NOT ?3
          ORDER BY at, id",
     )?;
-    let mut rows = stmt.query([from, to])?;
+    let mut rows = stmt.query(params![from, to, SERVER_NODE])?;
     let mut last: HashMap<(String, Option<String>), i64> = HashMap::new();
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
@@ -149,13 +159,22 @@ pub fn updates(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Vec<Updat
     Ok(out)
 }
 
-/// A task's planned day changing, or the last of several: days are
-/// YYYY-MM-DD, or None for no day.
+/// Which of a task's days changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Day {
+    /// The one it's planned for, or the first of several.
+    First,
+    /// The last of several.
+    Last,
+    /// The date its turn stands for: it's another turn from here on.
+    Turn,
+}
+
+/// A task's planned day changing: days are YYYY-MM-DD, or None for no day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replan {
     pub at: i64,
-    /// Whether it's the last day (`do_until`) and not the first.
-    pub last: bool,
+    pub which: Day,
     pub old: Option<String>,
     pub new: Option<String>,
 }
@@ -164,15 +183,19 @@ pub struct Replan {
 pub fn replans(c: &Connection, from: i64) -> rusqlite::Result<HashMap<String, Vec<Replan>>> {
     let day = |json: Option<String>| json.and_then(|j| serde_json::from_str(&j).ok().flatten());
     let mut stmt = c.prepare(
-        "SELECT task_id, at, field = ?3, old, value FROM task_activity
-         WHERE at >= ?1 AND field IN (?2, ?3) ORDER BY at, id",
+        "SELECT task_id, at, field, old, value FROM task_activity
+         WHERE at >= ?1 AND field IN (?2, ?3, ?4) ORDER BY at, id",
     )?;
-    let mut rows = stmt.query(params![from, PLANNED[0], PLANNED[1]])?;
+    let mut rows = stmt.query(params![from, PLANNED[0], PLANNED[1], TURN])?;
     let mut out: HashMap<String, Vec<Replan>> = HashMap::new();
     while let Some(r) = rows.next()? {
         out.entry(r.get(0)?).or_default().push(Replan {
             at: r.get(1)?,
-            last: r.get(2)?,
+            which: match r.get::<_, String>(2)?.as_str() {
+                "do_on" => Day::First,
+                "do_until" => Day::Last,
+                _ => Day::Turn,
+            },
             old: day(r.get(3)?),
             new: day(r.get(4)?),
         });

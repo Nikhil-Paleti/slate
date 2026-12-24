@@ -45,6 +45,12 @@ note is a task with no status.
   is archived. Reopening that one takes the next away again; if the next was
   changed by then, both stay and the reopened one stops repeating. Canceling,
   archiving or deleting one makes no next.
+  When the next date comes and a turn is still open, the server moves the
+  same task on to it, with its checklist unticked and `missed_on` set, when
+  it starts, every hour and when the day ends at 4 AM. A tick from before
+  that, sent late by a device that was offline, finishes the turn of its own
+  time. `{"skip": true}` in a PATCH leaves a turn out. In a review each turn
+  is a plan of its own, so a missed one counts as missed.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.
 - **Notes**: a task with no status, for a link, idea or reference. It

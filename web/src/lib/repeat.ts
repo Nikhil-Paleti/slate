@@ -107,6 +107,8 @@ export function skipTurn(r: Replica, t: Task): (() => void) | null {
   if (!day) return null;
   return r.withUndo(() => {
     for (const k of itemsOf(r.checkitems.values(), t.id)) if (k.done) r.edit('checkitem', k.id, { done: false });
-    r.edit('task', t.id, { ...startOn(t, day), repeat_day: day, missed_on: null, ...(t.status === 'in_progress' ? { status: 'todo' as const } : {}) });
+    const from = t.repeat_day ?? t.do_on;
+    const due = t.due && from ? { due: addDays(day, daysBetween(from, t.due)) } : {};
+    r.edit('task', t.id, { ...startOn(t, day), ...due, repeat_day: day, missed_on: null, ...(t.status === 'in_progress' ? { status: 'todo' as const } : {}) });
   });
 }
