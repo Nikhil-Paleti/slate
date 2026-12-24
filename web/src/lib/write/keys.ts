@@ -167,6 +167,20 @@ const tab =
     return true;
   };
 
+/** From the text of a callout to its kind, open to pick another. */
+const toKind: Command = (state, dispatch, view) => {
+  const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    if (!$from.node(d).attrs.callout) continue;
+    if (!dispatch) return true;
+    const kind = (view?.nodeDOM($from.before(d)) as HTMLElement | null)?.querySelector<HTMLElement>(':scope > .callout-title button');
+    kind?.focus();
+    kind?.click();
+    return true;
+  }
+  return false;
+};
+
 const lineBreak: Command = (state, dispatch) => {
   const { $from } = state.selection;
   if ($from.parent.type.spec.code) dispatch?.(state.tr.insertText('\n').scrollIntoView());
@@ -199,7 +213,7 @@ export function typing({ leave, openLink }: { leave: () => void; openLink: (href
       Enter: enter,
       Backspace: chainCommands(undoInputRule, backspace),
       Tab: tab(1),
-      'Shift-Tab': tab(-1),
+      'Shift-Tab': chainCommands(tab(-1), toKind),
       'Shift-Enter': lineBreak,
       ArrowDown: pastCode,
       'Mod-Enter': (state, dispatch) => {
