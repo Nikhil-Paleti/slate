@@ -60,8 +60,8 @@ pub const TOOLS: &[Tool] = &[
         description: "Searches tasks. By default returns open tasks (backlog, todo, in progress) \
         most urgent first, 50 at most; `more` says if there were more. \
         Filter by status, title words, topic, space, label, priority, due date, planned day or what it's related to, \
-        or ask for no_space (tasks in no topic and no space), needs_plan (no estimate or no day) or blocked \
-        (another open task is in the way; blocked_by on a task names those). \
+        or ask for no_space (tasks in no topic and no space), needs_plan (no estimate or no day) blocked \
+        (another open task is in the way; blocked_by on a task names those) or repeating. \
         Notes stay out unless kind asks for them, and notes_left_out says how many would fit. \
         Use it to answer \"what's on my plate\" and to check a task doesn't already exist \
         before creating one. Results are short; call get_task for the description.",
@@ -105,7 +105,7 @@ pub const TOOLS: &[Tool] = &[
         description: "Creates a task and returns it in full with its new short id. A \
         task needs a title, an estimate (how long it should take, like 45m or 1h30) and do_on \
         (the day to do it); ask the owner for the last two when you don't know them. One that takes \
-        several days has do_until too, the last of them. Something that \
+        several days has do_until too, the last of them, and one to do over and over has repeats. Something that \
         isn't to be done yet is a note: status none, which needs neither. Put it in a topic or in spaces when you know where it \
         belongs. Status defaults to todo, priority to none. If an open \
         task has nearly the same title it refuses and names that task (pass \
@@ -126,11 +126,12 @@ pub const TOOLS: &[Tool] = &[
         title: "Update a task",
         description: "Changes a task by its short id: title, description, kind (task or note), \
         status, priority, estimate, due date, do_on (the day to work on it), do_until (the last day, when it takes several) and do_at (its time \
-        that day), topic, spaces (replace with spaces, or add_spaces / remove_spaces), what it's related_to and blocked_by, labels (replace with labels, or add_labels / \
+        that day), repeats (how it comes back) and skip (leaves this turn of it out), topic, spaces (replace with spaces, or add_spaces / remove_spaces), what it's related_to and blocked_by, labels (replace with labels, or add_labels / \
         remove_labels; new_labels makes missing ones), and its checklist \
         (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
-        estimate, due, do_on, do_until, do_at, topic or spaces. Mark work \
-        finished with status done, dropped with canceled. A task that moves to todo or in_progress, and a note that gets a status, need an \
+        estimate, due, do_on, do_until, do_at, repeats, topic or spaces. Mark work \
+        finished with status done, dropped with canceled: a repeating task that's done is archived and \
+        comes back as a new one on its next_on, and one that's canceled doesn't come back. A task that moves to todo or in_progress, and a note that gets a status, need an \
         estimate and a do_on day, already there or sent in the same call; an open task that has \
         both keeps both. Status none makes it a note, and keeps them for later. archived true archives it (it leaves lists \
         but stays searchable), false brings it back. Returns the task in full as it now is, so no get_task is needed.",

@@ -49,7 +49,8 @@ note is a task with no status.
   same task on to it, with its checklist unticked and `missed_on` set, when
   it starts, every hour and when the day ends at 4 AM. A tick from before
   that, sent late by a device that was offline, finishes the turn of its own
-  time. `{"skip": true}` in a PATCH leaves a turn out. In a review each turn
+  time. `{"skip": true}` in a PATCH leaves a turn out, and
+  `?repeating=true` lists what repeats. In a review each turn
   is a plan of its own, so a missed one counts as missed.
   A task's home is a topic (`topic_id`), a space (`space_id`, only when it
   has no topic), or neither.

@@ -27,12 +27,28 @@ fn task_fields() -> Map<String, Value> {
         "do_on": { "type": ["string", "null"], "description": "YYYY-MM-DD: the day to work on it, apart from when it's due. A task needs one. null clears it." },
         "do_until": { "type": ["string", "null"], "description": "YYYY-MM-DD: the last day to work on it, for a task that takes several, with do_on the first. It shows on each day, weekends too, and is late only after this one; its estimate is for all of them. Changing do_on alone moves this along. null makes it a task of one day." },
         "do_at": { "type": ["string", "null"], "description": "24-hour HH:MM: the time to work on it on its do_on day, or on each of its days; its estimate is how long. Needs a do_on: send one with it unless the task has one. Clearing do_on clears it too. null clears it." },
+        "repeats": repeats_schema(),
         "topic": { "type": ["string", "null"], "description": "Topic name or id, or null for none." },
         "spaces": super::spaces::spaces_schema("the spaces to put this task or note in, replacing the ones it was put in before. null or [] for none. In a topic it's in the topic's spaces already, so name only others.")
     });
     let mut props = props.as_object().cloned().unwrap_or_default();
     props.extend(super::links::props());
     props
+}
+
+fn repeats_schema() -> Value {
+    json!({
+        "type": ["object", "null"],
+        "description": "How it comes back, for something done over and over, like bills or the trash. {\"every\": \"week\", \"days\": [2, 5]} is every Tuesday and Friday (Monday is 1, Sunday 7; all seven for every day). {\"every\": \"month\", \"day\": 31} is that day of each month, or the last day of a shorter one. {\"every\": \"year\", \"month\": 4, \"day\": 15} is that date. Its do_on moves to the first of those dates from there on. Once it's done, slate makes the next one, on next_on. null stops it.",
+        "properties": {
+            "every": { "type": "string", "enum": ["week", "month", "year"] },
+            "days": { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 7 } },
+            "month": { "type": "integer", "minimum": 1, "maximum": 12 },
+            "day": { "type": "integer", "minimum": 1, "maximum": 31 }
+        },
+        "required": ["every"],
+        "additionalProperties": false
+    })
 }
 
 pub fn create_task_schema() -> Value {
@@ -64,6 +80,7 @@ pub fn update_task_schema() -> Value {
         json!({ "type": "string", "description": "Short id, e.g. 7k3m9x2q." }),
     );
     props.insert("archived".into(), json!({ "type": "boolean", "description": "true archives it: it leaves lists, the board and get_context but stays editable, searchable and counted. false brings it back. Setting an archived task back to an open status brings it back too." }));
+    props.insert("skip".into(), json!({ "type": "boolean", "description": "true leaves this turn of a repeating task out: it moves to its next date, with its checklist unticked." }));
     props.insert("add_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to add, keeping the others." }));
     props.insert("remove_labels".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Label names to take off." }));
     props.insert("add_spaces".into(), json!({ "type": "array", "items": { "type": "string" }, "description": "Space names to put it in as well, keeping the others." }));
@@ -150,6 +167,12 @@ fn fields(names: &Names, args: &Value, current_labels: Vec<String>) -> Result<Fi
     }
     if let Some(at) = args.get("do_at") {
         f.insert("do_at".into(), at.clone());
+    }
+    if let Some(rule) = args.get("repeats") {
+        f.insert("repeats".into(), rule.clone());
+    }
+    if args["skip"] == true {
+        f.insert("skip".into(), true.into());
     }
     let estimate = match (args.get("estimate"), args.get("estimate_minutes")) {
         (Some(_), Some(_)) => {
@@ -1104,5 +1127,56 @@ mod tests {
                 .unwrap()
                 .contains("read-only")
         );
+    }
+
+    #[tokio::test]
+    async fn a_task_repeats_is_skipped_and_comes_back() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let new = json!({"title": "Take the trash out", "estimate": 10, "do_on": "2099-12-24",
+                         "repeats": {"every": "week", "days": [2]}});
+        let t = tool(&app, "create_task", new).await;
+        let id = t["id"].as_str().unwrap();
+        // The first Tuesday from there on.
+        assert_eq!(
+            (&t["do_on"], &t["next_on"]),
+            (&json!("2099-12-29"), &json!("2100-01-05"))
+        );
+        assert_eq!(t["repeats"], json!({"every": "week", "days": [2]}));
+
+        let t = tool(&app, "update_task", json!({"id": id, "skip": true})).await;
+        assert_eq!(t["do_on"], "2100-01-05");
+        let monthly = json!({"id": id, "repeats": {"every": "month", "day": 5}});
+        let t = tool(&app, "update_task", monthly).await;
+        assert_eq!(t["next_on"], "2100-02-05");
+
+        let listed = tool(&app, "list_tasks", json!({"repeating": true})).await;
+        assert_eq!(listed["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(listed["tasks"][0]["next_on"], "2100-02-05");
+        let rest = tool(&app, "list_tasks", json!({"repeating": false})).await;
+        assert!(
+            rest["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["id"] != id)
+        );
+
+        // Done, it says when it's back, and the next one is there.
+        let t = tool(&app, "update_task", json!({"id": id, "status": "done"})).await;
+        assert_eq!(
+            (&t["archived"], &t["next_on"]),
+            (&json!(true), &json!("2100-02-05"))
+        );
+        let listed = tool(&app, "list_tasks", json!({"repeating": true})).await;
+        assert_eq!(listed["tasks"][0]["do_on"], "2100-02-05");
+        let next = listed["tasks"][0]["id"].as_str().unwrap();
+        assert_ne!(next, id);
+        let t = tool(&app, "update_task", json!({"id": next, "repeats": null})).await;
+        assert!(t.get("repeats").is_none() && t.get("next_on").is_none());
+        let err = tool_error(&app, "update_task", json!({"id": next, "skip": true})).await;
+        assert!(err.contains("repeats"), "{err}");
+        let bad = json!({"id": next, "repeats": {"every": "month", "day": 40}});
+        tool_error(&app, "update_task", bad).await;
     }
 }

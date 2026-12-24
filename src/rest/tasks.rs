@@ -131,6 +131,8 @@ pub struct ListQuery {
     /// `true` for open work with an open task in its way, `false` for
     /// everything else.
     pub blocked: Option<bool>,
+    /// `true` for open work that repeats, `false` for everything else.
+    pub repeating: Option<bool>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
     /// Due on or after this date (YYYY-MM-DD).
@@ -261,6 +263,13 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
             " AND {} = {}",
             crate::links::blocked_sql("i"),
             i64::from(blocked)
+        ));
+    }
+    if let Some(repeating) = q.repeating {
+        sql.push_str(&format!(
+            " AND (i.repeats IS NOT NULL
+                   AND coalesce(i.status IN ('backlog', 'todo', 'in_progress'), 0)) = {}",
+            i64::from(repeating)
         ));
     }
     // Date ranges: each bound keeps tasks that have that date, within it. A
