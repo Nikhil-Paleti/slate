@@ -361,7 +361,7 @@ pub fn place_new_near(
         Value::String(kind) if LINK_KINDS.contains(&kind.as_str()) => {
             crate::links::save_in(w, &id_of(&n), task, kind)?;
         }
-        _ => return Err(ToolError("link is blocks, relates or source".into())),
+        _ => return Err(ToolError("link is blocks or relates".into())),
     }
     Ok(())
 }
@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(
             out["links"],
             json!([
-                {"from": "00000004", "kind": "source", "to": "00000001"},
+                {"from": "00000004", "kind": "relates", "to": "00000001"},
                 {"from": "00000001", "kind": "blocks", "to": "00000003", "off_canvas": true}
             ])
         );
@@ -1083,7 +1083,7 @@ mod tests {
         assert_eq!(out["cards"].as_array().unwrap().len(), 4, "{out}");
         assert_eq!(
             out["links"],
-            json!([{"from": "00000004", "kind": "source", "to": "00000005"}])
+            json!([{"from": "00000004", "kind": "relates", "to": "00000005"}])
         );
     }
 
@@ -1240,12 +1240,12 @@ mod tests {
             &app,
             "create_task",
             json!({"title": "Borrowing rules", "kind": "note", "spaces": ["Rust"],
-                   "near": "00000004", "link": "source"}),
+                   "near": "00000004", "link": "relates"}),
         )
         .await;
         assert_eq!(
             next["links"],
-            json!([{"role": "came_from", "task": "00000004", "title": "Ownership chapter"}])
+            json!([{"role": "relates", "task": "00000004", "title": "Ownership chapter"}])
         );
         let out = tool(&app, "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(
@@ -1257,7 +1257,7 @@ mod tests {
         );
         assert_eq!(
             out["links"],
-            json!([{"from": "00000004", "kind": "source", "to": "00000005"}])
+            json!([{"from": "00000004", "kind": "relates", "to": "00000005"}])
         );
         assert_eq!(rects(&app).await.len(), 2);
 

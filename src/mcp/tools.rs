@@ -73,7 +73,7 @@ pub const TOOLS: &[Tool] = &[
         title: "Show a task",
         description: "Shows one task in full by its short id (e.g. 7k3m9x2q): description (markdown), \
         labels, topic, spaces (the main one first), due date, parent, subtasks, checklist (numbered from 1), links \
-        to other tasks (blocks, blocked_by, relates, source_of, came_from), its time entries, and the canvases \
+        to other tasks (blocks, blocked_by, relates), its time entries, and the canvases \
         it sits on, with the frame it's in on each.",
         schema: read::get_task_schema,
         writes: false,
@@ -266,9 +266,9 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "link_tasks",
         title: "Link two tasks",
-        description: "Links two tasks or notes by short id: blocks (from blocks to), relates, \
-        or source (from is where to came from, like a paper's note and the task it led to). \
-        Linking them again changes nothing. get_task shows a task's links.",
+        description: "Connects two tasks or notes by short id: blocks (from blocks to) or relates. \
+        Two tasks have one connection, so this takes the place of the one they had. \
+        get_task shows what a task is connected to.",
         schema: links::link_tasks_schema,
         writes: true,
         destructive: false,
@@ -276,8 +276,8 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "unlink_tasks",
         title: "Unlink two tasks",
-        description: "Removes the links between two tasks, either way round, or only those \
-        of one kind.",
+        description: "Removes the connection between two tasks, either way round, or only if \
+        it's of one kind.",
         schema: links::unlink_tasks_schema,
         writes: true,
         destructive: true,

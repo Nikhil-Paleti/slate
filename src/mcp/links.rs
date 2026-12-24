@@ -7,7 +7,7 @@ use super::tools::{Ctx, ToolError, ToolResult};
 use super::write::{in_write, show};
 use crate::engine::LocalWriter;
 use crate::links;
-use crate::model::{Entity, LINK_KINDS};
+use crate::model::{LINK_KINDS, RELATIONS};
 
 fn ends_schema(kind_required: bool) -> Value {
     let mut required = vec!["from", "to"];
@@ -21,8 +21,8 @@ fn ends_schema(kind_required: bool) -> Value {
             "to": { "type": "string", "description": "The second task's short id, e.g. 7k3m9x2q." },
             "kind": {
                 "type": "string",
-                "enum": LINK_KINDS,
-                "description": "blocks: from blocks to. relates: the two relate (either way round is the same link). source: from is where to came from, like a paper's note and the task it led to."
+                "enum": RELATIONS,
+                "description": "blocks: from blocks to. relates: the two are related, either way round."
             }
         },
         "required": required,
@@ -60,19 +60,19 @@ fn ends(w: &LocalWriter<'_>, args: &Value) -> Result<(String, String), ToolError
     Ok((find("from")?, find("to")?))
 }
 
+/// The kind an agent named. One that learned `source` before still can.
 fn kind(args: &Value) -> Result<Option<&str>, ToolError> {
     match &args["kind"] {
         Value::Null => Ok(None),
         Value::String(k) if LINK_KINDS.contains(&k.as_str()) => Ok(Some(k)),
-        _ => Err(ToolError("kind is blocks, relates or source".into())),
+        _ => Err(ToolError("kind is blocks or relates".into())),
     }
 }
 
-/// `link_tasks` inside an open write: the first task's id. The same link
-/// made twice is one link, with the id [`links::link_id`] gives it.
+/// `link_tasks` inside an open write: the first task's id.
 pub fn link_tasks_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, ToolError> {
-    let kind = kind(args)?
-        .ok_or_else(|| ToolError("kind is required: blocks, relates or source".into()))?;
+    let kind =
+        kind(args)?.ok_or_else(|| ToolError("kind is required: blocks or relates".into()))?;
     let (from, to) = ends(w, args)?;
     if from == to {
         return Err(ToolError("a link joins two different tasks".into()));
@@ -81,21 +81,12 @@ pub fn link_tasks_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, To
     Ok(from)
 }
 
-/// `unlink_tasks` inside an open write: the first task's id. Removes every
-/// link between the two, either way round, or only those of `kind`.
+/// `unlink_tasks` inside an open write: the first task's id.
 pub fn unlink_tasks_in(w: &mut LocalWriter<'_>, args: &Value) -> Result<String, ToolError> {
     let only = kind(args)?;
     let (from, to) = ends(w, args)?;
-    let gone: Vec<String> = links::of_task(w.tx(), &from)?
-        .into_iter()
-        .filter(|l| l["task"]["id"] == to.as_str() && only.is_none_or(|k| l["kind"] == k))
-        .filter_map(|l| l["id"].as_str().map(str::to_owned))
-        .collect();
-    if gone.is_empty() {
+    if !links::remove_in(w, &from, &to, only)? {
         return Err(ToolError("those two tasks aren't linked".into()));
-    }
-    for id in gone {
-        w.set(Entity::Link, &id, "deleted", json!(true))?;
     }
     Ok(from)
 }
@@ -191,6 +182,6 @@ mod tests {
         )
         .await;
         let shown = out.to_string();
-        assert!(shown.contains("source_of"), "{shown}");
+        assert!(shown.contains("\"relates\""), "{shown}");
     }
 }

@@ -116,7 +116,11 @@ describe('canvas', () => {
     r.edit('link', 'l1', { from_id: 'a', to_id: 'b', kind: 'relates' });
     r.edit('link', 'l2', { from_id: 'a', to_id: 'e', kind: 'blocks' });
     r.edit('link', 'l3', { from_id: 'b', to_id: 'a', kind: 'source', deleted: true });
-    expect(linksOn(r, cardsOn(r, 'canvas_p')).map((l) => l.id)).toEqual(['l1']);
+    const lines = () => linksOn(r, cardsOn(r, 'canvas_p')).map((l) => l.id);
+    expect(lines()).toEqual(['l1']);
+    // Two cards have one line, and blocking wins.
+    r.edit('link', 'l4', { from_id: 'b', to_id: 'a', kind: 'blocks' });
+    expect(lines()).toEqual(['l4']);
   });
 
   it('lists all the work homed here, done too, each subtask after its parent', () => {
@@ -283,15 +287,15 @@ describe('links off the canvas', () => {
   it('counts linked work that isn’t here once each, archived too, but nothing deleted', () => {
     const r = replica();
     placeHomed(r, home);
-    const off = () => Object.fromEntries([...linksOff(r, cardsOn(r, 'canvas_p'))].map(([id, l]) => [id, l.map((x) => [x.other.id, x.roles])]));
+    const off = () => Object.fromEntries([...linksOff(r, cardsOn(r, 'canvas_p'))].map(([id, l]) => [id, l.map((x) => [x.other.id, x.role])]));
     addLink(r, 'a', 'b', 'relates');
     expect(off()).toEqual({});
     r.edit('task', 'f', { topic_id: 'q', title: 'Also elsewhere', status: 'todo' });
     addLink(r, 'a', 'e', 'blocks');
-    addLink(r, 'e', 'a', 'relates');
+    r.edit('link', 'x', { from_id: 'e', to_id: 'a', kind: 'relates' });
     addLink(r, 'b', 'f', 'blocked_by');
     addLink(r, 'e', 'f', 'relates');
-    expect(off()).toEqual({ a: [['e', ['blocks', 'relates']]], b: [['f', ['blocked_by']]] });
+    expect(off()).toEqual({ a: [['e', 'blocks']], b: [['f', 'blocked_by']] });
     archiveTask(r, r.tasks.get('f')!);
     expect(off().b).toHaveLength(1);
     r.edit('task', 'f', { deleted: true });

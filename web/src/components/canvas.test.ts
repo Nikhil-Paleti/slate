@@ -251,10 +251,10 @@ describe('canvas layout', () => {
     const links = linksOf(r.links.values(), r.tasks, 'a');
     expect(links.map((l) => [l.role, l.other.id])).toEqual([['relates', 'b']]);
     expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(1);
-    expect(target.querySelector('.mica-canvas-connector.relates')?.textContent).toContain('relates');
+    expect(target.querySelector('.mica-canvas-connector.relates')).not.toBeNull();
 
     // The new line is picked; Delete removes the link, and Undo brings it back.
-    expect(ui.selected).not.toBe(links[0]!.link.id);
+    expect(ui.selected).not.toBe(links[0]!.links[0]!.id);
     target.querySelector('.mica-canvas-surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     flushSync();
     expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);

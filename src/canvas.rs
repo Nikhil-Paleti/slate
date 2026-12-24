@@ -730,7 +730,7 @@ pub fn outline(
             if !seen_links.insert(id) {
                 continue;
             }
-            let outgoing = l["role"] != "blocked_by" && l["role"] != "came_from";
+            let outgoing = l["role"] != "blocked_by";
             let (from, to) = if outgoing {
                 (json!(cards[task].key), l["task"]["short_id"].clone())
             } else {

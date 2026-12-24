@@ -95,11 +95,13 @@ note is a task with no status.
 - **Checklist items**: on a task (`task_id`), with `text`, `done` and a
   `position` for their order. Any task can hold a checklist, like a
   shopping list.
-- **Links**: between two tasks (notes too): `from_id`, `to_id` and a
-  `kind`: `blocks` (the first blocks the second), `relates`, or `source`
-  (the first is where the second came from, like a paper's note and the
-  task it led to). A link belongs to its tasks, not to a view, and a link
-  can't join a task to itself. Lists leave out a link whose task is deleted.
+- **Links**: how two tasks (notes too) are connected: `from_id`, `to_id` and
+  a `kind`, `blocks` (the first blocks the second) or `relates`. Two tasks
+  have one connection: making one takes the place of the other, and where
+  devices that were apart left both, `blocks` wins. `source` (the first led
+  to the second) is a kind from before: its rows stay, and read as
+  `relates`. A link belongs to its tasks, not to a view, and can't join a
+  task to itself. Lists leave out a link whose task is deleted.
   A link's id is `link_` and a hash of `<from>|<to>|<kind>` (two 64-bit
   FNV-1a passes, bases `cbf29ce484222325` and `6c62272e07bb0142`, in hex;
   `relates` puts its two ids in sorted order), so the same link made on two
@@ -214,8 +216,7 @@ Tasks come with `checklist` (`total`, `done`) and `subtasks` counts,
 and `time`: `own_ms` on the task itself and `total_ms` with its subtasks. `GET` one task adds its `children`,
 its `checklist_items` in order, its `time_entries`, newest first, and
 its `links`, each with its `role` from this task's side (`blocks`,
-`blocked_by`, `relates`, `source_of`, `came_from`) and the `task` at the
-other end.
+`blocked_by` or `relates`) and the `task` at the other end.
 They show their `short_id`, and `old_id` when there is one.
 Topics, tasks and notes come with `spaces`, the ids of every space they're
 in, the main one first, and take the same list in `POST` and `PATCH` (or
