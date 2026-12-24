@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addLink, linkId, linksOf, removeLink } from './links';
+import { addLink, linkId, linksOf, removeLinks } from './links';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { Api } from './api';
@@ -29,10 +29,35 @@ describe('links', () => {
     expect(fromSand.map((l) => [l.role, l.other.title])).toEqual([['blocks', 'Paint the doors']]);
     expect(linksOf(r.links.values(), r.tasks, paint)[0]!.role).toBe('blocked_by');
 
-    removeLink(r, r.links.get(id!)!);
+    const undo = removeLinks(r, fromSand[0]!.links);
     expect(linksOf(r.links.values(), r.tasks, sand)).toEqual([]);
+    undo();
+    expect(linksOf(r.links.values(), r.tasks, sand)).toHaveLength(1);
+    removeLinks(r, fromSand[0]!.links);
     expect(addLink(r, sand, paint, 'blocks')).toBe(id);
     expect(r.links.get(id!)?.deleted).toBe(false);
+  });
+
+  it('gives two tasks one connection', () => {
+    const r = new Replica(new MemoryStore(), 'web-test0001');
+    r.edit('task', 'a', { title: 'A', status: 'todo' });
+    r.edit('task', 'b', { title: 'B', status: 'todo' });
+    const shown = () => linksOf(r.links.values(), r.tasks, 'a').map((l) => [l.other.id, l.role, l.links.length]);
+    addLink(r, 'a', 'b', 'relates');
+    addLink(r, 'a', 'b', 'blocked_by');
+    expect(shown()).toEqual([['b', 'blocked_by', 1]]);
+    addLink(r, 'a', 'b', 'blocks');
+    expect(shown()).toEqual([['b', 'blocks', 1]]);
+    addLink(r, 'b', 'a', 'relates');
+    expect(shown()).toEqual([['b', 'relates', 1]]);
+
+    // "Led to", from before, reads as related. Blocking wins over it.
+    r.edit('link', 'old', { from_id: 'a', to_id: 'b', kind: 'source' });
+    expect(shown()).toEqual([['b', 'relates', 2]]);
+    r.edit('link', 'far', { from_id: 'b', to_id: 'a', kind: 'blocks' });
+    expect(shown()).toEqual([['b', 'blocked_by', 3]]);
+    removeLinks(r, linksOf(r.links.values(), r.tasks, 'a')[0]!.links);
+    expect(shown()).toEqual([]);
   });
 
   it('leaves out links to deleted tasks', () => {
@@ -69,7 +94,7 @@ describe('links', () => {
       ]);
     }
     // One removes it, then the other puts it back: the newest wins on both.
-    removeLink(mac.r, mac.r.links.get(one!)!);
+    removeLinks(mac.r, [mac.r.links.get(one!)!]);
     await mac.sync.cycle();
     await phone.sync.cycle();
     expect(phone.r.links.get(one!)!.deleted).toBe(true);

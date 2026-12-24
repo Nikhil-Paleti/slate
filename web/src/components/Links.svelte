@@ -1,9 +1,9 @@
 <script lang="ts">
-  // A task's links in its panel: what it blocks, is blocked by, relates to,
-  // led to or came from. Each row opens the other task; the box below
+  // A task's links in its panel: what it's related to, blocked by or blocks.
+  // Each row opens the other task; the box below
   // links another one.
   import { Button, Combobox, Icon, ListGroup, ListRow, Select, StatusIcon } from 'mica';
-  import { addLink, linksOf, removeLink, restoreLink, ROLE_NAMES, ROLES, type Role, type TaskLink } from '../lib/links';
+  import { addLink, linksOf, removeLinks, ROLE_NAMES, ROLES, type Role, type TaskLink } from '../lib/links';
   import { quoted, titleOf } from '../lib/names';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
@@ -33,15 +33,14 @@
   }
 
   function remove(l: TaskLink) {
-    removeLink(replica, l.link);
-    screen.ui.say(`Removed the link to ${quoted(l.other)}`, () => restoreLink(replica, l.link));
+    screen.ui.say(`Removed the link to ${quoted(l.other)}`, removeLinks(replica, l.links));
   }
 </script>
 
 <div class="links">
   {#if links.length}
     <ListGroup title="Links" collapsible={false}>
-      {#each links as l (l.link.id)}
+      {#each links as l (l.other.id)}
         <ListRow onclick={() => open(l)}>
           {#snippet leading()}
             {#if isNote(l.other)}<Icon name="note" size="lg" />{:else}<StatusIcon status={l.other.status!} />{/if}

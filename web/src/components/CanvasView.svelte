@@ -66,7 +66,7 @@
   import { asksForPlan, changeStatus } from '../lib/planning.svelte';
   import { isTyping, plain } from '../lib/keys';
   import { archive } from '../lib/put-away';
-  import { addLink } from '../lib/links';
+  import { addLink, linksBetween, removeLinks } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES, isClosed } from '../lib/view';
@@ -301,7 +301,7 @@
     if (!cardIds.length && !gone.length && !frameIds.length) return;
     const putBack = unplace(r, canvas, cardIds);
     const framesBack = removeFrames(r, frameIds);
-    for (const l of gone) r.edit('link', l.id, { deleted: true });
+    const linksBack = removeLinks(r, gone.flatMap((l) => linksBetween(r, l.from_id!, l.to_id!)));
     const removed = [
       gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
@@ -313,7 +313,7 @@
     ui.say(text, () => {
       putBack();
       framesBack();
-      for (const l of gone) r.edit('link', l.id, { deleted: false });
+      linksBack();
     });
   }
 
@@ -335,12 +335,14 @@
     });
   }
 
-  /** A line drawn from one card to another links them; onto the ground, it starts a new card there. */
+  /** A line drawn from one card to another makes them related, unless they're connected; onto the ground, it starts a new card there. */
   function onconnect(link: CanvasLink) {
     if (!r.tasks.has(link.from)) return;
     if (link.to === undefined) return besideOne(link.from, link.at);
     if (!r.tasks.has(link.to)) return;
-    const id = addLink(r, link.from, link.to, 'relates');
+    const ends = [link.from, link.to];
+    const line = lines.find((l) => ends.includes(l.from_id!) && ends.includes(l.to_id!));
+    const id = line?.id ?? addLink(r, link.from, link.to, 'relates');
     if (id) selected = [id];
   }
 
@@ -358,13 +360,12 @@
   }
 
   /**
-   * How each kind of link looks, each named on its line: blocks is a solid
-   * arrow, led to a dotted arrow, and relates a plain, quieter curve.
+   * How two cards are connected: blocks is an arrow with its name on it, and
+   * related a plain, quieter line.
    */
   function look(l: Link) {
     if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks', class: 'blocks' };
-    if (l.kind === 'source') return { end: 'arrow' as const, line: 'dotted' as const, label: 'led to', class: 'source' };
-    return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates', color: 'gray' };
+    return { end: 'none' as const, line: 'solid' as const, class: 'relates', color: 'gray' };
   }
 
 </script>

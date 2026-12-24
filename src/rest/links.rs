@@ -7,7 +7,7 @@ use axum::routing::{delete, post};
 use axum::{Json, Router};
 use serde_json::Value;
 
-use super::{Fields, not_found, remove, tasks};
+use super::{Fields, not_found, tasks};
 use crate::auth::Caller;
 use crate::engine::Engine;
 use crate::error::{ApiError, ApiResult};
@@ -28,9 +28,8 @@ fn task_arg(body: &Fields, name: &str) -> ApiResult<String> {
 }
 
 /// `POST /api/v2/links` with `from` and `to` (ids) and `kind`
-/// (`blocks`, `relates` or `source`). The link's id comes from its two tasks
-/// and kind (see [`links::link_id`]). The same link made twice is one link:
-/// the second answers 200 with the first.
+/// (`blocks` or `relates`). It takes the place of how the two were connected;
+/// when they already were this way it answers 200 with that link.
 async fn add(
     State(engine): State<Engine>,
     caller: Caller,
@@ -38,13 +37,14 @@ async fn add(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let from = tasks::resolve(&engine, task_arg(&body, "from")?).await?;
     let to = tasks::resolve(&engine, task_arg(&body, "to")?).await?;
-    let kind = body.get("kind").cloned().ok_or_else(|| {
-        ApiError::BadRequest("kind is required: blocks, relates or source".into())
-    })?;
+    let kind = body
+        .get("kind")
+        .cloned()
+        .ok_or_else(|| ApiError::BadRequest("kind is required: blocks or relates".into()))?;
     let kind = kind
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| ApiError::BadRequest("kind is blocks, relates or source".into()))?;
+        .ok_or_else(|| ApiError::BadRequest("kind is blocks or relates".into()))?;
     let (made, id) = engine
         .write(caller.author(), move |w| {
             let had = links::existing(w.tx(), &from, &to, &kind)?;
@@ -65,13 +65,20 @@ async fn add(
     Ok((status, Json(link)))
 }
 
-/// `DELETE /api/v2/links/{id}`.
+/// `DELETE /api/v2/links/{id}`: its two tasks aren't connected any more.
 async fn drop(
     State(engine): State<Engine>,
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    remove(&engine, caller.author(), Entity::Link, id).await?;
+    engine
+        .write(caller.author(), move |w| {
+            let link = links::read(w.tx(), &id)?.ok_or_else(|| not_found(Entity::Link))?;
+            let end = |f: &str| link[f].as_str().unwrap_or_default();
+            links::remove_in(w, end("from_id"), end("to_id"), None)?;
+            Ok(())
+        })
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -161,6 +168,51 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(one["id"], two["id"]);
+    }
+
+    #[tokio::test]
+    async fn two_tasks_have_one_connection() {
+        let app = setup().await;
+        let shown = async || {
+            let (_, sand) = app.get("/api/v2/tasks/sand").await;
+            let links = sand["links"].as_array().unwrap().clone();
+            links
+                .iter()
+                .map(|l| l["role"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        for (from, to, kind, want) in [
+            ("sand", "paint", "relates", "relates"),
+            ("paint", "sand", "blocks", "blocked_by"),
+            ("sand", "paint", "blocks", "blocks"),
+            // From before: it means related.
+            ("sand", "paint", "source", "relates"),
+        ] {
+            let body = json!({"from": from, "to": to, "kind": kind});
+            let (status, out) = app.post("/api/v2/links", body).await;
+            assert_eq!(status, StatusCode::CREATED, "{out}");
+            assert_eq!(shown().await, [want]);
+        }
+
+        // Two devices that were apart, and an older app, each made one.
+        let link = |id: &str, kind: &str, n: u64| {
+            let set = |f: &str, v: &str| json!({"entity": "link", "id": id, "field": f, "value": v, "hlc": crate::testutil::hlc_at(n, "mac")});
+            vec![
+                set("from_id", "sand"),
+                set("to_id", "paint"),
+                set("kind", kind),
+            ]
+        };
+        let changes = [link("l1", "source", 1), link("l2", "blocks", 2)].concat();
+        let push = json!({"client_id": "mac", "changes": changes});
+        let (_, out) = app.post("/api/v2/sync/push", push).await;
+        assert_eq!(out["results"][5]["result"], "accepted", "{out}");
+        assert_eq!(shown().await, ["blocks"], "blocking wins");
+        let (status, _) = app.request(Method::DELETE, "/api/v2/links/l2", None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(shown().await, [""; 0], "every link between them is gone");
+        let (status, _) = app.request(Method::DELETE, "/api/v2/links/l2", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

@@ -223,6 +223,7 @@ export type TopicView = 'list' | 'board' | 'canvas';
 export type SpaceView = 'tasks' | 'canvas';
 
 /** How two tasks are linked: the first blocks the second, they relate, or the first led to the second. */
+/** `source` is from before, and reads as related. */
 export type LinkKind = 'blocks' | 'relates' | 'source';
 
 /** A link between two tasks (notes too). */

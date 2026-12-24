@@ -143,7 +143,11 @@ pub const THEME_COLORS: &[&str] = &[
 pub const SETTINGS_ID: &str = "me";
 /// How two tasks are linked: the first blocks the second, the two relate,
 /// or the first is the source of the second (a note that a task came from).
+/// The kinds a link can have. `source` is from before, and reads as related
+/// (src/links.rs): only a device on an older app still sends it.
 pub const LINK_KINDS: &[&str] = &["blocks", "relates", "source"];
+/// The kinds to offer.
+pub const RELATIONS: &[&str] = &["blocks", "relates"];
 /// A habit's color: one of mica's label hues, or "" for none.
 pub const HABIT_COLORS: &[&str] = &[
     "", "gray", "red", "orange", "amber", "green", "teal", "blue", "purple", "pink",

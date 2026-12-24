@@ -1,5 +1,9 @@
-//! Links between tasks: reading a task's links and finding one that's
-//! already there. Shared by the REST API and the MCP tools.
+//! Links between tasks: one blocks the other, or the two are related. Two
+//! tasks have one connection, and blocking wins when they have a link of
+//! each. Shared by the REST API and the MCP tools.
+//!
+//! `source` ("led to") is a kind from before. Its rows stay as they were
+//! written and read as related, so one that syncs late is right too.
 
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde_json::{Value, json};
@@ -19,17 +23,60 @@ pub fn link_id(from: &str, to: &str, kind: &str) -> String {
     stable_id("link", &format!("{a}|{b}|{kind}"))
 }
 
-/// Makes a link inside an open write, or brings a removed one back, and
-/// returns its id. A link that's already there is left as it is.
+/// What a stored kind says today: `source` is related.
+pub fn shown(kind: &str) -> &str {
+    match kind {
+        "source" => "relates",
+        kind => kind,
+    }
+}
+
+/// A live link between two tasks.
+struct Between {
+    id: String,
+    kind: String,
+    from: String,
+}
+
+/// Every live link between two tasks, oldest first.
+fn between(c: &Connection, one: &str, other: &str) -> rusqlite::Result<Vec<Between>> {
+    c.prepare_cached(
+        "SELECT id, kind, from_id FROM links
+         WHERE deleted = 0 AND ((from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1))
+         ORDER BY created_at, id",
+    )?
+    .query_map([one, other], |r| {
+        Ok(Between {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            from: r.get(2)?,
+        })
+    })?
+    .collect()
+}
+
+/// Connects two tasks this way, in place of how they were, and returns the
+/// link's id. A removed link comes back, and one that already says it is
+/// left as it is.
 pub fn save_in(
     w: &mut LocalWriter<'_>,
     from: &str,
     to: &str,
     kind: &str,
 ) -> anyhow::Result<String> {
-    if let Some(id) = existing(w.tx(), from, to, kind)? {
-        return Ok(id);
+    let kind = shown(kind);
+    let now = between(w.tx(), from, to)?;
+    let id = match existing(w.tx(), from, to, kind)? {
+        Some(id) => id,
+        None => make_in(w, from, to, kind)?,
+    };
+    for l in now.iter().filter(|l| l.id != id) {
+        w.set(Entity::Link, &l.id, "deleted", json!(true))?;
     }
+    Ok(id)
+}
+
+fn make_in(w: &mut LocalWriter<'_>, from: &str, to: &str, kind: &str) -> anyhow::Result<String> {
     let id = link_id(from, to, kind);
     let made: bool = w.tx().query_row(
         "SELECT EXISTS (SELECT 1 FROM links WHERE id = ?1 AND from_id IS NOT NULL)",
@@ -53,14 +100,34 @@ pub fn save_in(
     Ok(id)
 }
 
-/// What a link means seen from one of its tasks: `blocks` and `blocked_by`,
-/// `relates` both ways, `source_of` and `came_from`.
+/// Takes the connection between two tasks away, however many links it is.
+/// With `kind`, only if that's what it is. Whether there was one.
+pub fn remove_in(
+    w: &mut LocalWriter<'_>,
+    one: &str,
+    other: &str,
+    kind: Option<&str>,
+) -> anyhow::Result<bool> {
+    let now = between(w.tx(), one, other)?;
+    let is = match now.iter().any(|l| l.kind == "blocks") {
+        true => "blocks",
+        false => "relates",
+    };
+    if now.is_empty() || kind.is_some_and(|k| shown(k) != is) {
+        return Ok(false);
+    }
+    for l in &now {
+        w.set(Entity::Link, &l.id, "deleted", json!(true))?;
+    }
+    Ok(true)
+}
+
+/// What a link means seen from one of its tasks: `blocks`, `blocked_by` or
+/// `relates`.
 pub fn role(kind: &str, outgoing: bool) -> &'static str {
     match (kind, outgoing) {
         ("blocks", true) => "blocks",
         ("blocks", false) => "blocked_by",
-        ("source", true) => "source_of",
-        ("source", false) => "came_from",
         _ => "relates",
     }
 }
@@ -70,7 +137,7 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
     let from: String = r.get(2)?;
     Ok(json!({
         "id": r.get::<_, String>(0)?,
-        "kind": kind,
+        "kind": shown(&kind),
         "role": role(&kind, from == task_id),
         "task": {
             "id": r.get::<_, String>(4)?,
@@ -83,8 +150,8 @@ fn link_json(r: &Row<'_>, task_id: &str) -> rusqlite::Result<Value> {
     }))
 }
 
-/// A task's links, oldest first, each with the task at its other end.
-/// Links to a deleted task are left out.
+/// What a task is connected to, oldest first: each task once, blocking
+/// before related. Deleted tasks are left out.
 pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = c.prepare_cached(&format!(
         "SELECT l.id, l.kind, l.from_id, l.to_id, o.id, o.short_id, o.old_id, o.title, o.status,
@@ -95,8 +162,19 @@ pub fn of_task(c: &Connection, task_id: &str) -> rusqlite::Result<Vec<Value>> {
          ORDER BY l.created_at, l.id",
         crate::space_items::task_all("o")
     ))?;
-    stmt.query_map([task_id], |r| link_json(r, task_id))?
-        .collect()
+    let mut out: Vec<Value> = Vec::new();
+    for link in stmt.query_map([task_id], |r| link_json(r, task_id))? {
+        let link = link?;
+        match out
+            .iter_mut()
+            .find(|l| l["task"]["id"] == link["task"]["id"])
+        {
+            None => out.push(link),
+            Some(seen) if seen["kind"] == "relates" && link["kind"] == "blocks" => *seen = link,
+            Some(_) => {}
+        }
+    }
+    Ok(out)
 }
 
 /// One live link by id, as `id`, `from_id`, `to_id` and `kind`.
@@ -109,7 +187,7 @@ pub fn read(c: &Connection, id: &str) -> rusqlite::Result<Option<Value>> {
                 "id": r.get::<_, String>(0)?,
                 "from_id": r.get::<_, Option<String>>(1)?,
                 "to_id": r.get::<_, Option<String>>(2)?,
-                "kind": r.get::<_, String>(3)?,
+                "kind": shown(&r.get::<_, String>(3)?),
             }))
         },
     )
@@ -124,14 +202,9 @@ pub fn existing(
     to: &str,
     kind: &str,
 ) -> rusqlite::Result<Option<String>> {
-    c.query_row(
-        "SELECT id FROM links WHERE deleted = 0 AND kind = ?3
-           AND ((from_id = ?1 AND to_id = ?2) OR (?3 = 'relates' AND from_id = ?2 AND to_id = ?1))
-         ORDER BY created_at, id LIMIT 1",
-        [from, to, kind],
-        |r| r.get(0),
-    )
-    .optional()
+    let kind = shown(kind);
+    let says = |l: &Between| shown(&l.kind) == kind && (kind == "relates" || l.from == from);
+    Ok(between(c, from, to)?.into_iter().find(says).map(|l| l.id))
 }
 
 #[cfg(test)]

@@ -50,7 +50,7 @@ pub fn create_task_schema() -> Value {
     );
     props.insert(
         "link".into(),
-        json!({ "type": "string", "enum": crate::model::LINK_KINDS, "description": "With near: also links near to the new one. source: near led to it, like a paper's note and the task it gave. relates: they relate. blocks: near blocks it." }),
+        json!({ "type": "string", "enum": crate::model::RELATIONS, "description": "With near: also connects the two. relates: they are related. blocks: near blocks the new one." }),
     );
     json!({ "type": "object", "properties": props, "required": ["title"],
             "additionalProperties": false })

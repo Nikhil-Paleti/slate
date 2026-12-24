@@ -5,7 +5,7 @@
 
 import { ownArchived } from './archive';
 import { ownIn } from './space-items';
-import { linksOf, stableId, type Role } from './links';
+import { isLive, linksOf, oldestFirst, stableId, type Role } from './links';
 import type { Replica } from './replica.svelte';
 import type { Frame, Link, Placement, Task } from './types';
 
@@ -249,18 +249,23 @@ export function placeAt(r: Replica, home: Home, taskId: string, at: { x: number;
   return place(r, home, taskId, { x: snap(at.x - CARD.w / 2), y: snap(at.y - CARD.h / 2), w: CARD.w, h: 0 });
 }
 
-/** The links whose two tasks are both on the canvas, as lines to draw between them. */
+/** The links whose two tasks are both on the canvas, as lines to draw between them: one for two tasks, and blocking wins. */
 export function linksOn(r: Replica, cards: Card[]): Link[] {
   const on = new Set(cards.map((c) => c.task.id));
-  return [...r.links.values()]
-    .filter((l) => !l.deleted && l.from_id && l.to_id && l.from_id !== l.to_id && on.has(l.from_id) && on.has(l.to_id))
-    .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+  const lines = new Map<string, Link>();
+  for (const l of [...r.links.values()].filter(isLive).sort(oldestFirst)) {
+    if (!on.has(l.from_id!) || !on.has(l.to_id!)) continue;
+    const pair = [l.from_id, l.to_id].sort().join('|');
+    const seen = lines.get(pair);
+    if (!seen || (l.kind === 'blocks' && seen.kind !== 'blocks')) lines.set(pair, l);
+  }
+  return [...lines.values()];
 }
 
-/** Work a card is linked to that isn't on its canvas, and how: once each, however many links go to it. */
+/** Work a card is linked to that isn't on its canvas, and how. */
 export interface OffLink {
   other: Task;
-  roles: Role[];
+  role: Role;
 }
 
 /** What each card is linked to off this canvas, by the card's task: only cards that have any. Deleted work is left out. */
@@ -268,17 +273,12 @@ export function linksOff(r: Replica, cards: Card[]): Map<string, OffLink[]> {
   const on = new Set(cards.map((c) => c.task.id));
   // Only links with one end here, so a big canvas goes over all of them once.
   const out = [...r.links.values()].filter(
-    (l) => !l.deleted && l.from_id && l.to_id && on.has(l.from_id) !== on.has(l.to_id),
+    (l) => isLive(l) && on.has(l.from_id!) !== on.has(l.to_id!),
   );
   const off = new Map<string, OffLink[]>();
   for (const id of new Set(out.map((l) => (on.has(l.from_id!) ? l.from_id! : l.to_id!)))) {
-    const each = new Map<string, OffLink>();
-    for (const { other, role } of linksOf(out, r.tasks, id)) {
-      const seen = each.get(other.id);
-      if (!seen) each.set(other.id, { other, roles: [role] });
-      else if (!seen.roles.includes(role)) seen.roles.push(role);
-    }
-    if (each.size) off.set(id, [...each.values()]);
+    const each = linksOf(out, r.tasks, id).map(({ other, role }) => ({ other, role }));
+    if (each.length) off.set(id, each);
   }
   return off;
 }
