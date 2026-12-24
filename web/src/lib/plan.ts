@@ -2,8 +2,36 @@
 // new task gets both, and one from before, or from a device that didn't
 // ask, says it needs one.
 
+import { addDays } from './habits';
 import type { Task } from './types';
-import { isClosed } from './view';
+import { daysBetween, isClosed } from './view';
+
+/** The first and last day a task is planned for, YYYY-MM-DD: the same one for most. */
+export interface Span {
+  from: string;
+  to: string;
+}
+
+/**
+ * The days a task is planned for, or null with none. A last day that isn't
+ * after the first means nothing: an app from before it can leave one behind.
+ */
+export function planSpan(t: Pick<Task, 'do_on' | 'do_until'>): Span | null {
+  if (t.do_on === null) return null;
+  return { from: t.do_on, to: t.do_until !== null && t.do_until > t.do_on ? t.do_until : t.do_on };
+}
+
+/** Whether `day` is one of the days it's planned for. */
+export function onDay(span: Span | null, day: string): boolean {
+  return span !== null && span.from <= day && day <= span.to;
+}
+
+/** The fields that start a task on `day` for as many days as it takes now, or that take its days and time away. */
+export function startOn(t: Pick<Task, 'do_on' | 'do_until'>, day: string | null): Partial<Task> {
+  if (day === null) return { do_on: null, do_until: null, do_at: null };
+  const { from, to } = planSpan(t) ?? { from: day, to: day };
+  return { do_on: day, do_until: to > from ? addDays(day, daysBetween(from, to)) : null };
+}
 
 /** Whether it's open work with no estimate or no day. A subtask is part of its parent's plan. */
 export function needsPlan(t: Task): boolean {
