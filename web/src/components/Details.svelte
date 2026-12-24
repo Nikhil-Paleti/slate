@@ -2,7 +2,7 @@
   // A task's or note's properties, a row each: an icon and the value, which
   // edits in place and syncs as it changes. A row stays in its place while
   // it's empty, in gray. What only makes sense after another one (a time and
-  // a last day need a day) is offered in small words under that one.
+  // a last day need a day, time spent an estimate) is offered in small words under that one.
   import { Badge, Combobox, DateField, Icon, ListGroup, ListRow, PriorityIcon, Select, StatusIcon, TimeField } from 'mica';
   import { tick } from 'svelte';
   import * as act from '../lib/actions';
@@ -11,6 +11,7 @@
   import { planSpan } from '../lib/plan';
   import type { Screen } from '../lib/screen.svelte';
   import { addedSpaces, topicSpaces } from '../lib/space-items';
+  import { durationOf, formatLength } from '../lib/time';
   import { isNote, type Task } from '../lib/types';
   import { isClosed, today } from '../lib/view';
   import EstimateField from './EstimateField.svelte';
@@ -18,6 +19,7 @@
   import SpaceIcon from './SpaceIcon.svelte';
   import RowAction from './RowAction.svelte';
   import StatusPick from './StatusPick.svelte';
+  import TimeTracker from './TimeTracker.svelte';
 
   let { screen, task }: { screen: Screen; task: Task } = $props();
 
@@ -104,6 +106,26 @@
     // The page has them then, or the side bar.
     if (document.activeElement?.contains(rows ?? null)) rows?.querySelector<HTMLElement>('[data-row="day"] .mica-list-row-description button')?.focus();
   }
+
+  const entries = $derived(screen.timeEntriesOf(task));
+  const spent = $derived(entries.reduce((sum, e) => sum + durationOf(e), 0));
+  const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? durationOf(e) : 0), 0));
+  /** The time on it is unfolded, or unfolded to add the first of it. */
+  let timeOpen = $state<'list' | 'add' | null>(null);
+  const canSpend = $derived(!note && !fresh && !entries.length && !timeOpen && (!!task.estimate || isClosed(task)));
+
+  async function addSpent() {
+    timeOpen = 'add';
+    await tick();
+    rows?.querySelector<HTMLElement>('.spent form button')?.focus();
+  }
+
+  async function cancelSpent() {
+    if (entries.length) return;
+    timeOpen = null;
+    await tick();
+    rows?.querySelector<HTMLElement>('[data-row="estimate"] .mica-list-row-description button')?.focus();
+  }
 </script>
 
 <div class="rows" bind:this={rows}>
@@ -163,7 +185,7 @@
         {/if}
       </ListRow>
 
-      <ListRow size="sm" data-row="estimate" style={asks && !task.estimate ? ASKS : undefined}>
+      <ListRow size="sm" data-row="estimate" style={asks && !task.estimate ? ASKS : undefined} description={canSpend ? spentAction : undefined}>
         {#snippet leading()}<Icon name="hourglass" />{/snippet}
         <EstimateField
           quiet
@@ -178,6 +200,19 @@
         />
         {#if task.estimate}<span class="word">estimate</span>{/if}
       </ListRow>
+    {/if}
+
+    {#if !note && (entries.length || timeOpen)}
+      <ListRow size="sm" data-row="spent" trigger={{ 'aria-expanded': !!timeOpen, onclick: () => (timeOpen = timeOpen ? null : 'list') }}>
+        {#snippet leading()}<Icon name="timer" />{/snippet}
+        {spent ? `${formatLength(spent)} spent` : 'Time spent'}{#if byAgents}<span class="word">{` · ${formatLength(byAgents)} by agents`}</span>{/if}
+        {#snippet end()}<Icon name={timeOpen ? 'chevron-up' : 'chevron-down'} />{/snippet}
+      </ListRow>
+      {#if timeOpen}
+        <li class="spent">
+          <TimeTracker {screen} {task} adding={timeOpen === 'add'} oncancel={cancelSpent} />
+        </li>
+      {/if}
     {/if}
   </ListGroup>
 
@@ -266,6 +301,10 @@
   {#if !showUntil}<RowAction onclick={() => add('until')}>Add last day</RowAction>{/if}
 {/snippet}
 
+{#snippet spentAction()}
+  <RowAction onclick={addSpent}>Add time spent</RowAction>
+{/snippet}
+
 <style>
   .rows {
     /* They sit right on the page, with no fill of their own. */
@@ -284,6 +323,15 @@
   .rows :global([data-row='labels'] .mica-badge) {
     position: relative;
     z-index: 1;
+  }
+
+  .spent {
+    padding: var(--mica-space-2) var(--mica-space-3) var(--mica-space-3);
+  }
+
+  /* Its rows reach the sides, so their words line up with the form's. */
+  .spent :global(.entries) {
+    margin-inline: calc(-1 * var(--mica-space-4));
   }
 
   .word {
