@@ -4,7 +4,7 @@
 
 use jiff::civil::Date;
 use serde_json::Value;
-use slate_core::{clock, dates, duration, labels, order, priority};
+use slate_core::{clock, dates, duration, labels, order, priority, repeat::Rule};
 
 fn cases(group: &str) -> Vec<Value> {
     let all: Value = serde_json::from_str(include_str!("../fixtures/parsers.json")).unwrap();
@@ -94,5 +94,18 @@ fn label_colors() {
             c["color"].as_str().unwrap(),
             "{c}"
         );
+    }
+}
+
+#[test]
+fn repeats() {
+    for c in cases("repeats") {
+        let rule = Rule::from_json(&c["rule"]).unwrap();
+        let day = |key: &str| c[key].as_str().unwrap().parse::<Date>().unwrap();
+        assert_eq!(rule.next(day("after")), Some(day("next")), "{c}");
+        assert_eq!(rule.from(day("next")), Some(day("next")), "{c}");
+        let says = c["says"].as_str().unwrap();
+        assert_eq!(rule.to_string(), says.replacen('E', "e", 1), "{c}");
+        assert_eq!(rule.to_json(), c["rule"], "{c}");
     }
 }

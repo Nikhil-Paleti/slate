@@ -1441,6 +1441,7 @@ name = "slate-core"
 version = "0.2.0"
 dependencies = [
  "jiff",
+ "serde_json",
 ]
 
 [[package]]
