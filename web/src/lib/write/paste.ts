@@ -4,7 +4,7 @@
 
 import { Fragment, Slice, type ResolvedPos } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
-import { safeUrl } from '../markdown';
+import { bareLink, safeUrl } from '../markdown';
 import { marks, nodes, schema } from './schema';
 import { readDoc, writeDoc } from './text';
 
@@ -52,7 +52,7 @@ const MEANS = /<(h[1-6]|ul|ol|table|blockquote|a|strong|b|em|i|code|hr)\b/i;
 export function paste(view: EditorView, e: ClipboardEvent): boolean {
   const text = e.clipboardData?.getData('text/plain') ?? '';
   const { from, to, empty, $from, $to } = view.state.selection;
-  const href = safeUrl(text);
+  const href = safeUrl(text) ?? bareLink(text.trim());
   if (href && !empty && $from.sameParent($to) && $from.parent.isTextblock && !$from.parent.type.spec.code) {
     view.dispatch(view.state.tr.addMark(from, to, marks.link.create({ href })).scrollIntoView());
     return true;

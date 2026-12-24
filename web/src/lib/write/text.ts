@@ -3,7 +3,7 @@
 // a note an agent wrote its own way isn't rewritten because he fixed a word.
 
 import { Fragment, type Mark, type Node } from 'prosemirror-model';
-import { RULE, columns, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem } from '../markdown';
+import { RULE, bareLink, columns, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem } from '../markdown';
 import { lineDiff, weave } from '../merge';
 import { alignOf, marks, nodes, schema } from './schema';
 
@@ -193,7 +193,7 @@ function inlineText(content: readonly Node[], cell = false): string {
   // A bar in a cell is written \|, which cells() takes off before anything else.
   const inCell = (s: string) => (cell ? s.replace(/\|/g, '\\|') : s);
   const outCell = (s: string) => (cell ? s.replace(/\\\|/g, '|') : s);
-  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:]/.test(n.text!))) return inCell(all.map((n) => n.text).join(''));
+  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:]|\.[a-z]/i.test(n.text!))) return inCell(all.map((n) => n.text).join(''));
   // Markdown can't say every mix of marks, like italics for half a word: what it can't goes, and the words stay.
   for (const gone of [[], ['em'], ['em', 'strike', 'strong'], ['em', 'strike', 'strong', 'code', 'link']]) {
     const list = gone.length ? settle(join(all.map((n) => n.mark(n.marks.filter((m) => !gone.includes(m.type.name)))))) : all;
@@ -254,7 +254,7 @@ function reads(want: { text: string; on: string }[], got: readonly Node[]): bool
   const links = want.some((w) => w.on.includes('link'));
   const same = (list: { text: string; on: string }[]) => list.length === want.length && list.every((g, i) => g.text === want[i]!.text && g.on === want[i]!.on);
   if (same(reading(got))) return true;
-  return !links && same(reading(got.map((n) => (n.isText ? n.mark(n.marks.filter((m) => m.attrs.href !== n.text)) : n))));
+  return !links && same(reading(got.map((n) => (n.isText ? n.mark(n.marks.filter((m) => m.attrs.href !== bareLink(n.text!))) : n))));
 }
 
 function inlineIn(list: readonly Node[], way: Way): string {
@@ -269,7 +269,7 @@ function inlineIn(list: readonly Node[], way: Way): string {
   };
   list.forEach((n, i) => {
     const text = n.isText ? n.text! : '';
-    const bare = way.bare && n.marks.some((m) => m.attrs.href === text) && !sameLink(list[i - 1], n) && !sameLink(list[i + 1], n);
+    const bare = way.bare && n.marks.some((m) => m.type === marks.link && m.attrs.href === bareLink(text)) && !sameLink(list[i - 1], n) && !sameLink(list[i + 1], n);
     const on = n.marks.filter((m) => m.type !== marks.code && !(bare && m.type === marks.link));
     let keep = 0;
     while (keep < open.length && open[keep]!.isInSet(on)) keep++;
@@ -299,7 +299,8 @@ const sameLink = (a: Node | undefined, b: Node): boolean => {
 function escaped(text: string, all: boolean): string {
   if (!all) return text;
   // A ! right before a link would make it a picture.
-  return text.replace(/[\\`*_~[\]]|!$/g, '\\$&').replace(/(https?):(?=\/\/)/g, '$1\\:');
+  const out = text.replace(/[\\`*_~[\]]|!$/g, '\\$&').replace(/(https?):(?=\/\/)/g, '$1\\:');
+  return out.replace(/(^|[\s(])([^\s(]+)/g, (all, before: string, word: string) => (bareLink(word) || /^\S+\.\S/.test(word) && readInline(word)[0]?.kind === 'link' ? before + word.replace('.', '\\.') : all));
 }
 
 function codeText(text: string): string {

@@ -3,12 +3,12 @@
 // it shows. The HTML escapes everything and only ever adds its own tags, so
 // whatever a task says (or an agent wrote into it) can't run script or load
 // anything. Links must be http, https or mailto, and open in a new tab
-// without a referrer.
+// without a referrer. One to github.com/… goes to https://github.com/….
 //
 // Covers: # to ###### headings, paragraphs, - and 1. lists and
 // lists in them, - [ ] task lists, > quotes,
 // ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
-// bare https:// links, --- rules, | tables | and ![pictures](slate-file:<id>)
+// bare https:// and github.com/… links, --- rules, | tables | and ![pictures](slate-file:<id>)
 // kept in slate, and \ before a mark that's only itself. A picture has no
 // address here, only its id, for what draws it to look up; one on another
 // site is shown as a link.
@@ -52,6 +52,27 @@ export function safeUrl(url: string): string | null {
   return /^(https?:\/\/|mailto:)[^\s<>"']+$/i.test(u) ? u : null;
 }
 
+/** What a site's name ends in where it stands on its own, as in "see notes.com". */
+const SITES = 'com|org|net|edu|gov|io|dev|ai|app|co|uk|eu';
+/** These end a file or a word as often, so they need a page after them: docs.rs/serde is a link and main.rs isn't. */
+const SITES_WITH_PAGE = `${SITES}|rs|sh|me|gg|fm|tv|us|ca|de|fr|it|es|nl|ch|se|no|pl|be|at|in|jp|au|nz|xyz|so|to|cc|ly|gl|gle|info|blog|page|pub|wiki|news|tech|cloud|site|online|store|shop|design|tools|studio|team|work|space|world|live|video|chat|social|systems|network|computer|science|academy|school|edu|mil|int`;
+const HOST = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+';
+/** An address without its https://, where it can only be one. */
+const SITE = new RegExp(`(?:www\\.${HOST}[a-z]{2,}|${HOST}(?:${SITES})|${HOST}(?:${SITES_WITH_PAGE})(?=[:\\d]*/[^\\s/]))(?![\\w@-]|\\.\\w)(?::\\d+)?(?:[/?#][^\\s<>"'()\`]*)?`, 'iy');
+/** The same where [words](…) already say it's a link: any name with a dot that isn't a file's. */
+const NAMED_SITE = new RegExp(`^${HOST}(?!(?:md|rs|py|js|ts|jsx|tsx|json|txt|html?|css|sh|toml|ya?ml|csv|pdf|png|jpe?g|gif|svg|webp|zip|mov|mp4|cc|cpp|java|sql|log|lock|svelte)$)[a-z]{2,}(?::\\d+)?(?:[/?#][^\\s<>"']*)?$`, 'i');
+
+/** Where [words](to) lead, or null where they can't. */
+export function linkTo(to: string): string | null {
+  return safeUrl(to) ?? (NAMED_SITE.test(to) ? `https://${to}` : null);
+}
+
+/** Where a text leads if all of it is an address. */
+export function bareLink(text: string): string | null {
+  const [first, more] = readInline(text);
+  return first?.kind === 'link' && first.bare && !more ? first.href : null;
+}
+
 /** The text that shows a file kept in slate. */
 export function pictureText(id: string, alt: string): string {
   return `![${alt.replace(/[[\]\n]/g, ' ').trim()}](slate-file:${id})`;
@@ -93,6 +114,8 @@ export function readInline(s: string, links = true): Inline[] {
   /** Runs of backticks with no other as long after them, so they're looked for once. */
   const lone = new Set<number>();
   const last = lastLink(s);
+  /** Right after a mark with a \, where no address starts. */
+  let past = -1;
   const push = (x: Inline | Marks) => {
     if (text) out.push({ kind: 'text', text });
     text = '';
@@ -104,6 +127,7 @@ export function readInline(s: string, links = true): Inline[] {
     if (c === '\\' && PUNCTUATION.test(s[i + 1] ?? '')) {
       text += s[i + 1];
       i += 2;
+      if (s[i - 1] !== '(') past = i;
       continue;
     }
     if (c === '`') {
@@ -131,17 +155,17 @@ export function readInline(s: string, links = true): Inline[] {
     }
     if (links && c === '[' && i < last) {
       const m = at(LINK, s, i);
-      const href = m && safeUrl(m[2]!);
+      const href = m && linkTo(m[2]!);
       if (m && href) {
         push({ kind: 'link', href, inside: readInline(m[1]!, false) });
         i += m[0].length;
         continue;
       }
     }
-    if (links && c === 'h' && (i === 0 || /[\s(*_~]/.test(s[i - 1]!))) {
+    if (links && i !== past && /[a-z0-9]/i.test(c) && (i === 0 || /[\s(*_~]/.test(s[i - 1]!))) {
       const url = address(s, i);
       if (url) {
-        push({ kind: 'link', href: url, inside: [{ kind: 'text', text: url }], bare: true });
+        push({ kind: 'link', href: safeUrl(url) ?? `https://${url}`, inside: [{ kind: 'text', text: url }], bare: true });
         i += url.length;
         continue;
       }
@@ -183,7 +207,7 @@ function picture(s: string, i: number): { what: Inline; end: number } | null {
 
 /** The address written at `i`, without the full stop or bracket that ends the sentence, or a link glued to it. */
 function address(s: string, i: number): string | null {
-  const m = at(ADDRESS, s, i);
+  const m = at(ADDRESS, s, i) ?? at(SITE, s, i);
   if (!m) return null;
   let url = m[0];
   const last = lastLink(s) - i;
@@ -193,7 +217,7 @@ function address(s: string, i: number): string | null {
     break;
   }
   url = url.replace(/[.,;:!?*_~]+$/, '');
-  return /^https?:\/\/./.test(url) ? url : null;
+  return /^https?:\/\/$/.test(url) ? null : url;
 }
 
 const isSpace = (c: string | undefined): boolean => c === undefined || /\s/.test(c);

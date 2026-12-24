@@ -105,6 +105,19 @@ describe('renderMarkdown', () => {
     expect(md('[x](data:text/html,hi)')).not.toContain('<a');
   });
 
+  it('links an address that has no https://, and no file or word', () => {
+    const to = (s: string) => [...md(s).matchAll(/href="([^"]*)"[^>]*>([^<]*)/g)].map((m) => `${m[2]} > ${m[1]}`);
+    expect(to('[skills](skills.nikhilpaleti.com)')).toEqual(['skills > https://skills.nikhilpaleti.com']);
+    expect(to('[a](docs.rs/serde?q=1#x) [b](example.shop) [c](www.a.co:80/)')).toEqual(['a > https://docs.rs/serde?q=1#x', 'b > https://example.shop', 'c > https://www.a.co:80/']);
+    expect(to('For github.com/Nikhil-Paleti/agent-skills, (see docs.rs/serde) or notes.com.')).toEqual([
+      'github.com/Nikhil-Paleti/agent-skills > https://github.com/Nikhil-Paleti/agent-skills',
+      'docs.rs/serde > https://docs.rs/serde',
+      'notes.com > https://notes.com',
+    ]);
+    for (const not of ['main.rs', 'src/main.rs', 'lib.rs/', 'e.g. this', 'Node.js', 'a.b.c', '1.5', 'install.sh', 'x.community', 'me@notes.com', 'end.In', 'window.open', '`notes.com`', '[a](main.rs)', '[a](README.md)', '[a](docs/a.md)', '[a](#part)', '[a](/x)', '[a](x)', '[a](1.5)'])
+      expect(to(not), not).toEqual([]);
+  });
+
   it('names a picture kept in slate, and loads nothing itself', () => {
     expect(md('Look: ![The <gate>](slate-file:0198c1-ab)')).toBe('<p>Look: <img data-file="0198c1-ab" alt="The &lt;gate&gt;"></p>');
     expect(md('![](slate-file:a)')).toBe('<p><img data-file="a" alt=""></p>');

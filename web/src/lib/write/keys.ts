@@ -9,7 +9,7 @@ import { keymap } from 'prosemirror-keymap';
 import type { MarkType, Node, ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
 import { TextSelection, type Command, type EditorState, type Plugin } from 'prosemirror-state';
-import { safeUrl } from '../markdown';
+import { linkTo } from '../markdown';
 import { marks, nodes } from './schema';
 import { tableFromLine, tableKeys } from './tables';
 
@@ -71,8 +71,8 @@ const rules = inputRules({
     markRule(new RegExp(`(?:^|[^_\\w])_${inside('_')}(_)$`), marks.em),
     markRule(new RegExp(`(?:^|[^~])~~${inside('~')}(~~)$`), marks.strike),
     markRule(/(?:^|[^`])`([^`]+)(`)$/, marks.code),
-    new InputRule(/(?:^|[^!])\[([^[\]]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)$/, (state, m, start, end) => {
-      const href = safeUrl(m[2]!);
+    new InputRule(/(?:^|[^!])\[([^[\]]+)\]\(([^\s()]+)\)$/, (state, m, start, end) => {
+      const href = linkTo(m[2]!);
       if (!href) return null;
       const open = start + m[0].indexOf('[');
       const words = m[1]!;
