@@ -204,6 +204,29 @@ describe('calendar page', () => {
     unmount(comp);
   });
 
+  it('has a task that takes several days on each of them, and moves and sizes them together', async () => {
+    const { target, comp, r, t } = await setup();
+    r.edit('task', 'shed', { title: 'Paint the shed', status: 'todo', do_on: addDays(t, -7), do_until: addDays(t, 7), do_at: '10:00', estimate: 15 * 60 });
+    flushSync();
+    const blocks = () => [...target.querySelectorAll<HTMLElement>('.mica-time-grid-item')].filter((b) => text(b).includes('Paint the shed'));
+    expect(blocks()).toHaveLength(7);
+    const press = (el: HTMLElement, key: string, altKey = false) => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey: true, altKey, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+      flushSync();
+    };
+    press(blocks()[3]!, 'ArrowRight');
+    expect(r.tasks.get('shed')).toMatchObject({ do_on: addDays(t, -6), do_until: addDays(t, 8), do_at: '10:00' });
+    expect(lastToast()?.text).toMatch(/to \w+ \d+ – .+, 10:00 AM$/);
+    lastToast()!.undo!();
+    flushSync();
+    expect(r.tasks.get('shed')).toMatchObject({ do_on: addDays(t, -7), do_until: addDays(t, 7) });
+    // An hour a day over 15 days: a quarter more each day.
+    press(blocks()[0]!, 'ArrowDown', true);
+    expect(r.tasks.get('shed')!.estimate).toBe(15 * 75);
+    unmount(comp);
+  });
+
   it('shows a daily habit on each day all day, and opens it on the Habits page', async () => {
     const { ui, target, comp } = await setup();
     const lanes = [...target.querySelectorAll('.mica-time-grid-all-day')].map(text);
