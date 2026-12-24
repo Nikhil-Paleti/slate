@@ -1,19 +1,18 @@
 <script lang="ts">
   // A task or note itself: its title and description, its properties, and
-  // what hangs off it (checklist, relations, time, subtasks, history). In the
+  // what hangs off it (checklist, relations, time, history). In the
   // side bar it is one column. As a page the text has a column of its own
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
   // Every property edits in place and syncs as it changes.
-  import { Badge, Button, Card, Checkbox, Combobox, DateField, Field, Icon, ListGroup, ListRow, ParentLine, PriorityIcon, ProgressCount, RelativeTime, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
+  import { Badge, Button, Card, Combobox, DateField, Field, Icon, ListGroup, ListRow, PriorityIcon, RelativeTime, Select, Sheet, StatusIcon, TextField, TimeField } from 'mica';
   import { tick, untrack } from 'svelte';
   import * as act from '../lib/actions';
-  import { reopenHome } from '../lib/closing';
   import { agentHistory } from '../lib/agent-history';
   import type { AgentChanges } from '../lib/api';
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
-  import { PARENT_WORDS, titleOf } from '../lib/names';
+  import { titleOf } from '../lib/names';
   import { planSpan } from '../lib/plan';
   import { changeStatus, planning } from '../lib/planning.svelte';
   import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
@@ -56,9 +55,6 @@
   /** The new card, while this is its page: its title fills in its fields, and a note shows what makes it a task. */
   const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
   const topic = $derived(screen.topicOf(task));
-  const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
-  const children = $derived(screen.childrenOf(task));
-  const progress = $derived(screen.progressOf(task));
   /** What's in its way, named under its title. */
   const blockers = $derived(screen.blockersOf(task));
   /** The server's list of what agents changed here, once it has come. */
@@ -94,10 +90,10 @@
   );
 
   const note = $derived(isNote(task));
-  /** No status makes it a note, which a subtask can't be. */
+  /** No status makes it a note. */
   const statusOptions = $derived([
     ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
-    ...(task.parent_id ? [] : [{ value: null, label: 'No status', hint: 'Note' }]),
+    { value: null, label: 'No status', hint: 'Note' },
   ]);
   /** Counts picks that didn't take: the list is made again after one, or it would keep the pick and not take it twice. */
   let untaken = $state(0);
@@ -114,8 +110,8 @@
       });
   });
   const priorityOptions = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
-  /** Open work has an estimate and a day, so they can be changed but not taken away. A subtask is part of its parent's plan. */
-  const keepsPlan = $derived(!note && !task.parent_id && !isClosed(task));
+  /** Open work has an estimate and a day, so they can be changed but not taken away. */
+  const keepsPlan = $derived(!note && !isClosed(task));
 
   /** Its last day, when it takes several: then it's late only after that one. */
   const lastDay = $derived.by(() => {
@@ -145,22 +141,12 @@
   ]);
 
   let detailsOpen = $state(false);
-  let newChild = $state('');
   let labelPick = $state<string | undefined>();
 
   /** `id` because the last of it can be saved as another task takes its place. */
   function saveDescription(text: string, id: string) {
     const it = task.id === id ? task : replica.tasks.get(id);
     if (it) act.describe(replica, it, text);
-  }
-
-  function addChild(e: SubmitEvent) {
-    e.preventDefault();
-    const id = act.addSubtask(replica, task, newChild);
-    if (!id) return;
-    newChild = '';
-    const { names, undo } = reopenHome(replica, replica.tasks.get(id)!);
-    if (names.length) ui.say(`Reopened ${names.join(' and ')}`, undo);
   }
 
   function chooseSpaces() {
@@ -220,12 +206,8 @@
   </Select>
 {/snippet}
 
-<!-- What it is: its parent, title and description. -->
+<!-- What it is: its title and description. -->
 {#snippet words()}
-  {#if parent}
-    <ParentLine tag="" labels={PARENT_WORDS} title={titleOf(parent)} onclick={() => (ui.open = parent.id)} />
-  {/if}
-
   <!-- Text until he's on it. It grows with a long title; Enter finishes it, and a pasted line break becomes a space. -->
   <div class="title">
     {#if fresh}
@@ -323,7 +305,7 @@
               {id}
               size="sm"
               label="Day"
-              placeholder={task.parent_id ? 'With its parent' : 'Pick a day'}
+              placeholder="Pick a day"
               weekStart={screen.weekStart}
               warnPast={!isClosed(task) && !lastDay}
               bind:value={() => task.do_on ?? undefined, (v) => setDay(v ?? null)}
@@ -467,36 +449,6 @@
   {/if}
 {/snippet}
 
-{#snippet subtasks()}
-  {#if !task.parent_id && !note}
-    <div class="subs">
-      <ListGroup title="Subtasks" collapsible={false}>
-        {#snippet actions()}
-          {#if progress}
-            <ProgressCount format="long" value={progress.done} max={progress.total} label="Subtasks of {titleOf(task)}" />
-          {/if}
-        {/snippet}
-        {#each children as kid (kid.id)}
-          <ListRow muted={isClosed(kid)} onclick={() => (ui.open = kid.id)}>
-            {#snippet leading()}
-              <Checkbox
-                shape="round"
-                aria-label={kid.title}
-                checked={kid.status === 'done'}
-                onchange={() => act.setStatus(replica, kid, kid.status === 'done' ? 'todo' : 'done')}
-              />
-            {/snippet}
-            {kid.title}
-          </ListRow>
-        {/each}
-      </ListGroup>
-      <form onsubmit={addChild}>
-        <TextField size="sm" label="New subtask" hideLabel placeholder="Add a subtask" bind:value={newChild} />
-      </form>
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet history()}
   <ListGroup title="History" collapsible={false}>
     {#each marks as m (m.key)}
@@ -542,7 +494,6 @@
           <Checklist {screen} {task} />
           <Relations {screen} {task} />
         {/if}
-        {@render subtasks()}
       </div>
     </div>
     {#if phone}
@@ -568,7 +519,6 @@
     <Checklist {screen} {task} />
     <Relations {screen} {task} />
     {@render spent()}
-    {@render subtasks()}
     {@render history()}
   {/if}
 </div>
@@ -705,11 +655,5 @@
 
   .props :global(.add-label) {
     width: 140px;
-  }
-
-  .subs {
-    display: flex;
-    flex-direction: column;
-    gap: var(--mica-space-2);
   }
 </style>

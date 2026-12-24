@@ -4,7 +4,7 @@
 // today". Plain functions, so every page filters the same way.
 
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
-import { needsPlan, planDays, type Span } from './plan';
+import { needsPlan, planSpan, type Span } from './plan';
 import { isNote, type Label, type Topic, type Task } from './types';
 import { NONE, PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
@@ -52,7 +52,7 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
       return String(t.priority) === value;
     case 'day': {
       if (value === 'unplanned') return needsPlan(t);
-      const days = planDays(t, r.tasks);
+      const days = planSpan(t);
       return days !== null && within(days, value, t, now);
     }
     case 'due': {
@@ -62,7 +62,7 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
     case 'label':
       return value === NONE ? !t.labels.some((id) => isLive(r.labels.get(id))) : t.labels.includes(value);
     case 'space':
-      return value === NONE ? unfiled(t, r) : taskSpaces(t, r).some((a) => a.id === value);
+      return value === NONE ? inNothing(t, r) : taskSpaces(t, r).some((a) => a.id === value);
     case 'topic':
       return value === NONE ? !isLive(topicOf(t, r)) : t.topic_id === value;
   }
@@ -77,12 +77,6 @@ function within({ from, to }: Span, value: string, t: Task, now: Date): boolean 
 
 const isLive = (row: { deleted: boolean } | undefined): boolean => row?.deleted === false;
 const topicOf = (t: Task, r: FilterRows): Topic | undefined => (t.topic_id ? r.topics.get(t.topic_id) : undefined);
-
-/** In no topic and no space. A subtask is filed where its parent is. */
-function unfiled(t: Task, r: FilterRows): boolean {
-  const parent = t.parent_id ? r.tasks.get(t.parent_id) : undefined;
-  return inNothing(t, r) && !(isLive(parent) && !inNothing(parent!, r));
-}
 
 /** Whether a task passes every filter, `except` one kind's. */
 export function fits(t: Task, filters: Filters, r: FilterRows, now: Date, except?: FilterKind): boolean {

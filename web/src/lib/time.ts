@@ -4,12 +4,6 @@
 import type { Replica } from './replica.svelte';
 import type { Task, TimeEntry } from './types';
 
-/** A task's time: its own entries, and with its subtasks' added. */
-export interface TaskTime {
-  own: number;
-  total: number;
-}
-
 /** How far ahead of now an entry may end: clocks drift. Matches the server. */
 const SLACK_MS = 5 * 60_000;
 
@@ -33,26 +27,16 @@ export function entriesOf(entries: Iterable<TimeEntry>, taskId: string): TimeEnt
   return [...entries].filter((e) => isLive(e) && e.task_id === taskId).sort(newestFirst);
 }
 
-/** Own and with-subtask time, for every task that has any. */
-export function taskTimes(entries: Iterable<TimeEntry>, tasks: Iterable<Task>): Map<string, TaskTime> {
-  const own = new Map<string, number>();
+/** Time on each task that has any, in ms. */
+export function taskTimes(entries: Iterable<TimeEntry>): Map<string, number> {
+  const out = new Map<string, number>();
   for (const e of entries) {
-    if (!isLive(e)) continue;
-    own.set(e.task_id!, (own.get(e.task_id!) ?? 0) + durationOf(e));
-  }
-  const out = new Map<string, TaskTime>();
-  for (const [id, ms] of own) out.set(id, { own: ms, total: ms });
-  for (const i of tasks) {
-    const ms = own.get(i.id);
-    if (i.deleted || !i.parent_id || !ms) continue;
-    const parent = out.get(i.parent_id) ?? { own: 0, total: 0 };
-    parent.total += ms;
-    out.set(i.parent_id, parent);
+    if (isLive(e)) out.set(e.task_id!, (out.get(e.task_id!) ?? 0) + durationOf(e));
   }
   return out;
 }
 
-/** Time on each topic's live tasks (subtasks carry the topic too). */
+/** Time on each topic's live tasks. */
 export function topicTimes(entries: Iterable<TimeEntry>, tasks: ReadonlyMap<string, Task>): Map<string, number> {
   const out = new Map<string, number>();
   for (const e of entries) {

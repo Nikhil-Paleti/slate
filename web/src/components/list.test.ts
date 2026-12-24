@@ -160,7 +160,6 @@ describe('list screen', () => {
       [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes(text))!;
     expect(choice('Status').getAttribute('aria-checked')).toBe('true');
     expect(choice('Priority').getAttribute('aria-checked')).toBe('false');
-    expect(choice('Under their parent').getAttribute('aria-checked')).toBe('true');
     // The board has no frames to group by.
     expect(choice('Frame')).toBeUndefined();
     choice('Priority').click();
@@ -336,79 +335,6 @@ describe('list screen', () => {
     flushSync();
     press(clearAll()!);
     expect(s.filters).toEqual({});
-    unmount(list);
-  });
-
-  it('nests subtasks under their parent, folds them, and can list them separately', async () => {
-    const s = await screen();
-    s.ui.showInbox();
-    const kid = s.session.replica.create('task', { title: 'Write the repro', parent_id: 'i1', status: 'todo' });
-    s.ui.groupBy = 'status';
-    s.ui.layout = 'list';
-    const target = document.createElement('div');
-    document.body.append(target);
-    const list = mount(TaskList, { target, props: { screen: s } });
-    flushSync();
-
-    // Folded away to start, with a count of the done ones.
-    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
-    const fold = () => target.querySelector<HTMLButtonElement>('[data-task="i1"] button.mica-tree-fold')!;
-    fold().click();
-    flushSync();
-    // Under its parent, once, though its status isn't the parent's.
-    expect(target.querySelectorAll(`[data-task="${kid}"]`)).toHaveLength(1);
-    expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
-    expect(target.querySelector(`[data-task="${kid}"] .mica-parent-line`)).toBeNull();
-    expect(target.querySelector('[data-task="i1"] .open small')?.textContent).toBe('0/1');
-
-    fold().click();
-    flushSync();
-    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
-    s.ui.highlight('i1');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
-    flushSync();
-    expect(target.querySelector(`[data-task="${kid}"]`)).not.toBeNull();
-
-    // Done, it leaves for Done, under a quiet copy of its parent that opens the parent.
-    s.session.replica.edit('task', kid, { status: 'done' });
-    flushSync();
-    expect(target.querySelector(`[data-task="${kid}"]`)).toBeNull();
-    expect(target.querySelector('[data-task="i1"] button.mica-tree-fold')).toBeNull();
-    const done = [...target.querySelectorAll<HTMLButtonElement>('button.mica-list-group-toggle')].find((b) => b.textContent?.includes('Done'))!;
-    expect(done.querySelector('.mica-list-group-count')?.textContent?.trim()).toBe('2');
-    done.click();
-    flushSync();
-    const copy = target.querySelector<HTMLElement>('[data-row="i1:done"]')!;
-    expect(copy.textContent).toContain('Fix flaky test');
-    expect(copy.classList.contains('muted')).toBe(true);
-    expect(copy.dataset.task).toBeUndefined();
-    expect(copy.querySelector('[aria-label^="Archive"], .due')).toBeNull();
-    expect(copy.querySelector('.open small')?.textContent).toBe('1 done');
-    copy.querySelector<HTMLButtonElement>('button.mica-tree-fold')!.click();
-    flushSync();
-    expect(target.querySelector(`[data-task="${kid}"]`)!.classList.contains('mica-tree-child')).toBe(true);
-    copy.querySelector<HTMLButtonElement>('.open')!.click();
-    flushSync();
-    expect(s.ui.open).toBe('i1');
-    // Only the row pressed is marked, not the task's own.
-    expect(target.querySelector('[data-task="i1"] .open')!.getAttribute('aria-current')).toBeNull();
-    s.ui.open = null;
-
-    const group = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Group: '))!;
-    group.click();
-    flushSync();
-    [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((m) => m.textContent?.includes('On their own'))!.click();
-    flushSync();
-    expect(s.ui.subtasks).toBe('separate');
-    const line = target.querySelector<HTMLButtonElement>(`[data-task="${kid}"] .mica-parent-line`)!;
-    expect(line.textContent).toContain('Fix flaky test');
-    expect(line.getAttribute('aria-label')).toBe('Subtask of Fix flaky test');
-    line.click();
-    expect(s.ui.open).toBe('i1');
-    s.ui.subtasks = 'nested';
-    s.ui.save();
-    // Done has finished opening, so unmounting cuts no motion short.
-    await new Promise((r) => setTimeout(r, 300));
     unmount(list);
   });
 

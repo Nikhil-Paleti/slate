@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayShare, daysOf, needsPlan, onDay, planDays, planSpan } from './plan';
+import { dayShare, daysOf, needsPlan, onDay, planSpan } from './plan';
 import { blank, type Task } from './types';
 
 const task = (f: Partial<Task>): Task => ({ ...blank('task', 't'), status: 'todo', ...f });
@@ -12,7 +12,7 @@ describe('plans', () => {
     expect(needsPlan(task({ do_on: day }))).toBe(true);
     expect(needsPlan(task({ estimate: 30, do_on: day }))).toBe(false);
     expect(needsPlan(task({ status: 'backlog' }))).toBe(true);
-    for (const f of [{ status: null }, { status: 'done' }, { status: 'canceled' }, { parent_id: 'p' }] as const) {
+    for (const f of [{ status: null }, { status: 'done' }, { status: 'canceled' }] as const) {
       expect(needsPlan(task(f))).toBe(false);
     }
   });
@@ -33,13 +33,5 @@ describe('plans', () => {
     expect(dayShare(task({ estimate: 30 }))).toBe(30);
     expect(daysOf({ from: '2026-12-30', to: '2027-01-01' })).toEqual(['2026-12-30', '2026-12-31', '2027-01-01']);
     expect(daysOf({ from: '2026-12-30', to: '9999-12-31' })).toHaveLength(366);
-  });
-
-  it("give a subtask its parent's day until it has its own", () => {
-    const tasks = new Map([['p', task({ id: 'p', do_on: '2026-12-06' })]]);
-    expect(planDays(task({ parent_id: 'p' }), tasks)).toEqual({ from: '2026-12-06', to: '2026-12-06' });
-    expect(planDays(task({ parent_id: 'p', do_on: '2026-12-08' }), tasks)).toEqual({ from: '2026-12-08', to: '2026-12-08' });
-    expect(planDays(task({ parent_id: 'gone' }), tasks)).toBeNull();
-    expect(planDays(task({}), tasks)).toBeNull();
   });
 });

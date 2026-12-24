@@ -149,7 +149,6 @@
             <Button size="sm" variant="ghost" onclick={tidy}>Arrange</Button>
           {:else}
             <GroupMenu
-              {screen}
               groupings={[
                 ...(view === 'board' ? [] : [{ value: 'topic', label: 'Topic' }]),
                 { value: 'status', label: 'Status' },

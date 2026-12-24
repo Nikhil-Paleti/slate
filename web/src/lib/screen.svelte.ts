@@ -4,7 +4,7 @@
 
 import { iconPath, type Accent, type IconName } from 'mica';
 import { SvelteMap } from 'svelte/reactivity';
-import { ownArchived, topicArchived, taskArchived } from './archive';
+import { topicArchived, taskArchived } from './archive';
 import { topicClosed, topicClosedAt } from './closing';
 import { taskSpaces, topicSpaces } from './space-items';
 import { canvasId, cardsOn, frameOf, framesOn } from './canvas';
@@ -16,14 +16,14 @@ import { spaceFacts, sortedSpaces, type Facts } from './spaces';
 import { moveSelection } from './keys';
 import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
-import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './settings';
+import { weekStartOf, spaceViewOf, topicViewOf } from './settings';
 import type { NewCard } from './new-card.svelte';
 import { linksOf, type TaskLink } from './links';
 import { needsPlan } from './plan';
 import { blockersOf, relatedCount } from './relations';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
-import { entriesOf, taskTimes, topicTimes, type TaskTime } from './time';
+import { entriesOf, taskTimes, topicTimes } from './time';
 import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Link, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
@@ -36,13 +36,11 @@ import {
   spaceNotesIn,
   taskKey,
   topicProgress,
-  subProgress,
   today,
   visible,
   type Column,
   type FrameKeys,
   type Group,
-  type ListRow,
   type GroupBy,
   type Progress,
 } from './view';
@@ -82,8 +80,7 @@ export class Screen {
   readonly topicArchived = $derived.by<Task[]>(() => {
     const p = this.topic;
     if (!p) return [];
-    const r = this.session.replica;
-    return [...r.tasks.values()].filter((t) => !t.deleted && t.topic_id === p.id && ownArchived(t, r));
+    return [...this.session.replica.tasks.values()].filter((t) => !t.deleted && t.topic_id === p.id && t.archived_at != null);
   });
 
   /** A space's closed topics, and archived work homed on it. */
@@ -93,7 +90,7 @@ export class Screen {
       (p) => !p.deleted && topicClosedAt(p) !== null && topicSpaces(p, r).some((a) => a.id === id),
     );
     const tasks = [...r.tasks.values()].filter((t) => {
-      if (t.deleted || !ownArchived(t, r)) return false;
+      if (t.deleted || t.archived_at == null) return false;
       const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
       // Work in an archived topic goes with the topic's row.
       if (topic && !topic.deleted && topic.archived_at != null) return false;
@@ -206,7 +203,7 @@ export class Screen {
   readonly pool = $derived.by<Task[]>(() => {
     const p = this.topic;
     // A topic's own page shows its work even while the topic is archived.
-    if (p) return [...this.allTasks, ...this.allNotes].filter((i) => i.topic_id === p.id && !ownArchived(i, this.session.replica));
+    if (p) return [...this.allTasks, ...this.allNotes].filter((i) => i.topic_id === p.id && i.archived_at == null);
     if (this.space) return [...(this.spaceFacts.get(this.space.id)?.tasks ?? []), ...this.allSpaceNotes];
     return [...this.liveTasks, ...this.allNotes.filter((t) => !taskArchived(t, this.session.replica))];
   });
@@ -230,13 +227,6 @@ export class Screen {
     if (!this.pool.length) return 'none';
     return this.pool.every(isClosed) ? 'done' : 'filtered';
   });
-
-  /** The list's rows he opened (true) or folded (false), by key. Not saved: the rest go by his setting. */
-  private readonly opened = new SvelteMap<string, boolean>();
-  /** Whether subtasks show until he folds them, from his settings. */
-  readonly expandSubtasks = $derived.by<boolean>(() => expandSubtasksOf(this.session.replica));
-  /** Whether a row's subtasks show under it. */
-  readonly isOpen = (key: string): boolean => this.opened.get(key) ?? this.expandSubtasks;
 
   /** What the page's rows group by: by frame only on a topic's list, else by status in its place. A space has its own. */
   readonly groupBy = $derived.by<GroupBy>(() => {
@@ -268,40 +258,20 @@ export class Screen {
   });
 
   readonly groups = $derived.by<Group[]>(() =>
-    groupTasks(this.tasks, this.groupBy, this.ui.subtasks, this.isOpen, this.frameKeys, this.topicsHere),
+    groupTasks(this.tasks, this.groupBy, this.frameKeys, this.topicsHere),
   );
 
-  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.ui.subtasks, this.filters.status));
+  readonly columns = $derived.by<Column[]>(() => boardColumns(this.tasks, this.groupBy, this.filters.status));
 
-  /** Whether the board gives a task a card of its own. */
-  hasCard(id: string): boolean {
-    return this.columns.some((c) => c.tasks.some((i) => i.id === id));
-  }
-
-  /** The list's rows, top to bottom. */
-  private readonly rows = $derived.by<ListRow[]>(() => this.groups.flatMap((g) => g.rows));
-
-  /** What J and K go through, in reading order: the list's rows by key, or the board's cards by task. */
-  readonly order = $derived.by<string[]>(() =>
-    this.ui.view === 'board' ? this.columns.flatMap((c) => c.tasks.map((i) => i.id)) : this.rows.map((r) => r.key),
-  );
-
-  /** The key of the list's selected row: the one picked, or the task's own where it has a copy too. */
-  readonly selectedRow = $derived.by<string | null>(() => {
-    const mine = this.rows.filter((r) => r.task.id === this.ui.selected);
-    return (mine.find((r) => r.key === this.ui.selectedRow) ?? mine.find((r) => !r.copy))?.key ?? null;
+  /** What J and K go through, in reading order: the list's rows or the board's cards. */
+  readonly order = $derived.by<string[]>(() => {
+    const shown: { tasks: Task[] }[] = this.ui.view === 'board' ? this.columns : this.groups;
+    return shown.flatMap((g) => g.tasks.map((t) => t.id));
   });
-
-  /** The same row while it's highlighted, which is when keys act on it. */
-  readonly highlightedRow = $derived.by<string | null>(() => (this.ui.highlighted === null ? null : this.selectedRow));
 
   /** Selects the next row or card with the keyboard, or with -1 the one before. */
   move(step: number): void {
-    const board = this.ui.view === 'board';
-    const to = moveSelection(this.order, board ? this.ui.selected : this.selectedRow, step);
-    const row = board ? undefined : this.rows.find((r) => r.key === to);
-    if (row) this.ui.highlight(row.task.id, row.key);
-    else this.ui.highlight(to);
+    this.ui.highlight(moveSelection(this.order, this.ui.selected, step));
   }
 
   readonly title = $derived.by(() => (this.topic ? this.topic.name : 'Inbox'));
@@ -315,10 +285,9 @@ export class Screen {
     checklistCounts(this.session.replica.checkitems.values()),
   );
 
-  /** Tasks and notes not archived themselves or with their parent. */
+  /** Tasks and notes not archived themselves. */
   private liveOwn(): Task[] {
-    const r = this.session.replica;
-    return [...r.tasks.values()].filter((t) => !ownArchived(t, r));
+    return [...this.session.replica.tasks.values()].filter((t) => t.archived_at == null);
   }
 
   /** The notes of the space whose page shows, its topics' included. */
@@ -328,8 +297,8 @@ export class Screen {
   });
 
   /** Time by task id. */
-  readonly times = $derived.by<Map<string, TaskTime>>(() =>
-    taskTimes(this.session.replica.timeentries.values(), this.session.replica.tasks.values()),
+  readonly times = $derived.by<Map<string, number>>(() =>
+    taskTimes(this.session.replica.timeentries.values()),
   );
 
   /** Time by topic id. */
@@ -362,7 +331,6 @@ export class Screen {
         spaces: r.spaces,
         moreSpaces: r.moreSpaces,
         tasks: r.tasks.values(),
-        archive: r,
         habits: r.habits.values(),
         checkins: r.checkins.values(),
         timeentries: r.timeentries.values(),
@@ -410,45 +378,6 @@ export class Screen {
     return visible(r.topics.values()).filter((p) => !topicArchived(p, r) || p.id === i.topic_id);
   }
 
-  /** Live subtasks, in list order. */
-  childrenOf(i: Task): Task[] {
-    return [...this.session.replica.tasks.values()]
-      .filter((x) => !x.deleted && x.parent_id === i.id)
-      .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : a.created - b.created));
-  }
-
-  /** A task's parent, while it's live. */
-  parentOf(i: Task): Task | undefined {
-    const p = i.parent_id ? this.session.replica.tasks.get(i.parent_id) : undefined;
-    return p && !p.deleted ? p : undefined;
-  }
-
-  /** Folds the subtasks under a row away, or shows them again. */
-  fold(key: string, folded: boolean): void {
-    this.opened.set(key, !folded);
-  }
-
-  /**
-   * Left and Right on the highlighted row: Right shows a parent's subtasks,
-   * Left folds them, and Left on a subtask selects its parent. False
-   * when the key does nothing there.
-   */
-  foldSelected(key: 'ArrowLeft' | 'ArrowRight'): boolean {
-    const row = this.rows.find((r) => r.key === this.highlightedRow);
-    if (!row) return false;
-    if (row.kids) {
-      const fold = key === 'ArrowLeft';
-      if (this.isOpen(row.key) !== fold) return false;
-      this.fold(row.key, fold);
-      return true;
-    }
-    if (row.under && key === 'ArrowLeft' && row.task.parent_id) {
-      this.ui.highlight(row.task.parent_id, row.under);
-      return true;
-    }
-    return false;
-  }
-
   labelsOf(i: Task): Label[] {
     return i.labels.flatMap((id) => {
       const l = this.session.replica.labels.get(id);
@@ -466,8 +395,8 @@ export class Screen {
     return this.checklists.get(i.id) ?? null;
   }
 
-  /** A task's time, or null when none is tracked. */
-  timeOf(i: Task): TaskTime | null {
+  /** A task's time in ms, or null when none is tracked. */
+  timeOf(i: Task): number | null {
     return this.times.get(i.id) ?? null;
   }
 
@@ -479,10 +408,6 @@ export class Screen {
   /** Time on a topic's tasks, in ms. */
   topicTimeOf(p: Topic): number {
     return this.topicTimes.get(p.id) ?? 0;
-  }
-
-  progressOf(i: Task): Progress | null {
-    return subProgress(i, this.liveTasks);
   }
 
   /** What each task that has a link is connected to, by its id. */

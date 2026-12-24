@@ -43,16 +43,16 @@
    */
   export function rowColumns(
     screen: Screen,
-    rows: Iterable<{ task: Task; child?: boolean }>,
+    tasks: Iterable<Task>,
     topic: boolean,
   ): ListColumn[] {
     const filled = new Set<string>();
-    for (const { task, child } of rows) {
-      if (!child && topic && screen.homeOf(task)) filled.add('topic');
-      if (!child && screen.labelsOf(task).length) filled.add('labels');
+    for (const task of tasks) {
+      if (topic && screen.homeOf(task)) filled.add('topic');
+      if (screen.labelsOf(task).length) filled.add('labels');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
       if (screen.relatedOf(task)) filled.add('related');
-      if (!child && !isNote(task)) filled.add('day');
+      if (!isNote(task)) filled.add('day');
       if (!isNote(task) && (task.estimate !== null || screen.timeOf(task))) filled.add('time');
     }
     return taskColumns(filled);
@@ -61,18 +61,10 @@
 
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import {
-    Button,
-    ColumnRow,
-    ListRow,
-    ParentLine,
-    PriorityIcon,
-    TreeRow,
-  } from 'mica';
-  import type { TaskTime } from '../lib/time';
+  import { Button, ColumnRow, ListRow, PriorityIcon } from 'mica';
   import type { Label } from '../lib/types';
-  import { PARENT_WORDS, titleOf } from '../lib/names';
-  import { needsPlan, planSpan, type Span } from '../lib/plan';
+  import { titleOf } from '../lib/names';
+  import { needsPlan, planSpan } from '../lib/plan';
   import { clockLabel, dueLabel, isClosed, planLabel, spanLabel, type Progress } from '../lib/view';
   import BlockedLine from './BlockedLine.svelte';
   import CardIcon from './CardIcon.svelte';
@@ -83,24 +75,13 @@
 
   let {
     task,
-    rowKey,
-    copy = false,
-    child,
     selected,
     labels,
     home,
-    progress,
     checklist,
     time = null,
-    planned = planSpan(task),
     onplan,
     now,
-    tree = false,
-    expanded,
-    ontoggle,
-    onparent,
-    parent = null,
-    onopenparent,
     blockers = [],
     onopenblocker,
     related = null,
@@ -115,35 +96,17 @@
     putAway,
   }: {
     task: Task;
-    /** Its name in the list, where a task can have two rows; marked data-row. */
-    rowKey?: string;
-    /** A parent named again over its closed subtasks: a quiet label that opens the task. Its own row has the rest. */
-    copy?: boolean;
-    child: boolean;
     selected: boolean;
     labels: Label[];
     /** Its topic, or its space with no topic. Left out where every row's is the same. */
     home: string | undefined;
-    progress: Progress | null;
     /** Ticked and total checklist items, if the task has a checklist. */
     checklist: Progress | null;
-    /** Tracked time, with subtasks added. */
-    time?: TaskTime | null;
-    /** The days it's planned for: its own, or a subtask's parent's. */
-    planned?: Span | null;
+    /** Tracked time, in ms. */
+    time?: number | null;
     /** Asks for the estimate and the day of a task that has no plan. */
     onplan?: () => void;
     now: Date;
-    /** A row in a tree of parents and subtasks; `child` rows sit one level in. */
-    tree?: boolean;
-    /** Whether a parent's subtasks show. Leave out for a row without any. */
-    expanded?: boolean;
-    ontoggle?: (expanded: boolean) => void;
-    /** Left on a subtask's row: go to its parent. */
-    onparent?: () => void;
-    /** The title of the parent, for a subtask shown away from it. */
-    parent?: string | null;
-    onopenparent?: () => void;
     /** The open tasks in its way, named under the title. */
     blockers?: readonly Task[];
     onopenblocker?: (task: Task) => void;
@@ -169,28 +132,16 @@
 
   const name = $derived(titleOf(task));
   const note = $derived(isNote(task));
+  const planned = $derived(planSpan(task));
   const due = $derived(note ? null : dueLabel(task, now));
   const on = $derived(note ? null : planLabel(task, planned, now));
   const several = $derived(!!planned && planned.to > planned.from);
-  /** Beside the title: subtasks done of all, or over the closed ones how many those are. */
-  const count = $derived(progress && (copy ? `${progress.done} done` : `${progress.done}/${progress.total}`));
-
-  /**
-   * The row folding or unfolding, passed up through the bound `expanded`.
-   */
-  function fold(next: boolean | undefined) {
-    if (next !== undefined) ontoggle?.(next);
-  }
 
   function open() {
     onselect();
     onopen();
   }
 </script>
-
-{#snippet title()}
-  {#if count}<span class="title"><span class="name">{name}</span><small title="Subtasks done">{count}</small></span>{:else}{name}{/if}
-{/snippet}
 
 <!-- When he means to do it, or a way to say so. -->
 {#snippet plan()}
@@ -219,14 +170,8 @@
   {#if blockers.length}<BlockedLine {blockers} onopen={(task) => onopenblocker?.(task)} />{/if}
 {/snippet}
 
-{#snippet under()}
-  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
-  {@render inTheWay()}
-{/snippet}
-
 <!-- A day's row: the title, and under it when, what and where. -->
 {#snippet dayLine()}
-  {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
   {@render inTheWay()}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
@@ -242,36 +187,28 @@
     <!-- No time here: it would squeeze the title out. -->
     <!-- Only with a date: an empty due cell would hold 64px the title could use. -->
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
-    {#if !child && !copy && due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
+    {#if due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   {:else}
-  {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
   {#if related}<span class="extra"><RelatedCount progress={related} /></span>{/if}
   {#if !note}<span class="tracked"><TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" /></span>{/if}
-  {#if !child}
-    {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
-    {#if home}<span class="topic">{home}</span>{/if}
-    <span class="day">{@render plan()}</span>
-    <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
-  {/if}
+  {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
+  {#if home}<span class="topic">{home}</span>{/if}
+  <span class="day">{@render plan()}</span>
+  <span class="due" class:urgent={due?.urgent} title={task.due ?? undefined}>{due?.text ?? ''}</span>
   {#if putAway}<span class="extra">{@render putAway()}</span>{/if}
-  {/if}
   {/if}
 {/snippet}
 
 {#snippet cell(column: ListColumn)}
   {#if column.id === 'priority'}{#if !note}<PriorityIcon priority={task.priority} />{/if}
   {:else if column.id === 'status'}<CardIcon {task} />
-  {:else if column.id === 'title'}{@render title()}
-  {:else if copy}
-    <!-- The parent's own row has the rest. -->
+  {:else if column.id === 'title'}{name}
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
   {:else if column.id === 'related'}{#if related}<RelatedCount progress={related} />{/if}
   {:else if column.id === 'time' && note}<!-- A note takes no time. -->
   {:else if column.id === 'time'}<TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" />
-  {:else if child}
-    <!-- Subtasks share their parent's labels, topic and due line. -->
   {:else if column.id === 'labels'}{#if labels.length}<LabelChips {labels} />{/if}
   {:else if column.id === 'topic'}{#if home}<span class="topic">{home}</span>{/if}
   {:else if column.id === 'day'}{@render plan()}
@@ -283,39 +220,14 @@
   <ColumnRow
     class="mica-reveal-scope"
     {cell}
-    depth={tree && child ? 1 : 0}
-    bind:expanded={() => (tree ? expanded : undefined), fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
-    {onparent}
-    data-task={copy ? undefined : task.id}
-    data-row={rowKey}
+    data-task={task.id}
     {dragId}
     {selected}
     current={selected}
-    muted={copy || isClosed(task)}
+    muted={isClosed(task)}
     onclick={open}
-    description={parent || blockers.length ? under : undefined}
+    description={blockers.length ? inTheWay : undefined}
   />
-{:else if tree}
-  <TreeRow
-    class="mica-reveal-scope"
-    depth={child ? 1 : 0}
-    bind:expanded={() => expanded, fold}
-    toggleLabel="{copy ? 'Closed subtasks' : 'Subtasks'} of {name}"
-    {onparent}
-    data-task={copy ? undefined : task.id}
-    data-row={rowKey}
-    {dragId}
-    {selected}
-    current={selected}
-    muted={copy || isClosed(task)}
-    onclick={open}
-    leading={lead}
-    end={tail}
-    description={parent || blockers.length ? under : undefined}
-  >
-    {@render title()}
-  </TreeRow>
 {:else}
   <ListRow
     class="mica-reveal-scope"
@@ -327,11 +239,11 @@
     onclick={open}
     leading={lead}
     end={day ? undefined : tail}
-    description={day ? dayLine : parent || blockers.length ? under : undefined}
+    description={day ? dayLine : blockers.length ? inTheWay : undefined}
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >
-    {@render title()}
+    {name}
   </ListRow>
 {/if}
 
@@ -400,28 +312,6 @@
 
   .day {
     min-width: 64px;
-  }
-
-  /* A long title is cut short before its count is. */
-  .title {
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--mica-space-2);
-    max-width: 100%;
-  }
-
-  .name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .title small {
-    flex: none;
-    color: var(--mica-on-surface-variant);
-    font: var(--mica-type-body-small);
-    letter-spacing: var(--mica-tracking-body-small);
-    font-variant-numeric: tabular-nums;
   }
 
   /* As tall as a label chip, so a row with labels is no taller than one without. */

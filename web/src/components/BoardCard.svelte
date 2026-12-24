@@ -1,7 +1,6 @@
 <script lang="ts">
   // What goes on a board card; mica's Board draws the card around it.
-  import { Badge, CardDisclosure, Checkbox, Icon, ListRow, ParentLine, PriorityIcon } from 'mica';
-  import { setStatus } from '../lib/actions';
+  import { Badge, Icon, PriorityIcon } from 'mica';
   import { THEME } from '../lib/color';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
@@ -12,7 +11,7 @@
   import RelatedCount from './RelatedCount.svelte';
   import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
-  import { PARENT_WORDS, titleOf } from '../lib/names';
+  import { titleOf } from '../lib/names';
 
   let {
     screen,
@@ -21,28 +20,18 @@
   }: {
     screen: Screen;
     task: Task;
-    /** Opens the task in its way, or the parent of a subtask that has a card of its own. */
+    /** Opens the task in its way. */
     onopen: (task: Task) => void;
   } = $props();
 
   const name = $derived(titleOf(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
-  const progress = $derived(screen.progressOf(task));
   const related = $derived(screen.relatedOf(task));
   const blockers = $derived(screen.blockersOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** Its topic, or its space with no topic; a topic's own board leaves it out. */
   const home = $derived(screen.topic ? undefined : screen.homeOf(task));
-  const parent = $derived(screen.parentOf(task));
-  /** Subtasks to tick in the card, canceled ones left out as in the count, and one in the Done column left to it. */
-  const kids = $derived(
-    progress
-      ? screen.childrenOf(task).filter((k) => k.status !== 'canceled' && !(screen.ui.subtasks === 'nested' && screen.hasCard(k.id)))
-      : [],
-  );
-  /** Whether he opened or folded them here; until then, his setting says. */
-  let unfolded = $state<boolean | null>(null);
 
   /** Marks mica's card with data-task, which the app scrolls into view, and lets
    * hovering it show the archive button. */
@@ -64,12 +53,7 @@
   <span class="title">{name}</span>
   <span class="end"><RowArchive {screen} {task} /></span>
 </span>
-{#if parent}
-  <span class="parent">
-    <ParentLine tag="" title={titleOf(parent)} labels={PARENT_WORDS} onclick={() => onopen(parent)} />
-  </span>
-{/if}
-{#if blockers.length}<span class="parent"><BlockedLine {blockers} {onopen} /></span>{/if}
+{#if blockers.length}<span class="blocked"><BlockedLine {blockers} {onopen} /></span>{/if}
 {#if note && firstLine(task.description)}<span class="about">{firstLine(task.description)}</span>{/if}
 <span class="meta">
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
@@ -88,26 +72,6 @@
     {/if}
     {#if due}<span class="due" class:urgent={due.urgent} title={task.due ?? undefined}>{due.text}</span>{/if}
   </span>
-{/if}
-{#if progress}
-  <div class="kids">
-    <CardDisclosure done={progress.done} total={progress.total} label="Subtasks of {name}" bind:open={() => unfolded ?? screen.expandSubtasks, (open) => (unfolded = open)}>
-      {#each kids as kid (kid.id)}
-        <ListRow size="sm" muted={kid.status === 'done'}>
-          {#snippet leading()}
-            <Checkbox
-              shape="round"
-              size="sm"
-              checked={kid.status === 'done'}
-              aria-label="Done: {kid.title || 'Untitled'}"
-              onchange={(on) => setStatus(screen.session.replica, kid, on ? 'done' : 'todo')}
-            />
-          {/snippet}
-          {kid.title || 'Untitled'}
-        </ListRow>
-      {/each}
-    </CardDisclosure>
-  </div>
 {/if}
 
 <style>
@@ -151,13 +115,7 @@
     display: none;
   }
 
-  /* The card has an edge of its own, so its rows go without a fill. */
-  .kids {
-    --mica-list-item-container: transparent;
-  }
-
-  .parent,
-  .kids {
+  .blocked {
     display: flex;
     flex-direction: column;
   }

@@ -2,7 +2,6 @@
 // pickleball. A space's topics, tasks and habits carry its id. A task in a
 // live topic follows the topic's space, as the server reads it.
 
-import { ownArchived, type ArchiveRows } from './archive';
 import { between } from './order';
 import type { Replica } from './replica.svelte';
 import { taskSpaces, topicSpaces, type SpaceRows } from './space-items';
@@ -96,8 +95,6 @@ function byPosition<T extends { position: string; created: number }>(a: T, b: T)
 
 export interface Source extends SpaceRows {
   tasks: Iterable<Task>;
-  /** Rows to tell archived work by; archived topics and tasks still count but don't list. */
-  archive?: ArchiveRows;
   habits: Iterable<Habit>;
   checkins: Iterable<Checkin>;
   timeentries: Iterable<TimeEntry>;
@@ -150,7 +147,7 @@ export function spaceFacts(
       if (!f) continue;
       later(f, t.completed);
       // Archived work, or work in an archived topic, counts but doesn't list.
-      if (src.archive && (ownArchived(t, src.archive) || (topic && topic.archived_at != null))) {
+      if (t.archived_at != null || (topic && topic.archived_at != null)) {
         if (t.status === 'done') f.doneTasks++;
         continue;
       }
