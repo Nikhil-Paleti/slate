@@ -13,6 +13,7 @@
   import { isNote, type Task } from '../lib/types';
   import { isClosed } from '../lib/view';
   import { quoted } from '../lib/names';
+  import { finishTurn } from '../lib/planning.svelte';
 
   let { screen }: { screen: Screen } = $props();
   const ui = $derived(screen.ui);
@@ -69,6 +70,7 @@
   }
 
   function markDone(task: Task) {
+    if (finishTurn(screen, task)) return;
     const was = task.status;
     setStatus(replica, task, 'done');
     ui.say(`${quoted(task)} marked done`, () => setStatus(replica, task, was));

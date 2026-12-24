@@ -62,4 +62,26 @@ describe('changing a status', () => {
     undo!();
     expect(get('one')).toMatchObject({ status: 'todo', position: 'c' });
   });
+
+  it('says when a repeating task is back, and takes finishing it back', () => {
+    const replica = new Replica(new MemoryStore(), 'web-test0001');
+    let undo: (() => void) | undefined;
+    const said: string[] = [];
+    const now = new Date('2026-12-22T12:00:00');
+    const screen = { now, session: { replica }, ui: { say: (text: string, u?: () => void) => (said.push(text), (undo = u)) } } as unknown as Screen;
+    const id = replica.create('task', { title: 'Trash', status: 'todo', estimate: 10, do_on: '2026-12-22' });
+    const get = () => replica.tasks.get(id)!;
+    changeStatus(screen, get(), 'done');
+    changeStatus(screen, get(), 'todo');
+    expect(said).toEqual([]);
+
+    replica.edit('task', id, { repeats: { every: 'week', days: [2] }, repeat_day: '2026-12-22' });
+    changeStatus(screen, get(), 'done');
+    expect(said).toEqual(['Done. “Trash” is back on Tue, Dec 29']);
+    expect(get().status).toBe('done');
+    // The server archived it by the time he presses Undo.
+    replica.edit('task', id, { archived_at: 1 });
+    undo!();
+    expect(get()).toMatchObject({ status: 'todo', archived_at: null });
+  });
 });
