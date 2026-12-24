@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawMath } from '../lib/draw-math';
 import { drawDiagram } from '../lib/draw-diagram';
 import { filesIn, pictureText } from '../lib/markdown';
 import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
+import { choose as pick } from '../lib/test/pick';
 import WritePage from '../lib/test/WritePage.svelte';
 
 const png = (name: string, type = 'image/png') => new File([new Uint8Array(4)], name, { type });
@@ -124,6 +125,110 @@ describe('writing on the page', () => {
     expect(await drawMath(el, '\\vec{x}', false)).toBeNull();
     expect(set).toHaveBeenCalledWith(expect.stringMatching(/^width:0\.4/));
     set.mockRestore();
+  });
+
+  describe('the language of code', () => {
+    const fieldOf = (page: HTMLElement, i = 0) => page.querySelectorAll<HTMLInputElement>('.language input')[i]!;
+    const key = (el: Element, k: string, more: KeyboardEventInit = {}) => (el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more })), flushSync());
+    /** Goes to it from the code, types a name and takes the first one offered. */
+    async function choose(page: HTMLElement, name: string, i = 0) {
+      const field = fieldOf(page, i);
+      field.focus();
+      flushSync();
+      field.value = name;
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      flushSync();
+      let first: string | undefined;
+      await vi.waitFor(() => {
+        const [option] = document.querySelectorAll('.mica-combobox-option');
+        expect(option?.hasAttribute('data-highlighted')).toBe(true);
+        first = option!.textContent!.trim();
+        expect(first).not.toBe('Plain text');
+      });
+      key(field, 'Enter');
+      await tick();
+      flushSync();
+      return first;
+    }
+    const saved = (props: { onsave: ReturnType<typeof vi.fn> }) => (vi.advanceTimersByTime(1000), props.onsave.mock.lastCall?.[0]);
+
+    it('shows it, and changes it in place with one undo', async () => {
+      const { page, props, done } = setup('One\n\n```python title="a"\nx = 1\n```\n\n```\ny\n```\n\n```brainfuck\n+\n```');
+      expect([0, 1, 2].map((i) => fieldOf(page, i).value)).toEqual(['Python', 'Plain text', 'brainfuck']);
+      // Its letters aren't the text's.
+      expect(page.querySelector('pre code')?.textContent).toBe('x = 1');
+      expect(await choose(page, 'cpp')).toBe('C++');
+      expect(fieldOf(page).value).toBe('C++');
+      expect(document.activeElement).toBe(page);
+      expect(saved(props)).toBe('One\n\n```cpp title="a"\nx = 1\n```\n\n```\ny\n```\n\n```brainfuck\n+\n```');
+      key(page, 'z', { ctrlKey: true });
+      expect(fieldOf(page).value).toBe('Python');
+      expect(saved(props)).toContain('```python title="a"');
+      done();
+    });
+
+    it('changes with the mouse', async () => {
+      const { page, props, done } = setup('```python\nx\n```');
+      fieldOf(page).focus();
+      flushSync();
+      pick([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent!.trim() === 'Go')!);
+      await tick();
+      expect(saved(props)).toBe('```go\nx\n```');
+      done();
+    });
+
+    it('takes any name', async () => {
+      const { page, props, done } = setup('```python\nx\n```');
+      expect(await choose(page, 'My `lang')).toBe('Use “My `lang”');
+      expect(saved(props)).toBe('```My-lang\nx\n```');
+      expect(fieldOf(page).value).toBe('My-lang');
+      done();
+    });
+
+    it('goes from code to drawn and back', async () => {
+      const { page, props, done } = setup('```python\nx^2\n```');
+      page.dispatchEvent(new FocusEvent('focus'));
+      await choose(page, 'math');
+      const block = page.querySelector('.drawn-block')!;
+      // He's in it, so it shows what he writes.
+      expect(block.classList.contains('open')).toBe(true);
+      expect(saved(props)).toBe('```math\nx^2\n```');
+      page.dispatchEvent(new FocusEvent('blur'));
+      expect(block.classList.contains('open')).toBe(false);
+      page.dispatchEvent(new FocusEvent('focus'));
+      await choose(page, 'rust');
+      expect(page.querySelector('.drawn-block')).toBeNull();
+      expect(saved(props)).toBe('```rust\nx^2\n```');
+      done();
+    });
+
+    it('stays open while he picks, and takes the dollars off math', async () => {
+      const { page, props, done } = setup('$$\nx\n$$');
+      page.dispatchEvent(new FocusEvent('focus'));
+      page.querySelector('.figure')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      const block = page.querySelector('.drawn-block')!;
+      page.dispatchEvent(new FocusEvent('blur', { relatedTarget: fieldOf(page) }));
+      expect(block.classList.contains('open')).toBe(true);
+      await choose(page, 'sql');
+      expect(saved(props)).toBe('```sql\nx\n```');
+      done();
+    });
+
+    it('is reached with Shift+Tab, and left with Tab or Escape', async () => {
+      const { page, done } = setup('```python\nx\n```');
+      page.focus();
+      page.dispatchEvent(new FocusEvent('focus'));
+      for (const back of ['Tab', 'Escape']) {
+        key(page, 'Tab', { shiftKey: true });
+        expect(document.activeElement).toBe(fieldOf(page));
+        key(fieldOf(page), back);
+        await tick();
+        flushSync();
+        await vi.waitFor(() => expect(document.activeElement).toBe(page));
+      }
+      expect(fieldOf(page).value).toBe('Python');
+      done();
+    });
   });
 
   it('says what goes there while it is empty', () => {
