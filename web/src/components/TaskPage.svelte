@@ -38,6 +38,8 @@
     phone?: boolean;
   } = $props();
   const ui = $derived(screen.ui);
+  // Each save makes the task a new object, and what's done as one opens isn't for that.
+  const id = $derived(task.id);
   /** A new card, while it's being written. */
   const fresh = $derived(screen.newCard?.id === task.id ? screen.newCard : null);
   /** There's nothing to archive, copy or delete in a new card until something is in it. */
@@ -53,7 +55,7 @@
   /** Whether its title has scrolled out of sight, so the bar says it. */
   let named = $state(false);
   $effect(() => {
-    void task.id;
+    void id;
     const title = body?.querySelector('.title');
     if (!page || !title || typeof IntersectionObserver === 'undefined') return;
     // Out of sight is behind the bar, which stays over the top of the page.
@@ -71,7 +73,7 @@
 
   // Focus comes in with each task, on its text, or a new one's title: the screen reader names it and the keys scroll it.
   $effect(() => {
-    void task.id;
+    void id;
     if (page) page.scrollTop = 0;
     body?.querySelector<HTMLElement>(untrack(() => fresh) ? '.title textarea' : '.text')?.focus({ preventScroll: true });
   });

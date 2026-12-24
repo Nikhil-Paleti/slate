@@ -105,6 +105,32 @@ describe('writing on a card', () => {
     expect([...r.tasks.values()].at(-1)).toMatchObject({ description: 'First words and more and the last', topic_id: 'shed', deleted: false });
   });
 
+  it('leaves the cursor and the scroll place where they are when it saves', async () => {
+    const { ui, r } = await setup();
+    ui.showTopic('shed');
+    flushSync();
+    press('c');
+    for (const open of ['new', 'n']) {
+      if (open === 'n') {
+        press('Escape');
+        ui.show('n');
+        flushSync();
+      }
+      // The page has the focus once it has come in.
+      await pause(50);
+      const section = document.querySelector<HTMLElement>('.task-page')!;
+      page().focus();
+      expect(document.activeElement).toBe(page());
+      write('Some words');
+      section.scrollTop = 40;
+      const saved = [...r.tasks.values()].map((t) => t.description);
+      await pause(1200);
+      expect([...r.tasks.values()].map((t) => t.description)).not.toEqual(saved);
+      expect(document.activeElement).toBe(page());
+      expect(section.scrollTop).toBe(40);
+    }
+  });
+
   it('leaves nothing of a new card whose text was clicked and not written in', async () => {
     const { r } = await setup();
     const was = r.tasks.size;

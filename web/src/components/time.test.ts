@@ -210,6 +210,18 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
+  it('keeps what is typed in the form when the task changes', async () => {
+    const { target, session, comp } = await setup();
+    button(target, 'Add time').click();
+    flushSync();
+    fill(target, 'Note', 'call');
+    session.replica.edit('task', 'i1', { title: 'Taxes, again' });
+    flushSync();
+    expect(target.querySelector('form.form')).not.toBeNull();
+    expect([...target.querySelectorAll<HTMLInputElement>('form.form input')].some((i) => i.value === 'call')).toBe(true);
+    unmount(comp);
+  });
+
   it('fixes and removes an entry, with undo', async () => {
     const { target, session, screen, comp, entries } = await setup();
     target.querySelector<HTMLButtonElement>('.time .entry .open')!.click();
