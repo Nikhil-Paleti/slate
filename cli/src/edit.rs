@@ -548,7 +548,11 @@ pub fn place(ctx: &Ctx, a: MoveArgs) -> Done {
     let mut args = json!({ "id": id });
     for (way, given) in [("before", &a.before), ("after", &a.after)] {
         if let Some(other) = given {
-            let way = if a.notes { format!("notes_{way}") } else { way.to_owned() };
+            let way = if a.notes {
+                format!("notes_{way}")
+            } else {
+                way.to_owned()
+            };
             args[way] = short(other)?;
         }
     }

@@ -178,7 +178,10 @@ fn all_notes_in_their_own_order() {
     assert_eq!(ids, ["task-001", "task-003", "task-002"]);
     // The topic keeps its own order.
     let out = s.slate(&["notes", "-t", "shed"]).ok();
-    assert!(out.contains("task-001 Roof plan\n  task-002 Paint"), "{out}");
+    assert!(
+        out.contains("task-001 Roof plan\n  task-002 Paint"),
+        "{out}"
+    );
     let run = s.slate(&["note", "add", "Loose"]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
 }
