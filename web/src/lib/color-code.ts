@@ -2,6 +2,7 @@
 // does it is loaded the first time there's code to color, and the service
 // worker keeps it from then on.
 
+import type { Attachment } from 'svelte/attachments';
 import { languageOf } from './languages';
 
 type Highlight = typeof import('./highlighter').highlight;
@@ -69,4 +70,31 @@ export function colorsOf(info: string, code: string): Colored[] | null {
     }
   }
   return out;
+}
+
+/** Colors the code in the `html` just put in this element. */
+export function showColors(html: string): Attachment {
+  return (node) => {
+    if (!html.includes('<code class="language-')) return;
+    void loadColors().then(
+      () => {
+        for (const el of node.querySelectorAll<HTMLElement>('code[class^="language-"]')) colorIn(el);
+      },
+      () => {},
+    );
+  };
+}
+
+function colorIn(el: HTMLElement): void {
+  const code = el.textContent;
+  const parts: (Node | string)[] = [];
+  let at = 0;
+  for (const { from, to, kind } of colorsOf(el.className.slice('language-'.length), code)!) {
+    const span = document.createElement('span');
+    span.className = `code-${kind}`;
+    span.textContent = code.slice(from, to);
+    parts.push(code.slice(at, from), span);
+    at = to;
+  }
+  el.replaceChildren(...parts, code.slice(at));
 }

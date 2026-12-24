@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { colorsOf, loadColors } from './color-code';
+import { colorsOf, loadColors, showColors } from './color-code';
+import { renderMarkdown } from './markdown';
 
 const parts = (info: string, code: string) => colorsOf(info, code)!.map((c) => `${c.kind} ${code.slice(c.from, c.to)}`);
 
@@ -30,4 +32,16 @@ describe('the colors of code', () => {
     ['toml', 'a = 1'],
     ['svelte', '<p class="x">{a}</p>'],
   ])('are there for %s', (info, code) => expect(parts(info, code).length).toBeGreaterThan(0));
+
+  it('are put in the HTML of a text, and leave its letters as they are', async () => {
+    const code = 'x = "<b>&amp;</b>" # <i>';
+    const html = renderMarkdown(`\`\`\`python title="a"\n${code}\n\`\`\`\n\n\`\`\`\nreturn 1\n\`\`\`\n\n\`\`\`mermaid\npie\n\`\`\``);
+    const el = document.createElement('div');
+    el.innerHTML = html;
+    showColors(html)(el);
+    await loadColors();
+    await Promise.resolve();
+    expect([...el.querySelectorAll('[class^="code-"]')].map((x) => x.textContent)).toEqual(['"<b>&amp;</b>"', '# <i>']);
+    expect([...el.querySelectorAll('code')].map((x) => x.textContent)).toEqual([code, 'return 1', 'pie']);
+  });
 });

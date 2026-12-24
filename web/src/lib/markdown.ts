@@ -854,6 +854,9 @@ export function definition(text: string): { label: string; href: string; title: 
   return end && { label: labelOf(label[1]!), href, title: '', end: end.index + end[0].length };
 }
 
+/** Names the language of code for what colors it (color-code.ts), as every reader of Markdown does. */
+const languageClass = (info: string): string => (/^\S/.test(info) && info !== 'math' && info !== 'mermaid' ? ` class="language-${escapeHtml(unescaped(/^\S+/.exec(info)![0]))}"` : '');
+
 const TAG = { strong: 'strong', em: 'em', strike: 'del' } as const;
 
 /** Names the math for what draws it (draw-math.ts); until then its source shows. */
@@ -905,7 +908,7 @@ function blocksHtml(list: Block[]): string {
         case 'rule':
           return '<hr>';
         case 'code':
-          return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : b.info === 'mermaid' ? ' class="diagram"' : ''}><code>${escapeHtml(b.text)}</code></pre>`;
+          return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : b.info === 'mermaid' ? ' class="diagram"' : ''}><code${languageClass(b.info)}>${escapeHtml(b.text)}</code></pre>`;
         case 'quote':
           return b.callout
             ? `<blockquote class="callout ${b.callout}"><p class="callout-title">${CALLOUTS[b.callout]}</p>${blocksHtml(b.inside)}</blockquote>`
