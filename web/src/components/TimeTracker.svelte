@@ -33,6 +33,8 @@
     oncancel?: () => void;
   } = $props();
   const replica = $derived(screen.session.replica);
+  // Each save makes the task a new object. The form closes for another task, not for that.
+  const id = $derived(task.id);
   const entries = $derived(screen.timeEntriesOf(task));
   const own = $derived(entries.reduce((sum, e) => sum + durationOf(e), 0));
 
@@ -45,7 +47,7 @@
   let problem = $state('');
 
   $effect(() => {
-    void task.id;
+    void id;
     form = null;
     all = false;
     if (adding) untrack(openAdd);

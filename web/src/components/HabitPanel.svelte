@@ -58,8 +58,9 @@
   let confirming = $state(false);
 
   // The panel takes focus when it opens, and again on another habit (beside the list, only if it had it).
+  const id = $derived(habit.id);
   $effect(() => {
-    void habit.id;
+    void id;
     open = true;
     focusPanel(body);
   });

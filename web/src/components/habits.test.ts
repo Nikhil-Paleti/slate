@@ -183,6 +183,17 @@ describe('habit panel', () => {
     return { ...s, panelTarget: document.querySelector<HTMLElement>('.habit-panel')!, panel };
   }
 
+  it('leaves the focus where it is when the habit changes', async () => {
+    const { session, panelTarget, panel, comp } = await open();
+    const name = panelTarget.querySelector<HTMLElement>('input, textarea')!;
+    name.focus();
+    session.replica.edit('habit', 'read', { name: 'Read more' });
+    flushSync();
+    expect(document.activeElement).toBe(name);
+    unmount(panel);
+    unmount(comp);
+  });
+
   it('opens from the page with the streak and a month of days', async () => {
     const { ui, panelTarget, panel, comp, today } = await open();
     expect(ui.habit).toBe('read');
