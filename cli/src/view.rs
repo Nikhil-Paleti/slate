@@ -128,10 +128,16 @@ fn plan_cells(st: Style, i: &Value, today: Date) -> Vec<String> {
     }
     if let Some(day) = day {
         let at = i["do_at"].as_str().map(|t| format!(" {t}"));
-        let (text, when) = match day.parse::<Date>() {
+        let short = |day: &str| match day.parse::<Date>() {
             Ok(d) => dates::short(d, today),
             Err(_) => (day.to_owned(), When::Later),
         };
+        let (mut text, mut when) = short(day);
+        if let Some(until) = i["do_until"].as_str() {
+            // It's late only after the last of its days.
+            let (last, then) = short(until);
+            (text, when) = (format!("{text} to {last}"), then);
+        }
         let text = text + &at.unwrap_or_default();
         cells.push(match when {
             _ if closed => st.dim(&text),
@@ -229,7 +235,16 @@ pub fn detail(st: Style, i: &Value, parent: Option<&Value>, names: &Names, today
             .as_str()
             .map(|t| format!(" at {t}"))
             .unwrap_or_default();
-        facts.push(format!("do on {}{at}", due_cell(st, day, today, closed)));
+        let days = match i["do_until"].as_str() {
+            Some(until) => {
+                let from = day
+                    .parse()
+                    .map_or(day.to_owned(), |d| dates::short(d, today).0);
+                format!("{from} to {}", due_cell(st, until, today, closed))
+            }
+            None => due_cell(st, day, today, closed),
+        };
+        facts.push(format!("do on {days}{at}"));
     }
     match i["estimate"].as_i64() {
         Some(m) => facts.push(format!("est {}", crate::estimate::show(m))),
@@ -392,6 +407,19 @@ mod tests {
             ]
         );
         let title = |i: Value| row(st, &i, &names, today)[3].clone();
+        let several = json!({"title": "Paint", "status": "todo", "estimate": 360,
+                             "do_on": "2026-12-05", "do_until": "2026-12-08", "do_at": "10:00"});
+        assert_eq!(title(several.clone()), "Paint  ~6h yesterday to Tue 10:00");
+        let red = Style { on: true };
+        let late = |today| row(red, &several, &names, today)[3].contains("\x1b[31m");
+        assert!(
+            !late(jiff::civil::date(2026, 12, 8)),
+            "it's on its last day"
+        );
+        assert!(late(jiff::civil::date(2026, 12, 9)));
+        assert!(
+            detail(st, &several, None, &names, today).contains("do on yesterday to Tue at 10:00")
+        );
         let i = |status: Value| json!({"title": "Paint", "status": status});
         assert_eq!(title(i(json!("backlog"))), "Paint  no plan");
         assert_eq!(title(i(json!("done"))), "Paint");

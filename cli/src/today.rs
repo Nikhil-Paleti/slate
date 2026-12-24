@@ -1,5 +1,6 @@
 //! `slate today`: what's planned for today, what was planned earlier and
-//! isn't done, and what it adds up to.
+//! isn't done, and what it adds up to. A task that takes several days is on
+//! each of them, for an even share of its estimate, and late after the last.
 
 use std::collections::HashSet;
 
@@ -27,22 +28,33 @@ struct Day {
 
 fn day(planned: Vec<Value>, due: Vec<Value>, today: Date) -> Day {
     let text = |t: &Value, k: &str| t[k].as_str().unwrap_or_default().to_owned();
+    let last = |t: &Value| match t["do_until"].as_str() {
+        Some(day) => day.to_owned(),
+        None => text(t, "do_on"),
+    };
+    let now = today.to_string();
     let mut planned = planned;
-    // By day, then by time, what has no time last. The sort keeps the rest
-    // in the order the server gave: by priority.
+    // What's late by its day, then by time, what has no time last. The sort
+    // keeps the rest in the order the server gave: by priority.
     planned.sort_by_key(|t| {
         let at = text(t, "do_at");
-        (text(t, "do_on"), at.is_empty(), at)
+        (last(t).min(now.clone()), at.is_empty(), at)
     });
     let ids: HashSet<String> = planned.iter().map(|t| text(t, "id")).collect();
     // A subtask's time is part of its parent's.
     let minutes = planned
         .iter()
         .filter(|t| !ids.contains(&text(t, "parent_id")))
-        .filter_map(|t| t["estimate"].as_i64())
+        .filter_map(|t| {
+            let days = (t["do_on"].as_str(), t["do_until"].as_str());
+            Some(slate_core::dates::share(
+                t["estimate"].as_i64()?,
+                days.0,
+                days.1,
+            ))
+        })
         .sum();
-    let now = today.to_string();
-    let (late, today) = planned.into_iter().partition(|t| text(t, "do_on") < now);
+    let (late, today) = planned.into_iter().partition(|t| last(t) < now);
     Day {
         late,
         today,
@@ -151,5 +163,24 @@ mod tests {
         assert_eq!(ids(&d.today), ["ten", "three", "any", "sub", "lone"]);
         assert_eq!(ids(&d.due), ["later"]);
         assert_eq!(d.minutes, 30 + 60 + 5 + 15);
+
+        let days = |id: &str, on: &str, until: &str, at: Option<&str>| {
+            let mut t = t(id, Some(on), at, Some(180), None);
+            t["do_until"] = json!(until);
+            t
+        };
+        let d = day(
+            vec![
+                days("last", "2026-12-21", "2026-12-23", None),
+                days("over", "2026-12-20", "2026-12-22", None),
+                days("first", "2026-12-23", "2026-12-25", Some("09:00")),
+                t("old", Some("2026-12-21"), None, Some(15), None),
+            ],
+            vec![],
+            today,
+        );
+        assert_eq!(ids(&d.late), ["old", "over"]);
+        assert_eq!(ids(&d.today), ["first", "last"], "by time");
+        assert_eq!(d.minutes, 60 * 3 + 15);
     }
 }

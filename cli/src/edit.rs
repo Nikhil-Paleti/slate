@@ -39,6 +39,11 @@ pub struct EditArgs {
     #[arg(long, value_name = "DAY")]
     on: Option<String>,
 
+    /// The last day, for a task that takes several from its day on: fri,
+    /// dec 24, or none for one day. --on alone moves it along.
+    #[arg(long, value_name = "DAY")]
+    until: Option<String>,
+
     /// The time to do it: 10:00, 3pm, or none to clear it. With no
     /// day set, it's today.
     #[arg(long, value_name = "TIME")]
@@ -132,6 +137,11 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     if let Some(d) = &a.on {
         let day = dates::flag(d, today)?;
         body.insert("do_on".into(), json!(day.map(|d| d.to_string())));
+    }
+    if let Some(d) = &a.until {
+        let on = body.get("do_on").unwrap_or(&task["do_on"]).as_str();
+        let day = dates::until_flag(d, on.and_then(|d| d.parse().ok()), today)?;
+        body.insert("do_until".into(), json!(day.map(|d| d.to_string())));
     }
     if let Some(t) = &a.at {
         let at = dates::at_flag(t)?;

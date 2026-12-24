@@ -136,18 +136,20 @@ pub fn read(words: &[&str], today: Date) -> Option<(Date, usize)> {
     None
 }
 
+/// The last of several days in `text`: the first such day from `from` on, but
+/// today and tomorrow are what they are.
+pub fn last(text: &str, from: Date, today: Date) -> Option<Date> {
+    let named = ["today", "tod", "tomorrow", "tmr", "tmrw"];
+    let named = named.iter().any(|n| text.trim().eq_ignore_ascii_case(n));
+    whole(text, if named { today } else { from })
+}
+
 /// Days in one word, joined by a dash: wed-fri, today-thu, 12/30-1/2. The
 /// second is the first such day from the first one on.
 fn range(word: &str, today: Date) -> Option<(Date, Date)> {
     let (a, b) = word.split_once(['-', '–'])?;
-    let one = |w: &str, from| read(&[w], from).map(|(d, _)| d);
-    let from = one(a, today)?;
-    // today and tomorrow are what they are, wherever they stand.
-    let named = matches!(
-        b.to_ascii_lowercase().as_str(),
-        "today" | "tod" | "tomorrow" | "tmr" | "tmrw"
-    );
-    let to = one(b, if named { today } else { from })?;
+    let from = whole(a, today)?;
+    let to = last(b, from, today)?;
     (to >= from).then_some((from, to))
 }
 
