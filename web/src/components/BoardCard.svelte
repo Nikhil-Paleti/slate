@@ -2,6 +2,7 @@
   // What goes on a board card; mica's Board draws the card around it.
   import { Badge, Icon, PriorityIcon } from 'mica';
   import { THEME } from '../lib/color';
+  import { isRepeating, missedText, repeatText } from '../lib/repeat';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel, firstLine } from '../lib/view';
@@ -29,6 +30,7 @@
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const related = $derived(screen.relatedOf(task));
   const blockers = $derived(screen.blockersOf(task));
+  const missed = $derived(missedText(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** Its topic, or its space with no topic; a topic's own board leaves it out. */
   const home = $derived(screen.topic ? undefined : screen.homeOf(task));
@@ -53,9 +55,11 @@
   <span class="title">{name}</span>
   <span class="end"><RowArchive {screen} {task} /></span>
 </span>
+{#if missed}<span class="about">{missed}</span>{/if}
 {#if blockers.length}<span class="blocked"><BlockedLine {blockers} {onopen} /></span>{/if}
 {#if note && firstLine(task.description)}<span class="about">{firstLine(task.description)}</span>{/if}
 <span class="meta">
+  {#if isRepeating(task)}<Icon name="repeat" size="sm" label={repeatText(task.repeats)} />{/if}
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
   {#if related}<RelatedCount progress={related} />{/if}
