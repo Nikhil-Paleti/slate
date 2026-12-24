@@ -28,6 +28,8 @@ export type Inline =
   /** `bare`: an address on its own in the text. `picture`: written as one, but it isn't kept in slate. */
   | { kind: 'link'; href: string; title?: string; inside: Inline[]; bare?: boolean; picture?: boolean; at?: Place }
   | { kind: 'break' }
+  /** $x^2$ or $$x^2$$: `text` is all of it, `tex` what's between. */
+  | { kind: 'math'; text: string; tex: string; large: boolean; at: Place }
   | { kind: 'picture'; file: string; alt: string; at: Place };
 
 export interface ListItem {
@@ -45,7 +47,8 @@ export type Block =
   | { kind: 'definition'; text: string }
   | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
   | { kind: 'quote'; inside: Block[] }
-  | { kind: 'code'; info: string; text: string }
+  /** `dollars`: math between $$ and $$, on one line or on lines of their own. ```math says the same. */
+  | { kind: 'code'; info: string; text: string; dollars?: 'line' | 'lines' }
   | { kind: 'rule' }
   | { kind: 'table'; align: Align[]; rows: Inline[][][] };
 
@@ -102,6 +105,10 @@ const ADDRESS = /https?:\/\/[^\s<`]+/iy;
 const MAIL = /[\w.+-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.[a-z0-9_-]*[a-z0-9](?![\w@-])/iy;
 /** <https://…> and <someone@…>. */
 const ANGLED = /<(?:([a-z][a-z0-9+.-]{1,31}:[^\s<>]*)|([\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*))>/iy;
+/** Math the way GitHub takes it: right against its $, on one line. $`…`$ is for math full of marks. */
+const MATH = /\$\$(?!\$)((?:\\.|[^$\\\n])+)\$\$|\$`([^`\n]+)`\$(?!\w)|\$(?![\s$`])((?:\\.|[^$\\\n])+)(?<!\s)\$(?![\w$])/y;
+/** "$5 and $", "$20-30 a month": an amount, with words after it. */
+const PRICE = /^\d[\d.,]*\s?[kmb]?\b(?:[^\\{}^_=]*[a-z]{3}|\s(?:to|or)\s)/i;
 /** An HTML tag or comment. It's only text, with nothing in it read as marks. */
 const HTML = /<(?:\/?[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?|!--(?!-?>)[\s\S]*?--)>/iy;
 const ENTITY = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]*));/iy;
@@ -210,6 +217,14 @@ export function readInline(s: string, targets: Targets = NONE): Inline[] {
         i += run.length;
       }
       continue;
+    }
+    if (c === '$' && !/[\w$]/.test(s[i - 1] ?? '')) {
+      const m = at(MATH, s, i);
+      if (m && !(m[3] && PRICE.test(m[3]))) {
+        push({ kind: 'math', text: m[0], tex: (m[1] ?? m[2] ?? m[3]!).trim(), large: m[1] !== undefined, at: { from: i, to: i + m[0].length, opens: 0, closes: 0 } });
+        i += m[0].length;
+        continue;
+      }
     }
     if (c === '<' && i < lastTag) {
       const m = at(ANGLED, s, i);
@@ -353,7 +368,7 @@ function pictureAt(to: Target, at: Place, alt: string): Inline | null {
 
 /** What a text says without its marks, for a picture's words. */
 function plainText(s: string, targets: Targets): string {
-  const words = (list: Inline[]): string => list.map((x) => ('inside' in x ? words(x.inside) : x.kind === 'break' ? ' ' : x.kind === 'picture' ? x.alt : x.text)).join('');
+  const words = (list: Inline[]): string => list.map((x) => ('inside' in x ? words(x.inside) : x.kind === 'break' ? ' ' : x.kind === 'picture' ? x.alt : x.kind === 'math' ? x.tex : x.text)).join('');
   return words(readInline(s, targets));
 }
 
@@ -455,13 +470,15 @@ const FENCE = /^(`{3,})([^`]*)$|^(~{3,})(.*)$/;
 const HEADING = /^(#{1,6})(?:[ \t]+(.*?))??(?:[ \t]+#+)?[ \t]*$/;
 /** Under a paragraph, it makes that a heading. */
 const UNDERLINE = /^(?:=+|-+)[ \t]*$/;
+/** $$ alone or before math that goes on under it, or $$ math $$. */
+export const MATH_BLOCK = /^\$\$(?!\$)(?:((?:\\.|[^$\\])+)\$\$[ \t]*|[ \t]*|([^$]*[\\^_=][^$]*))$/;
 const BULLET = /^[-*+](?=[ \t]|$)/;
 const NUMBER = /^(\d{1,9})([.)])(?=[ \t]|$)/;
 
 /** Whether a line starts something other than a paragraph, whatever is under it. */
 export function startsBlock(line: string): boolean {
   const l = line.trimStart();
-  return RULE.test(l) || HEADING.test(l) || FENCE.test(l) || l.startsWith('>') || BULLET.test(l) || NUMBER.test(l);
+  return RULE.test(l) || HEADING.test(l) || FENCE.test(l) || l.startsWith('>') || BULLET.test(l) || NUMBER.test(l) || MATH_BLOCK.test(l);
 }
 
 /** Whether a line under a paragraph makes that a heading. */
@@ -542,6 +559,8 @@ type Leaf =
   | { kind: 'paragraph'; into: Open; lines: string[] }
   | { kind: 'fence'; into: Open; lines: string[]; info: string; end: RegExp; in: number }
   | { kind: 'code'; into: Open; lines: string[] }
+  /** Between $$ and $$. Until it's closed it may turn out to be only text. */
+  | { kind: 'math'; into: Open; lines: string[]; raw: string[] }
   | { kind: 'table'; into: Open; align: Align[]; rows: Inline[][][] };
 
 /** Quotes and items this deep are no longer drawn, only their text. */
@@ -581,6 +600,10 @@ export function readMarkdown(src: string): Block[] {
       if (text) leaf.into.inside.push({ kind: 'paragraph', text: words(text) });
       return;
     }
+    if (leaf.kind === 'math') {
+      const text = leaf.raw.join('\n').trim();
+      return void leaf.into.inside.push({ kind: 'paragraph', text: words(text) });
+    }
     if (leaf.kind === 'code') while (!leaf.lines.at(-1)!.trim()) leaf.lines.pop();
     leaf.into.inside.push({ kind: 'code', info: leaf.kind === 'fence' ? leaf.info : '', text: leaf.lines.join('\n') });
   };
@@ -595,6 +618,16 @@ export function readMarkdown(src: string): Block[] {
         line.space(now.leaf.in);
         now.leaf.lines.push(line.rest);
       }
+      return;
+    }
+    if (all && now.leaf?.kind === 'math' && !line.blank) {
+      const { into, lines, raw } = now.leaf;
+      const end = /^(.*?)\$\$[ \t]*$/.exec(line.rest);
+      raw.push(unspaced(line.rest));
+      if (!end) return void lines.push(line.rest);
+      if (end[1]!.trim()) lines.push(end[1]!);
+      now.leaf = null;
+      into.inside.push({ kind: 'code', info: 'math', text: lines.join('\n'), dollars: 'lines' });
       return;
     }
     if (all && now.leaf?.kind === 'code' && (line.blank || line.in > 3)) {
@@ -641,6 +674,13 @@ export function readMarkdown(src: string): Block[] {
         const mark = (fence[1] ?? fence[3])!;
         start();
         now.leaf = { kind: 'fence', into: into(), lines: [], info: (fence[2] ?? fence[4])!.trim(), end: new RegExp(`^${mark[0]}{${mark.length},}[ \\t]*$`), in: line.in };
+        return;
+      }
+      const math = MATH_BLOCK.exec(rest);
+      if (math) {
+        const inside = start();
+        if (math[1]) inside.push({ kind: 'code', info: 'math', text: math[1].trim(), dollars: 'line' });
+        else now.leaf = { kind: 'math', into: into(), lines: math[2] ? [math[2]] : [], raw: [rest] };
         return;
       }
       /** The paragraph this is right under. */
@@ -769,6 +809,9 @@ export function definition(text: string): { label: string; href: string; title: 
 
 const TAG = { strong: 'strong', em: 'em', strike: 'del' } as const;
 
+/** Names the math for what draws it (draw-math.ts); until then its source shows. */
+const mathIn = (tex: string, large: boolean): string => `data-math="${large ? 'large' : 'line'}" data-tex="${escapeHtml(tex)}"`;
+
 function inlineHtml(list: Inline[]): string {
   return list
     .map((x) => {
@@ -779,6 +822,8 @@ function inlineHtml(list: Inline[]): string {
           return `<code>${escapeHtml(x.text)}</code>`;
         case 'break':
           return '<br>';
+        case 'math':
+          return `<span ${mathIn(x.tex, x.large)}>${escapeHtml(x.text)}</span>`;
         case 'picture':
           return `<img data-file="${x.file}" alt="${escapeHtml(x.alt)}">`;
         case 'link':
@@ -809,7 +854,7 @@ function blocksHtml(list: Block[]): string {
         case 'rule':
           return '<hr>';
         case 'code':
-          return `<pre><code>${escapeHtml(b.text)}</code></pre>`;
+          return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : ''}><code>${escapeHtml(b.text)}</code></pre>`;
         case 'quote':
           return `<blockquote>${blocksHtml(b.inside)}</blockquote>`;
         case 'table': {

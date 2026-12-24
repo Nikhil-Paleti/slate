@@ -5,6 +5,7 @@ import type { Node } from 'prosemirror-model';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import type { Pictures } from '../pictures.svelte';
 import { fillIn } from '../show-pictures.svelte';
+import { codeBlock } from './drawn';
 
 /** A list item, with a box to tick where it has one. */
 class Item implements NodeView {
@@ -79,6 +80,7 @@ class Picture implements NodeView {
 }
 
 export const pieces = (pictures: Pictures | undefined): Record<string, NodeViewConstructor> => ({
+  code_block: codeBlock,
   list_item: (node, view, at) => new Item(node, view, at),
   picture: (node) => new Picture(node, pictures),
 });

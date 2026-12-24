@@ -19,6 +19,7 @@ describe('a page as Markdown', () => {
       'one\ntwo\n\n---\n\nthree',
       '- a\n\n  Then\n- b',
       '- # Head\n- > said\n- ```\n  x\n  ```\n- - a\n  - b',
+      'So $x_1*y*z$ costs $5, not $10.\n\n$$\na\n- b\n$$\n\n$$c$$\n\n```math\nd\n```',
       'See [this](https://a.b/c "What it is") and ![that](https://a.b/p.png).\n\n[1]: https://a.b/c\n[2]: https://a.b/d',
     ])
       expect(round(s)).toBe(s);
@@ -49,8 +50,8 @@ describe('a page as Markdown', () => {
       const text = writeDoc(doc);
       // Where it had to be careful it may write it plainer the next time, and say the same.
       if (round(text) !== text) expect(readDoc(round(text)).toJSON(), `${seed}: ${JSON.stringify(text)}`).toEqual(readDoc(text).toJSON());
-      // Not a letter lost: marks aside, both say the same.
-      const letters = (n: Node) => n.textBetween(0, n.content.size, '', ' ').replace(/\s+/g, '');
+      // Not a letter lost: marks aside, and the $ around math, both say the same.
+      const letters = (n: Node) => n.textBetween(0, n.content.size, '', ' ').replace(/[\s$]+/g, '');
       expect(letters(readDoc(text)), `${seed}: ${JSON.stringify(text)}`).toBe(letters(doc));
     }
   });

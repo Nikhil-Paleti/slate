@@ -7,6 +7,7 @@ import { EditorView } from 'prosemirror-view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { typing } from './keys';
 import { autoLinks } from './links';
+import { mathMarks } from './math';
 import { evenTables } from './tables';
 import { readDoc, writeDoc } from './text';
 
@@ -18,7 +19,7 @@ afterEach(() => view.destroy());
 /** A page with this text, the cursor where | is or at the end. */
 function page(text = '') {
   view = new EditorView(document.createElement('div'), {
-    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
+    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [mathMarks, autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
   });
   let at = -1;
   const before = text.split('¦')[0]!;
@@ -109,6 +110,25 @@ describe('typing on the page', () => {
       page();
       type(typed!);
       expect(says(), typed).toBe(text);
+    }
+  });
+
+  it('takes math as it is, and dollars as dollars', () => {
+    for (const [typed, text, math] of [
+      ['So $a_1*b_2*c$ and *x* ', 'So $a_1*b_2*c$ and *x*', ['$a_1*b_2*c$']],
+      ['Set $\\{x\\}$ or $\\alpha_i b_i$.', 'Set $\\{x\\}$ or $\\alpha_i b_i$.', ['$\\{x\\}$', '$\\alpha_i b_i$']],
+      ['It is $5 for *one* and $10', 'It is $5 for *one* and $10', []],
+      ['\\$x$ y', '\\$x\\$ y', []],
+      ['$$\na\nb\n\n\nafter', '$$\na\nb\n$$\n\nafter', []],
+      ['$$x^2$$\nafter', '$$x^2$$\n\nafter', []],
+      ['$x$\b y', '$x y', []],
+    ] as const) {
+      page();
+      type(typed);
+      expect(says(), typed).toBe(text);
+      const marked: string[] = [];
+      view.state.doc.descendants((n) => void (n.marks.some((m) => m.type.name === 'math') && marked.push(n.text!)));
+      expect(marked, typed).toEqual(math);
     }
   });
 

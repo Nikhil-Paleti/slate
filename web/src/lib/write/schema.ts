@@ -57,9 +57,9 @@ export const schema = new Schema({
           : ['li', { class: 'task' }, ['input', { type: 'checkbox', contenteditable: 'false', ...(n.attrs.done ? { checked: '' } : {}) }], ['div', 0]],
     },
     blockquote: { content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'blockquote' }], toDOM: () => ['blockquote', 0] },
-    /** `info` is what follows the backticks, like a language. */
+    /** `info` is what follows the backticks, like a language. `dollars`: math in $$, on one 'line' or on 'lines'. */
     code_block: {
-      attrs: { info: { default: '', validate: 'string' } },
+      attrs: { info: { default: '', validate: 'string' }, dollars: { default: null, validate: 'string|null' } },
       content: 'text*',
       marks: '',
       group: 'block',
@@ -129,6 +129,8 @@ export const schema = new Schema({
     },
     em: { parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }], toDOM: () => ['em', 0] },
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }], toDOM: () => ['del', 0] },
+    /** $x^2$, dollars and all: math.ts keeps it on what is math, and drawn.ts draws it. */
+    math: { code: true, inclusive: false, parseDOM: [{ tag: 'span.math' }], toDOM: () => ['span', { class: 'math', spellcheck: 'false' }, 0] },
     code: { code: true, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', { spellcheck: 'false' }, 0] },
   },
 });
