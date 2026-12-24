@@ -251,6 +251,94 @@ describe('the highlight', () => {
   });
 });
 
+describe('on a canvas, once a card is let go', () => {
+  const card = (id: string) => document.querySelector<HTMLElement>(`.mica-canvas-item[data-id="${id}"]`)!;
+  const click = (id: string, shiftKey = false) => {
+    card(id).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey }));
+    flushSync();
+  };
+  const marked = () => [...document.querySelectorAll<HTMLElement>('.mica-canvas-item.selected')].map((el) => el.dataset.id);
+  const key = (on: Element, name: string) => {
+    on.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    flushSync();
+  };
+  const clickGround = () => {
+    const ground = document.querySelector('.mica-canvas-surface')!;
+    for (const type of ['pointerdown', 'pointerup']) {
+      ground.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, clientX: 5, clientY: 5 }));
+    }
+    flushSync();
+  };
+  const onCanvas = async () => {
+    const app = await setup();
+    app.ui.showTopic('p');
+    app.ui.showAs('canvas');
+    flushSync();
+    return app;
+  };
+
+  it.each<[string, () => void]>([
+    ['a click on the ground', clickGround],
+    ['Shift and a click on the card', () => click('a', true)],
+    ['Escape on the card', () => key(card('a'), 'Escape')],
+    ['Escape elsewhere', () => press('Escape')],
+    ['picking more cards, then none', () => (click('b', true), click('c', true), clickGround())],
+    ['picking more cards, then letting go of each', () => (click('b', true), click('a', true), click('b', true))],
+  ])('no key acts on it: %s', async (_how, letGo) => {
+    const { ui, session } = await onCanvas();
+    click('a');
+    expect(marked()).toEqual(['a']);
+    letGo();
+    expect(marked()).toEqual([]);
+    // Wherever the keyboard is: on the card still, or off the canvas.
+    for (const on of [card('a'), document.body]) {
+      for (const name of ['s', 'p', 'm', 'e']) key(on, name);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(ui.moving).toBe(false);
+    }
+    for (const id of ['a', 'b', 'c']) expect(session.replica.tasks.get(id)!.archived_at ?? null).toBeNull();
+  });
+
+  it('keys leave it alone while others are still picked', async () => {
+    const { ui } = await onCanvas();
+    click('a');
+    click('b', true);
+    click('c', true);
+    click('a', true);
+    expect(marked()).toEqual(['b', 'c']);
+    expect(ui.highlighted).not.toBe('a');
+  });
+
+  it('keys act on the next card picked', async () => {
+    const { session } = await onCanvas();
+    click('a');
+    clickGround();
+    click('b');
+    press('e');
+    expect(session.replica.tasks.get('b')!.archived_at).not.toBeNull();
+    expect(session.replica.tasks.get('a')!.archived_at ?? null).toBeNull();
+    await toastSettled();
+  });
+
+  it('a card picked elsewhere, like one just made beside it, takes its place', async () => {
+    const { ui } = await onCanvas();
+    click('a');
+    ui.selected = 'b';
+    flushSync();
+    expect(marked()).toEqual(['b']);
+    press('m');
+    expect(ui.moving).toBe(true);
+  });
+
+  it('J on the list goes on from a card still picked', async () => {
+    const { ui } = await onCanvas();
+    click('a');
+    press('l');
+    press('j');
+    expect(ui.selected).toBe('b');
+  });
+});
+
 describe('E', () => {
   it('archives the selected row and moves on to the next one', async () => {
     const { ui, session } = await setup();

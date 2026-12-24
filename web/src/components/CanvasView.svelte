@@ -196,12 +196,18 @@
     newFrame();
   }
 
-  // One card picked is the task the rest of the app acts on (S, P, T, the panel).
+  /** What was picked before, to tell a card let go here from a task picked elsewhere. */
+  let before: string[] = [];
+  // One card picked is the task the rest of the app acts on (S, P, M, E, the
+  // panel), until it's let go: then no key acts on it unseen.
   $effect(() => {
-    const picked = selected.filter((id) => r.tasks.has(id));
-    const one = picked.length === 1 && selected.length === 1 ? picked[0]! : null;
+    const now = selected;
+    const one = now.length === 1 && r.tasks.has(now[0]!) ? now[0]! : null;
     untrack(() => {
-      if (one && ui.selected !== one) ui.selected = one;
+      const last = ui.selected;
+      if (one && last !== one) ui.selected = one;
+      else if (last && before.includes(last) && !now.includes(last)) ui.selected = null;
+      before = now;
     });
   });
   /** Picks a card and moves the view to it, clear of the bars. */
