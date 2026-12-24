@@ -39,6 +39,16 @@ const button = (root: ParentNode, name: string) =>
   [...root.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === name)!;
 
 describe('sidebar', () => {
+  it('shows the logo and the name above New, read out once', async () => {
+    const { target, comp } = await setup();
+    const brand = target.querySelector('.brand')!;
+    expect(brand.textContent?.trim()).toBe('slate');
+    expect(brand.querySelector('[data-app-mark]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(brand.querySelectorAll('svg path')).toHaveLength(2);
+    expect(brand.compareDocumentPosition(button(target, 'New')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    unmount(comp);
+  });
+
   it('has one New menu that creates a card, a topic, a space or a habit', async () => {
     const { ui, target, comp } = await setup();
     const buttons = [...target.querySelectorAll('button')].map((b) => b.textContent?.trim());

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, type DotState } from 'mica';
+  import { AppMark, Button, Icon, Menu, NavItem, NavSection, Sidebar, StatusDot, type DotState } from 'mica';
   import '../lib/glyphs';
   import { newMenu } from '../lib/palette';
   import type { Screen } from '../lib/screen.svelte';
@@ -27,6 +27,18 @@
 
 <Sidebar label="Sidebar">
   {#snippet header()}
+    <div class="brand">
+      <AppMark name="slate" decorative>
+        {#snippet mark()}
+          <!-- The shapes of public/icon.svg, in the theme's colour. -->
+          <svg viewBox="0 0 96 96" fill="currentColor">
+            <path d="M24.14 22.78L32.99 22.78A3.37 3.37 0 0 1 36.31 26.73L35.46 31.55A22.14 22.14 0 0 0 53.42 57.2L70.44 60.2A3.37 3.37 0 0 1 73.22 63.52L73.22 71.86A22.14 22.14 0 0 1 51.09 94L24.14 94A22.14 22.14 0 0 1 2 71.86L2 44.91A22.14 22.14 0 0 1 24.14 22.78Z" />
+            <path opacity="0.55" d="M63.11 2.22L82.07 5.56A14.44 14.44 0 0 1 93.78 22.29L90.44 41.24A14.44 14.44 0 0 1 73.71 52.96L54.76 49.61A14.44 14.44 0 0 1 43.04 32.89L46.39 13.93A14.44 14.44 0 0 1 63.11 2.22Z" />
+          </svg>
+        {/snippet}
+      </AppMark>
+      slate
+    </div>
     <div class="new">
       <Menu label="New" items={newMenu(ui)}>
         {#snippet trigger(props)}
@@ -91,6 +103,14 @@
   .foot :global(.sync) {
     flex: 1;
     padding-left: var(--mica-space-4);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--mica-space-2);
+    font: var(--mica-type-title-medium);
+    letter-spacing: var(--mica-tracking-title-medium);
   }
 
   .new {
