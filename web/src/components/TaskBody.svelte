@@ -13,9 +13,8 @@
   import type { AgentChanges } from '../lib/api';
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
-  import { PARENT_WORDS, PLAIN_WORDS, titleOf } from '../lib/names';
+  import { PARENT_WORDS, titleOf } from '../lib/names';
   import { planSpan } from '../lib/plan';
-  import { blockedText } from '../lib/relations';
   import { changeStatus, planning } from '../lib/planning.svelte';
   import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
   import {
@@ -27,6 +26,7 @@
     oneLine,
     today,
   } from '../lib/view';
+  import BlockedLine from './BlockedLine.svelte';
   import Checklist from './Checklist.svelte';
   import Relations from './Relations.svelte';
   import EstimateField from './EstimateField.svelte';
@@ -273,7 +273,7 @@
   </div>
 
   {#if blockers.length}
-    <ParentLine tag="" labels={PLAIN_WORDS} title={blockedText(blockers)!} maxWidth={480} onclick={() => (ui.open = blockers[0]!.id)} />
+    <BlockedLine {blockers} maxWidth={480} onopen={(other) => (ui.open = other.id)} />
   {/if}
 
   {#if phone && fresh?.kind !== 'habit'}

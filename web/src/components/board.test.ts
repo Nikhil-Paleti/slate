@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import { Api } from '../lib/api';
+import { addLink } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
@@ -107,6 +108,38 @@ describe('board', () => {
     add.click();
     expect(ui.addTo).toEqual({ status: 'backlog' });
     unmount(comp);
+  });
+
+  it('says on a card what blocks it, and how many of its related tasks are done', async () => {
+    const session = new Session({
+      storage: localStorage,
+      store: new MemoryStore(),
+      api: new Api('', fakeServer().fetch),
+      openStream: null,
+      navigate: () => {},
+    });
+    await session.open();
+    const r = session.replica;
+    for (const [id, status] of [['a', 'todo'], ['b', 'todo'], ['c', 'done'], ['d', 'in_progress']] as const) r.edit('task', id, { title: id, status });
+    addLink(r, 'a', 'b', 'relates');
+    addLink(r, 'a', 'c', 'relates');
+    addLink(r, 'd', 'a', 'blocks');
+    const ui = new Ui(localStorage);
+    ui.layout = 'board';
+    ui.groupBy = 'status';
+    const target = document.createElement('div');
+    document.body.append(target);
+    const comp = mount(Board, { target, props: { screen: new Screen(session, ui) } });
+    flushSync();
+
+    const card = target.querySelector<HTMLElement>('[data-card="a"]')!;
+    expect(card.querySelector('[aria-label="Related tasks: 1 of 2 done"]')).not.toBeNull();
+    const line = card.querySelector<HTMLElement>('.mica-parent-line')!;
+    expect(line.textContent?.trim()).toBe('Blocked by d');
+    line.click();
+    expect(ui.open).toBe('d');
+    unmount(comp);
+    target.remove();
   });
 
   it('carries subtasks inside the parent card, to tick there', async () => {

@@ -2,8 +2,8 @@
   // A task or note as a card on a canvas, showing less as the canvas zooms
   // out. In full: its status (ringed in its priority's color) or note mark,
   // and time; title; a note's Markdown and the site it points to; labels,
-  // how far its subtasks and checklist are, and how many of its links go off
-  // the canvas; where it lives and when it's due. Compact: status and title.
+  // how far its checklist and related tasks are, and how many of its links go
+  // off the canvas; where it lives and when it's due. Compact: status and title.
   // The overview: its title alone, readable.
   // A task's card always fits its content; only a note can be given a height.
   import 'mica/prose.css';
@@ -18,6 +18,7 @@
   import CardIcon from './CardIcon.svelte';
   import OffCanvasLinks from './OffCanvasLinks.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
+  import RelatedCount from './RelatedCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
   import { titleOf } from '../lib/names';
 
@@ -54,6 +55,7 @@
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const labels = $derived(screen.labelsOf(task));
   const subtasks = $derived(screen.progressOf(task));
+  const related = $derived(screen.relatedOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** The site the first link in its notes points to, like "arxiv.org". */
   const host = $derived.by(() => {
@@ -119,7 +121,7 @@
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
       {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
-      {#if labels.length || subtasks || checklist || away.length}
+      {#if labels.length || subtasks || checklist || related || away.length}
         <span class="meta">
           {#each labels as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
           {#if subtasks}
@@ -130,6 +132,7 @@
             />
           {/if}
           {#if checklist}<ChecklistCount progress={checklist} />{/if}
+          {#if related}<RelatedCount progress={related} />{/if}
           {#if away.length}<OffCanvasLinks {screen} links={away} {onopen} {onput} card />{/if}
         </span>
       {/if}

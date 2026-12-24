@@ -73,7 +73,7 @@
       </EmptyState>
     {/snippet}
     {#snippet card(task)}
-      <BoardCard {screen} {task} onopenparent={open} />
+      <BoardCard {screen} {task} onopen={open} />
     {/snippet}
   </Board>
 </div>

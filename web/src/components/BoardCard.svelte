@@ -6,8 +6,10 @@
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Task } from '../lib/types';
   import { dueLabel, firstLine } from '../lib/view';
+  import BlockedLine from './BlockedLine.svelte';
   import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
+  import RelatedCount from './RelatedCount.svelte';
   import RowArchive from './RowArchive.svelte';
   import TimeBadge from './TimeBadge.svelte';
   import { PARENT_WORDS, titleOf } from '../lib/names';
@@ -15,18 +17,20 @@
   let {
     screen,
     task,
-    onopenparent,
+    onopen,
   }: {
     screen: Screen;
     task: Task;
-    /** Opens the parent of a subtask that has a card of its own. */
-    onopenparent: (parent: Task) => void;
+    /** Opens the task in its way, or the parent of a subtask that has a card of its own. */
+    onopen: (task: Task) => void;
   } = $props();
 
   const name = $derived(titleOf(task));
   const note = $derived(isNote(task));
   const due = $derived(note ? null : dueLabel(task, screen.now));
   const progress = $derived(screen.progressOf(task));
+  const related = $derived(screen.relatedOf(task));
+  const blockers = $derived(screen.blockersOf(task));
   const checklist = $derived(screen.checklistProgressOf(task));
   /** Its topic, or its space with no topic; a topic's own board leaves it out. */
   const home = $derived(screen.topic ? undefined : screen.homeOf(task));
@@ -62,13 +66,15 @@
 </span>
 {#if parent}
   <span class="parent">
-    <ParentLine tag="" title={titleOf(parent)} labels={PARENT_WORDS} onclick={() => onopenparent(parent)} />
+    <ParentLine tag="" title={titleOf(parent)} labels={PARENT_WORDS} onclick={() => onopen(parent)} />
   </span>
 {/if}
+{#if blockers.length}<span class="parent"><BlockedLine {blockers} {onopen} /></span>{/if}
 {#if note && firstLine(task.description)}<span class="about">{firstLine(task.description)}</span>{/if}
 <span class="meta">
   {#each screen.labelsOf(task) as label (label.id)}<Badge color={label.color || 'gray'} size="sm">{label.name}</Badge>{/each}
   {#if checklist}<ChecklistCount progress={checklist} />{/if}
+  {#if related}<RelatedCount progress={related} />{/if}
   {#if !note}<TimeBadge time={screen.timeOf(task)} estimate={task.estimate} label="Time on {name}" />{/if}
 </span>
 <!-- Topic or space and due date on a line of their own, the date at the end, so every card reads the same. -->
