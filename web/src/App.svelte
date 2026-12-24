@@ -1,9 +1,7 @@
 <script lang="ts">
-  // The app window: sidebar on the left and the page beside it. A task or
-  // note opens over the whole page. A habit opens in the side bar: beside
-  // the list on wide screens, over it on narrower ones. Phones get Phone
-  // instead.
-  import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints, pageTransition } from 'mica';
+  // The app window: sidebar on the left and the page beside it. A task, a
+  // note or a habit opens over the whole page. Phones get Phone instead.
+  import { Icon, Panel, PriorityIcon, StatusIcon, Toaster, breakpoints, pageTransition } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import ArchivePage from './components/ArchivePage.svelte';
@@ -81,8 +79,6 @@
     if (next) keepTheme(next);
   });
 
-  /** Whether an open panel sits beside the list rather than over it, as mica's SplitView says. */
-  let docked = $state(false);
 
   /** The new card on the page, which isn't among the tasks until something is in it. */
   const newCard = $derived(screen.newCard?.id === ui.open ? screen.newCard : null);
@@ -97,8 +93,12 @@
   });
   /** The open task shows over the whole page, always. */
   const covered = $derived(!!openTask && !openTask.deleted);
+  /** A habit opened on the Habits page shows over the whole page too; a phone keeps it in a panel. */
+  const habitPage = $derived(!phone.current && !covered && ui.page === 'habits' && !!openHabit);
+  /** The habit Back went out of, for Forward to open again. */
+  let leftHabit: string | null = null;
   /** The page is out of sight and reach, under a task or Settings. */
-  const hidden = $derived(covered || ui.settings !== null);
+  const hidden = $derived(covered || habitPage || ui.settings !== null);
   $effect.pre(() => {
     ui.covered = covered;
   });
@@ -219,7 +219,7 @@
   }
 
   /** What is open over the page: each task he went into, and Settings. The browser's history has an entry for each. */
-  const depth = $derived((covered ? ui.depth : 0) + (ui.settings ? 1 : 0));
+  const depth = $derived((habitPage ? 1 : 0) + (covered ? ui.depth : 0) + (ui.settings ? 1 : 0));
 
   // Keep the address bar on the open task, so a reload or a copied URL comes back to it.
   $effect(() => {
@@ -238,11 +238,22 @@
     const found = key ? screen.findByKey(key) : undefined;
     // The effect above settles the history once either has changed.
     if (out > 0) {
-      const tasks = ui.settings ? out - 1 : out;
-      ui.settings = null;
+      let left = out;
+      if (ui.settings) {
+        ui.settings = null;
+        left--;
+      }
+      const tasks = Math.min(left, covered ? ui.depth : 0);
       if (tasks) ui.back(undefined, tasks);
+      if (left > tasks && habitPage) {
+        leftHabit = ui.habit;
+        ui.habit = null;
+      }
     } else if (found) ui.open = found.id;
-    else levels.sync(depth, path());
+    else if (out < 0 && leftHabit && ui.page === 'habits' && !ui.habit && session.replica.habits.get(leftHabit)) {
+      ui.habit = leftHabit;
+      leftHabit = null;
+    } else levels.sync(depth, path());
   }
 
   // C, a button or the palette asks for a new card: its page opens.
@@ -314,17 +325,14 @@
       e.preventDefault();
       return;
     }
-    // Beside the list, a habit's panel leaves keys pressed outside it to
-    // the list.
-    const beside = docked && !hidden && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
-    const sidePanel = hidden ? undefined : openHabit;
-    if (sidePanel && !beside) return;
-    if (beside && e.key === 'Escape' && (ui.open || sidePanel)) {
-      ui.open = null;
+    // Escape leaves a habit's page, as it does a task's.
+    if (habitPage && !ui.settings && e.key === 'Escape') {
       ui.habit = null;
       e.preventDefault();
       return;
     }
+    // A phone's habit panel handles its own keys.
+    if (phone.current && openHabit && !hidden) return;
     const key = e.key;
     const chord = e.shiftKey ? null : newChord.press(key, Date.now());
     if (chord === 'start') {
@@ -340,7 +348,7 @@
     else if (key === 'p' && target && !isNote(target)) picking = 'priority';
     else if (key === 'm' && target) ui.moving = true;
     else if (key === 'e' && target) archiveTarget(target);
-    else if (ui.open && !beside) return; // The panel or the page handles its own keys.
+    else if (ui.open || habitPage) return; // The page handles its own keys.
     else if (hasViews() && (key === 'l' || key === 'b' || (key === 'v' && (screen.topic || screen.space)))) {
       ui.showAs(key === 'l' ? 'list' : key === 'b' ? 'board' : 'canvas');
     } else if (!hasViews()) return; // The rest act on what's listed, never on a hidden row.
@@ -402,8 +410,7 @@
 {:else}
   <div class="shell mica-frame">
     <Sidebar {screen} />
-    <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
-      <Panel element="div" padded={false} label="Page" class="page">
+    <Panel element="div" padded={false} label="Page" class="page">
         <div class="stage">
           <!-- Still there under an open task or Settings, so its scroll place and a canvas's view are kept. -->
           <div class="main" class:under={hidden} inert={hidden} data-mica-page={hidden ? undefined : ''}>
@@ -431,6 +438,11 @@
               <TaskList {screen} />
             {/if}
           </div>
+          {#if habitPage && openHabit}
+            <div class="task" class:under={ui.settings} inert={ui.settings !== null}>
+              <HabitPanel {screen} habit={openHabit} page />
+            </div>
+          {/if}
           {#if covered && openTask}
             <div class="task" class:under={ui.settings} inert={ui.settings !== null}>
               <TaskPage {screen} task={openTask} {place} onstep={step} />
@@ -438,13 +450,7 @@
           {/if}
           {#if ui.settings}<Settings {screen} />{/if}
         </div>
-      </Panel>
-      {#snippet panel()}
-        {#if ui.page === 'habits' && openHabit && !hidden}
-          <HabitPanel {screen} habit={openHabit} />
-        {/if}
-      {/snippet}
-    </SplitView>
+    </Panel>
   </div>
 {/if}
 
@@ -499,8 +505,7 @@
 
 <style>
   /* slate fills the whole window, like a native app. mica's .mica-frame sets
-     the sidebar on its ground, the page in as a rounded panel and an open
-     task beside it as another. */
+     the sidebar on its ground and the page in as a rounded panel. */
   .shell {
     position: fixed;
     inset: 0;

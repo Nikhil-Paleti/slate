@@ -474,6 +474,32 @@ describe('settings', () => {
     expect([ui.settings, ui.open]).toEqual([null, null]);
   });
 
+  it('opens a habit over the whole page, and Escape, Back and Forward move out of it and in again', async () => {
+    const { ui, session, past } = await setup();
+    session.replica.edit('habit', 'h1', { name: 'Stretch', schedule: { every: 'day' }, target: 1 });
+    ui.showHabits();
+    ui.habit = 'h1';
+    flushSync();
+    const habit = () => document.querySelector('.habit-page');
+    expect(habit()?.getAttribute('aria-label')).toBe('Habit: Stretch');
+    expect(document.querySelector('.habit-panel')).toBeNull();
+    expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
+    expect(past.at).toBe(1);
+    past.go(-1);
+    flushSync();
+    expect([ui.habit, habit()]).toEqual([null, null]);
+    past.go(1);
+    flushSync();
+    expect(ui.habit).toBe('h1');
+    press('Escape');
+    expect([ui.habit, habit(), past.at]).toEqual([null, null, 0]);
+    ui.habit = 'h1';
+    flushSync();
+    document.querySelector<HTMLButtonElement>('.habit-page .mica-page-header button')!.click();
+    flushSync();
+    expect([ui.habit, past.at]).toEqual([null, 0]);
+  });
+
   it('gives way to any page or task he opens', async () => {
     const { ui } = await setup();
     ui.settings = 'day';
