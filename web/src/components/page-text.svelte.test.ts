@@ -177,6 +177,21 @@ describe('writing on the page', () => {
       done();
     });
 
+    it('goes along when the block is copied', () => {
+      const text = 'One\n\n```python title="a"\nx = 1\n```\n\n$$\nx\n$$\n\n$$y$$';
+      const { page, props, give, done } = setup(text);
+      const copied: Record<string, string> = {};
+      page.focus();
+      key(page, 'a', { ctrlKey: true });
+      page.dispatchEvent(Object.assign(new Event('cut', { bubbles: true, cancelable: true }), { clipboardData: { clearData: () => {}, setData: (type: string, data: string) => void (copied[type] = data) } }));
+      flushSync();
+      expect(saved(props)).toBe('');
+      give('paste', [], copied);
+      expect(saved(props)).toBe(text);
+      expect(fieldOf(page).value).toBe('Python');
+      done();
+    });
+
     it('takes any name', async () => {
       const { page, props, done } = setup('```python\nx\n```');
       expect(await choose(page, 'My `lang')).toBe('Use “My `lang”');
