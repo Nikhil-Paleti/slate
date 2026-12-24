@@ -1,7 +1,6 @@
 <script lang="ts">
   // Settings, over the page he was on, which Back returns to: how tasks
-  // open and whether their subtasks show, the view
-  // topics and spaces open in, when his evening starts (for Today's
+  // open, the view topics and spaces open in, when his evening starts (for Today's
   // move-to-tomorrow card), the day his weeks start on (for the calendar and
   // the day strips), the app's color, how long after closing work is archived for him,
   // whether this device keeps a copy, the sync state, and sign out. Signing
@@ -14,7 +13,7 @@
   import '../lib/glyphs';
   import NumberSetting from './NumberSetting.svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, expandSubtasksOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setExpandSubtasks, setFileMaxMb, setRemoveFilesAfter, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setFileMaxMb, setRemoveFilesAfter, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
   import type { SpaceView, OpenIn, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
@@ -131,16 +130,6 @@
         options={OPEN_IN}
         value={openIn}
         onchange={(how) => setOpenIn(session.replica, how)}
-      />
-    {/snippet}
-  </ListRow>
-  <ListRow>
-    Expand subtasks by default
-    {#snippet description()}Off, a task shows how many of its subtasks are done, and its arrow shows them.{/snippet}
-    {#snippet end()}
-      <Switch
-        aria-label="Expand subtasks by default"
-        bind:checked={() => expandSubtasksOf(session.replica), (on) => setExpandSubtasks(session.replica, on)}
       />
     {/snippet}
   </ListRow>

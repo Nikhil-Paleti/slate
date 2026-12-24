@@ -199,7 +199,7 @@ describe('Ui on reopening', () => {
     };
     const ui = new Ui(storage);
     expect([ui.page, ui.space, ui.pageTab, ui.settings]).toEqual(['space', 'garden', 'board', 'spaces']);
-    expect([ui.groupBy, ui.spaceGroupBy, ui.subtasks, ui.unfolded]).toEqual(['priority', 'due', 'separate', ['garden']]);
+    expect([ui.groupBy, ui.spaceGroupBy, ui.unfolded]).toEqual(['priority', 'due', ['garden']]);
     expect(ui.filtersOn('inbox')).toEqual({ space: ['garden'], status: ['todo'] });
     kept = { ...old, page: 'tasks', project: 'shed', topicViews: { shed: 'list' } };
     const topic = new Ui(storage);

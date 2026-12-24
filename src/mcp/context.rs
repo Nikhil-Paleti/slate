@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(out["habits"][0]["today"]["done"], false);
         assert_eq!(
             out["settings"],
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "space_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null, "expand_subtasks": false})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "space_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null})
         );
         assert!(out["today"].as_str().is_some());
     }

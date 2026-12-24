@@ -273,11 +273,9 @@
             {#each unplanned as task (task.id)}
               <TaskRow
                 {task}
-                child={false}
                 selected={ui.highlighted === task.id}
                 labels={screen.labelsOf(task)}
                 home={screen.homeOf(task)?.name}
-                progress={screen.progressOf(task)}
                 checklist={screen.checklistProgressOf(task)}
                 now={screen.now}
                 onselect={() => (ui.selected = task.id)}

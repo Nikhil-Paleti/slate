@@ -7,7 +7,7 @@ fn settings_start_empty_and_are_his_to_set() {
     let s = Server::new();
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\nsubtasks        folded\nlargest picture -\nunused pictures -\ntheme           -\n"
+        "evening starts  -\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\nlargest picture -\nunused pictures -\ntheme           -\n"
     );
     let v = s.slate(&["settings", "--json"]).json();
     assert!(v["evening_at"].is_null(), "no default");
@@ -18,7 +18,7 @@ fn settings_start_empty_and_are_his_to_set() {
     assert_eq!(v["evening_at"], "21:30");
     assert_eq!(
         s.slate(&["settings"]).ok(),
-        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\nsubtasks        folded\nlargest picture -\nunused pictures -\ntheme           -\n"
+        "evening starts  21:30\nweek starts     -\narchive         -\ntasks open in   -\ntopics open in  -\nspaces open in  -\nlargest picture -\nunused pictures -\ntheme           -\n"
     );
 
     let run = s.slate(&["settings", "--evening", "9pm"]);
@@ -86,8 +86,6 @@ fn settings_start_empty_and_are_his_to_set() {
     let v = s
         .slate(&[
             "settings",
-            "--expand-subtasks",
-            "on",
             "--file-max-mb",
             "20",
             "--remove-files-after",
@@ -95,24 +93,11 @@ fn settings_start_empty_and_are_his_to_set() {
         ])
         .ok();
     assert!(
-        v.contains(
-            "subtasks        expanded\nlargest picture 20 MB\nunused pictures removed after 30 days\n"
-        ),
+        v.contains("largest picture 20 MB\nunused pictures removed after 30 days\n"),
         "{v}"
     );
-    let v = s
-        .slate(&[
-            "settings",
-            "--file-max-mb",
-            "none",
-            "--expand-subtasks",
-            "off",
-        ])
-        .ok();
-    assert!(
-        v.contains("subtasks        folded\nlargest picture -\n"),
-        "{v}"
-    );
+    let v = s.slate(&["settings", "--file-max-mb", "none"]).ok();
+    assert!(v.contains("largest picture -\n"), "{v}");
     let run = s.slate(&["settings", "--file-max-mb", "lots"]);
     assert!(run.stderr().contains("a number of MB"), "{}", run.stderr());
 

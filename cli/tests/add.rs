@@ -65,15 +65,15 @@ fn text_output_and_flags() {
 }
 
 #[test]
-fn subtasks_sit_under_their_parent() {
+fn says_what_a_task_is_related_to_and_blocked_by() {
     let s = seed();
-    s.slate(&["add", "Ship v1 2h fri"]).ok();
+    s.slate(&["add", "Ship v1 2h fri @Home"]).ok();
     let task = s
         .slate(&[
             "add",
-            "--parent",
+            "--related",
             "task-001",
-            "Write tests",
+            "Write tests 1h fri",
             "-d",
             "All of them",
             "--json",
@@ -81,8 +81,35 @@ fn subtasks_sit_under_their_parent() {
         .json();
     assert_eq!(task["short_id"], "task-002");
     assert_eq!(task["description"], "All of them");
-    let parent = s.api("GET", "/api/v2/tasks/task-001", None);
-    assert_eq!(parent["children"][0]["short_id"], "task-002");
+    let first = s.api("GET", "/api/v2/tasks/task-001", None);
+    assert_eq!(first["links"][0]["role"], "relates");
+    assert_eq!(first["links"][0]["task"]["short_id"], "task-002");
+
+    let post = &["add", "Post about it 1h sat", "--blocked-by", "task-001"][..];
+    let out = s.slate(&[post, &["--related", "task-002"]].concat()).ok();
+    let said = "\nRelated to task-002 Write tests\nBlocked by task-001 Ship v1\n";
+    assert!(out.ends_with(said), "{out}");
+    // A task that isn't there fails before anything is made.
+    let run = s.slate(&["add", "Lost 1h sat", "--related", "task-099"]);
+    assert_eq!(run.stderr(), "slate: no task task-099\n");
+    assert_eq!(s.slate(&["ls", "-q", "Lost"]).ok(), "No tasks or notes.\n");
+}
+
+#[test]
+fn an_old_parent_makes_a_related_task() {
+    let s = seed();
+    s.slate(&["add", "Ship v1 2h fri @Home"]).ok();
+    let task = &["add", "Write tests 1h fri", "--parent", "task-001"];
+    let out = s.slate(task).ok();
+    assert!(out.ends_with("\nRelated to task-001 Ship v1\n"), "{out}");
+    let task = s.api("GET", "/api/v2/tasks/task-002", None);
+    let first = s.api("GET", "/api/v2/tasks/task-001", None);
+    assert!(task["parent_id"].is_null(), "{task}");
+    assert_eq!(task["links"][0]["role"], "relates");
+    // It goes where a subtask did.
+    assert!(!task["topic_id"].is_null(), "{task}");
+    assert_eq!(task["topic_id"], first["topic_id"]);
+    assert!(!s.slate(&["add", "--help"]).ok().contains("--parent"));
 }
 
 #[test]
@@ -179,10 +206,9 @@ fn add_and_edit_a_time_of_day() {
 fn new_labels_come_with_the_task_or_not_at_all() {
     let s = seed();
     s.slate(&["add", "Ship v1 1h fri"]).ok();
-    s.slate(&["add", "Write tests", "--parent", "task-001"])
-        .ok();
-    // The task fails (a subtask can't have its own), so the label isn't made.
-    let run = s.slate(&["add", "An idea #typo", "--parent", "task-002"]);
+    // The task fails (it can have 50 labels), so none is made.
+    let many: String = (0..51).map(|n| format!(" #typo{n}")).collect();
+    let run = s.slate(&["add", &format!("An idea 1h fri{many}")]);
     assert_eq!(run.code(), 1, "{}", run.stderr());
     let labels = s.api("GET", "/api/v2/labels", None).to_string();
     assert!(!labels.contains("typo"), "{labels}");
@@ -219,11 +245,10 @@ fn a_task_needs_a_plan() {
         "none was made"
     );
 
-    // Closed work and subtasks need none.
+    // Closed work needs none.
     s.slate(&["add", "Swept the path", "--status", "done"]).ok();
     s.slate(&["add", "Sort the shed", "-e", "1h", "--on", "sat"])
         .ok();
-    s.slate(&["add", "Empty it", "--parent", "task-002"]).ok();
 }
 
 #[test]

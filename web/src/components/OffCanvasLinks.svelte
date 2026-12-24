@@ -49,13 +49,13 @@
     {/snippet}
     {#snippet children({ close })}
       <ul>
-        {#each links as { other, roles } (other.id)}
+        {#each links as { other, role } (other.id)}
           <ListRow size="sm" onclick={() => (close(), onopen(other.id))}>
             {#snippet leading()}
               <CardIcon task={other} />
             {/snippet}
             {other.title || 'Untitled'}
-            {#snippet description()}{roles.map((x) => ROLE_NAMES[x]).join(', ')}{/snippet}
+            {#snippet description()}{ROLE_NAMES[role]}{/snippet}
             {#snippet end()}
               {#if !taskArchived(other, screen.session.replica)}
                 <Button size="sm" variant="ghost" label="Put {other.title || 'Untitled'} on this canvas" onclick={() => (close(), onput(other))}>

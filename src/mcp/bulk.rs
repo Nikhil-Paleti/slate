@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::names::Names;
 use super::read::{Filter, list_tasks_schema};
-use super::tools::{Ctx, TOOLS, ToolError, ToolResult, unknown_argument};
+use super::tools::{Ctx, TOOLS, ToolError, ToolResult, old_argument, unknown_argument};
 use super::write::{self, update_task_schema};
 
 /// Most tasks one call changes.
@@ -89,6 +89,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             !where_schema()["properties"]
                 .as_object()
                 .is_some_and(|p| p.contains_key(*k))
+                && !old_argument("list_tasks", k)
         })
     }) {
         return Err(ToolError(format!(
@@ -155,7 +156,7 @@ pub async fn update_tasks(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut tasks = Vec::with_capacity(ids.len());
         for id in &ids {
             if let Some(t) = crate::rest::tasks::read(w.tx(), id)? {
-                tasks.push(names.task(&t, None, false));
+                tasks.push(names.task(&t, false));
             }
         }
         let mut out = json!({

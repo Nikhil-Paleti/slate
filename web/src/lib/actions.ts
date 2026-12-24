@@ -28,21 +28,6 @@ export function unarchiveTask(r: Replica, i: Task): void {
   if (i.archived_at != null) r.edit('task', i.id, { archived_at: null });
 }
 
-/**
- * Makes a task a note by taking its status away; its estimate, days and
- * time stay. A note takes no subtasks and isn't one, as on the server, so
- * those come back as the reason it can't.
- */
-export function makeNote(r: Replica, i: Task): string | null {
-  if (isNote(i)) return null;
-  if (i.parent_id) return 'A subtask can’t be a note.';
-  for (const t of r.tasks.values()) {
-    if (t.parent_id === i.id && !t.deleted) return 'A task with subtasks can’t be a note.';
-  }
-  setStatus(r, i, null);
-  return null;
-}
-
 export function setPriority(r: Replica, i: Task, priority: Priority): void {
   if (i.priority !== priority) r.edit('task', i.id, { priority });
 }
@@ -138,18 +123,6 @@ export function describe(r: Replica, i: Task, description: string): void {
   if (description !== i.description) r.edit('task', i.id, { description });
 }
 
-/** A new subtask under `parent`, in its topic. Only one level deep. */
-export function addSubtask(r: Replica, parent: Task, title: string): string | null {
-  const t = title.trim();
-  if (!t || parent.parent_id || isNote(parent)) return null;
-  return r.create('task', {
-    topic_id: parent.topic_id,
-    parent_id: parent.id,
-    title: t,
-    status: 'todo',
-  });
-}
-
 export function remove(r: Replica, i: Task): void {
   r.edit('task', i.id, { deleted: true });
 }
@@ -162,12 +135,11 @@ export function restore(r: Replica, i: Task): void {
  * Drops a card into a board column at `index` (counted among the column's
  * other cards): sets the column's status or priority, and the order. Among
  * the notes it becomes one, and a note dropped by a priority becomes a task
- * to do. Returns why it can't, if so.
+ * to do.
  */
-export function moveCard(r: Replica, col: Column, i: Task, index: number): string | null {
-  const why = col.note ? makeNote(r, i) : null;
-  if (why) return why;
+export function moveCard(r: Replica, col: Column, i: Task, index: number): void {
   const fields: Partial<Task> = {};
+  if (col.note && !isNote(i)) fields.status = null;
   if (col.status !== undefined && i.status !== col.status) fields.status = col.status;
   if (col.priority !== undefined && i.priority !== col.priority) fields.priority = col.priority;
   if (col.priority !== undefined && isNote(i)) fields.status = 'todo';
@@ -176,7 +148,6 @@ export function moveCard(r: Replica, col: Column, i: Task, index: number): strin
     else r.edit('task', id, { position });
   }
   if (Object.keys(fields).length) r.edit('task', i.id, fields);
-  return null;
 }
 
 /** A new topic at the end of the list. */

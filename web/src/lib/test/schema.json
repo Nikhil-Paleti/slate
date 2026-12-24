@@ -70,7 +70,6 @@
     "archive_after_days": null,
     "deleted": false,
     "evening_at": null,
-    "expand_subtasks": false,
     "file_max_mb": null,
     "open_in": null,
     "remove_files_after_days": null,

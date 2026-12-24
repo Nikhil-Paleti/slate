@@ -110,7 +110,7 @@
       });
       return;
     }
-    const others = group.rows.filter((row) => !row.copy).map((row) => row.task).filter((t) => t.id !== id);
+    const others = group.tasks.filter((t) => t.id !== id);
     dropCard(screen, { ...group, tasks: others }, task, index ?? others.length);
   }
 
@@ -132,7 +132,7 @@
 <svelte:window {onkeydown} />
 
 {#snippet grouping()}
-  <GroupMenu {screen} {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
+  <GroupMenu {groupings} value={screen.groupBy} onchange={(by) => screen.group(by as GroupBy)} />
 {/snippet}
 
 {#snippet end()}
