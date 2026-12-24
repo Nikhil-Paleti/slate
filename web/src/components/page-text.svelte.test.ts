@@ -232,46 +232,6 @@ describe('writing on the page', () => {
     });
   });
 
-  describe('the colors of code', () => {
-    const colored = (page: HTMLElement) => [...page.querySelectorAll('[class^="code-"]')].map((el) => `${el.className.slice(5)} ${el.textContent}`);
-    const rest = async () => (vi.advanceTimersByTime(200), await loadColors(), await tick());
-
-    it('show, and are not in the text', async () => {
-      const { page, props, done } = setup('```python\nreturn 1\n```\n\nreturn 1');
-      await rest();
-      expect(colored(page)).toEqual(['keyword return', 'number 1']);
-      vi.advanceTimersByTime(5000);
-      expect(props.onsave).not.toHaveBeenCalled();
-      done();
-    });
-
-    it('follow the text and the language as they change', async () => {
-      const { page, props, write, done } = setup('```python\nreturn\n```');
-      await rest();
-      page.focus();
-      write('None ');
-      expect(colored(page)).toEqual(['number None', 'keyword return']);
-      props.text = '```cpp\nreturn None\n```';
-      flushSync();
-      expect(colored(page)).toEqual(['keyword return']);
-      props.text = '```\nreturn None\n```';
-      flushSync();
-      expect(colored(page)).toEqual([]);
-      done();
-    });
-
-    it('wait for a pause in long code', async () => {
-      const { page, props, done } = setup('```python\nreturn\n```');
-      await rest();
-      props.text = `\`\`\`python\n${'return 1\n'.repeat(2000)}\`\`\``;
-      flushSync();
-      expect(colored(page).length).toBeLessThan(2);
-      await rest();
-      expect(colored(page)).toHaveLength(4000);
-      done();
-    });
-  });
-
   it('says what goes there while it is empty', () => {
     const { page, write, done } = setup('');
     expect(page.querySelector('.hint')?.getAttribute('data-hint')).toBe('Add a description…');
@@ -434,5 +394,45 @@ describe('pictures on the page', () => {
     const { page, done } = setup(pictureText(id, ''), { pictures: new Pictures(store, api) });
     await vi.waitFor(() => expect(page.querySelector<HTMLImageElement>('img[data-file]')!.title).toBe('Not sent to slate yet'));
     done();
+  });
+
+  describe('the colors of code', () => {
+    const colored = (page: HTMLElement) => [...page.querySelectorAll('[class^="code-"]')].map((el) => `${el.className.slice(5)} ${el.textContent}`);
+    const rest = async () => (vi.advanceTimersByTime(200), await loadColors(), await tick());
+
+    it('show, and are not in the text', async () => {
+      const { page, props, done } = setup('```python\nreturn 1\n```\n\nreturn 1');
+      await rest();
+      expect(colored(page)).toEqual(['keyword return', 'number 1']);
+      vi.advanceTimersByTime(5000);
+      expect(props.onsave).not.toHaveBeenCalled();
+      done();
+    });
+
+    it('follow the text and the language as they change', async () => {
+      const { page, props, write, done } = setup('```python\nreturn\n```');
+      await rest();
+      page.focus();
+      write('None ');
+      expect(colored(page)).toEqual(['number None', 'keyword return']);
+      props.text = '```cpp\nreturn None\n```';
+      flushSync();
+      expect(colored(page)).toEqual(['keyword return']);
+      props.text = '```\nreturn None\n```';
+      flushSync();
+      expect(colored(page)).toEqual([]);
+      done();
+    });
+
+    it('wait for a pause in long code', async () => {
+      const { page, props, done } = setup('```python\nreturn\n```');
+      await rest();
+      props.text = `\`\`\`python\n${'return 1\n'.repeat(2000)}\`\`\``;
+      flushSync();
+      expect(colored(page).length).toBeLessThan(2);
+      await rest();
+      expect(colored(page)).toHaveLength(4000);
+      done();
+    });
   });
 });
