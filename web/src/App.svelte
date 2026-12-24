@@ -1,8 +1,8 @@
 <script lang="ts">
-  // The app window: sidebar on the left and the page beside it. A task
-  // opens over the whole page, or (his setting) in the side bar: beside the
-  // list on wide screens, over it on narrower ones, as a habit does.
-  // Phones get Phone instead.
+  // The app window: sidebar on the left and the page beside it. A task or
+  // note opens over the whole page. A habit opens in the side bar: beside
+  // the list on wide screens, over it on narrower ones. Phones get Phone
+  // instead.
   import { Icon, Panel, PriorityIcon, SplitView, StatusIcon, Toaster, breakpoints, pageTransition } from 'mica';
   import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -16,7 +16,6 @@
   import SpacePage from './components/SpacePage.svelte';
   import TaskList from './components/TaskList.svelte';
   import TaskPage from './components/TaskPage.svelte';
-  import TaskPanel from './components/TaskPanel.svelte';
   import Phone from './components/Phone.svelte';
   import Picker from './components/Picker.svelte';
   import PlanBox from './components/PlanBox.svelte';
@@ -33,7 +32,7 @@
   import { Chord, isTyping, plain } from './lib/keys';
   import { Screen } from './lib/screen.svelte';
   import { Session } from './lib/session.svelte';
-  import { openInOf, settingsOf, themeColorOf } from './lib/settings';
+  import { settingsOf, themeColorOf } from './lib/settings';
   import { TASK_STATUSES, isNote, type Task, type TaskStatus, type Priority } from './lib/types';
   import { moveTask, topicChoices } from './lib/move';
   import { openNewCard } from './lib/new-card.svelte';
@@ -96,8 +95,8 @@
     const i = ui.space ? session.replica.spaces.get(ui.space) : undefined;
     return i && !i.deleted ? i : undefined;
   });
-  /** The open task shows over the whole page: always on a phone or for a new card, elsewhere unless he picked the side bar. */
-  const covered = $derived(!!openTask && !openTask.deleted && (phone.current || !!newCard || openInOf(session.replica) === 'page'));
+  /** The open task shows over the whole page, always. */
+  const covered = $derived(!!openTask && !openTask.deleted);
   /** The page is out of sight and reach, under a task or Settings. */
   const hidden = $derived(covered || ui.settings !== null);
   $effect.pre(() => {
@@ -145,10 +144,8 @@
 
   // A task that takes the whole page moves as Material's pages do: a row
   // slides in, a card grows into its page, and neighbors slide sideways.
-  // The side bar has mica's own motion.
   ui.move = (how, id, change) =>
     untrack(() => {
-      if (!phone.current && openInOf(session.replica) === 'side') return change();
       const item = () => shownAs(id);
       const level = ui.depth === (how === 'in' ? 0 : 1);
       const grows = level && !!item()?.matches('.mica-board-card, .mica-canvas-item');
@@ -317,8 +314,8 @@
       e.preventDefault();
       return;
     }
-    // Beside the list, the panel leaves keys pressed outside it
-    // to the list: J and K move through tasks and the panel follows.
+    // Beside the list, a habit's panel leaves keys pressed outside it to
+    // the list.
     const beside = docked && !hidden && !phone.current && !(e.target as Element | null)?.closest?.('.mica-side-panel');
     const sidePanel = hidden ? undefined : openHabit;
     if (sidePanel && !beside) return;
@@ -443,9 +440,7 @@
         </div>
       </Panel>
       {#snippet panel()}
-        {#if openTask && !openTask.deleted && !hidden}
-          <TaskPanel {screen} task={openTask} />
-        {:else if ui.page === 'habits' && openHabit && !hidden}
+        {#if ui.page === 'habits' && openHabit && !hidden}
           <HabitPanel {screen} habit={openHabit} />
         {/if}
       {/snippet}

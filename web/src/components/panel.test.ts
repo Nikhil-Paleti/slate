@@ -10,7 +10,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { choose, pick } from '../lib/test/pick';
 import { Ui } from '../lib/ui.svelte';
-import TaskPanel from './TaskPanel.svelte';
+import TaskPage from './TaskPage.svelte';
 import { lastToast } from '../lib/test/toast';
 
 async function setup() {
@@ -43,9 +43,11 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(TaskPanel, {
+  const comp = mount(TaskPage, {
     target,
     props: {
+      place: null,
+      onstep: () => {},
       screen,
       get task() {
         return session.replica.tasks.get('i1')!;
@@ -59,7 +61,7 @@ async function setup() {
 
 /** The open task panel: the newest one, when another is still on the page. */
 function sheet(): HTMLElement {
-  return [...document.querySelectorAll<HTMLElement>('.task-panel')].at(-1)!;
+  return [...document.querySelectorAll<HTMLElement>('.task-page')].at(-1)!;
 }
 
 /** The text field with this label. */
@@ -96,15 +98,16 @@ function menu(target: HTMLElement, name: string) {
   flushSync();
 }
 
-describe('task panel', () => {
+describe('task page', () => {
   it('shows the task with its description rendered safely', async () => {
     const { target, comp } = await setup();
-    expect(target.querySelector('h1')?.textContent).toBe('Goal');
+    expect(target.querySelector('.mica-prose h1')?.textContent).toBe('Goal');
     expect(target.querySelector('.mica-prose strong')?.textContent).toBe('one page');
     expect(target.querySelector('.mica-prose script')).toBeNull();
-    // The description comes before the properties, and Status leads them.
+    // The description is the page's text, the properties sit beside it, and Status leads them.
     const body = target.querySelector('.body')!;
-    expect([...body.children].indexOf(body.querySelector('.description')!)).toBeLessThan([...body.children].indexOf(body.querySelector('.rows')!));
+    expect(body.querySelector('.text .description')).not.toBeNull();
+    expect(body.querySelector('.details .rows')).not.toBeNull();
     expect(rows(target)).toEqual(['status', 'day', 'estimate', 'topic', 'spaces', 'priority', 'due', 'labels']);
     // Its id is only in the menu.
     expect(target.textContent).not.toContain('WRK-41');
@@ -365,7 +368,7 @@ describe('task panel', () => {
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     flushSync();
     await vi.waitFor(() => expect(last()).toBeNull());
-    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Add time'));
+    await vi.waitFor(() => expect(target.contains(document.activeElement)).toBe(true));
     unmount(comp);
   });
 
@@ -413,7 +416,7 @@ describe('task panel', () => {
     expect(labels()).toEqual(['Never', 'Every Friday', 'Every month on the 25th', 'Every year on Dec 25']);
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(row()).toBeNull());
-    await vi.waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Add time'));
+    await vi.waitFor(() => expect(target.contains(document.activeElement)).toBe(true));
 
     await unfold();
     choose('Every month on the 25th');
@@ -504,9 +507,11 @@ describe('task panel', () => {
     await session.open();
     expect(session.replica.agentEdits.size).toBe(0);
     const screen = new Screen(session, new Ui(localStorage));
-    const comp = mount(TaskPanel, {
+    const comp = mount(TaskPage, {
       target: document.body,
       props: {
+        place: null,
+        onstep: () => {},
         screen,
         get task() {
           return session.replica.tasks.get('i1')!;
@@ -542,31 +547,6 @@ describe('task panel', () => {
       flushSync();
       expect(target.textContent).toContain('Due date changed');
     }, 3000);
-    unmount(comp);
-  });
-
-  it('closes on Escape, but Escape in a field only leaves the field', async () => {
-    const { target, screen, comp } = await setup();
-    screen.ui.open = 'i1';
-    const title = titleBox(target);
-    title.focus();
-    title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    flushSync();
-    expect(document.activeElement).not.toBe(title);
-    expect(target.dataset.state).toBe('open');
-
-    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    flushSync();
-    await vi.waitFor(() => expect(screen.ui.open).toBeNull());
-    unmount(comp);
-  });
-
-  it('closes from its close button', async () => {
-    const { target, screen, comp } = await setup();
-    screen.ui.open = 'i1';
-    target.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
-    flushSync();
-    await vi.waitFor(() => expect(screen.ui.open).toBeNull());
     unmount(comp);
   });
 

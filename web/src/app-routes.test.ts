@@ -7,7 +7,7 @@ import App from './App.svelte';
 import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { Session } from './lib/session.svelte';
-import { setOpenIn, setThemeColor } from './lib/settings';
+import { setThemeColor } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
 import { toastSettled } from './lib/test/toast';
@@ -187,13 +187,12 @@ describe('pages', () => {
 });
 
 describe('the open task', () => {
-  it('covers the page until he picks the side bar, and Back closes it', async () => {
+  it('covers the page, and Back closes it', async () => {
     const { ui } = await setup();
     ui.open = 'a';
     flushSync();
     const open = () => document.querySelector<HTMLElement>('.task-page');
     expect(open()?.getAttribute('aria-label')).toBe('Task: Profile the sweep');
-    expect(document.querySelector('.task-panel')).toBeNull();
     // The list is still there under it, out of reach.
     expect(document.querySelector('.main')!.hasAttribute('inert')).toBe(true);
     expect(document.querySelector('.main [data-task="a"]')).not.toBeNull();
@@ -274,10 +273,6 @@ describe('the open task', () => {
       await settled();
       expect(document.querySelector('.task-page')).toBeNull();
       expect(kinds).toEqual(['forward', 'next', 'backward']);
-      setOpenIn(session.replica, 'side');
-      ui.open = 'a';
-      expect(ui.open).toBe('a');
-      expect(kinds).toHaveLength(3);
     } finally {
       delete doc.startViewTransition;
     }
@@ -315,12 +310,6 @@ describe('the open task', () => {
     ui.step('a');
     flushSync();
     expect(status('.task-page .bar')).toBeNull();
-    ui.open = null;
-    setOpenIn(session.replica, 'side');
-    ui.open = 'a';
-    flushSync();
-    expect(document.querySelector('.task-panel')).not.toBeNull();
-    expect(status('.task-panel')).toBeNull();
   });
 
   it('offers Unarchive on one archived itself, and nothing on one archived with its topic', async () => {
@@ -376,17 +365,6 @@ describe('the open task', () => {
     flushSync();
     expect(ui.open).toBeNull();
     expect(page()).toBe('today');
-  });
-
-  it('Esc closes the panel beside the list', async () => {
-    const { ui, session } = await setup();
-    setOpenIn(session.replica, 'side');
-    ui.open = 'a';
-    flushSync();
-    expect(document.querySelector('.task-panel')).not.toBeNull();
-    press('Escape');
-    expect(ui.open).toBeNull();
-    expect(document.querySelector('.task-panel')).toBeNull();
   });
 
   it('puts its key in the address bar and takes it out on close', async () => {
@@ -461,19 +439,6 @@ describe('settings', () => {
     expect(ui.open).toBe('a');
     expect(document.querySelector('.task-page')).toBe(task);
     expect(document.querySelector('.stage > .task')!.hasAttribute('inert')).toBe(false);
-  });
-
-  it('puts the side bar away until he goes back', async () => {
-    const { ui, session } = await setup();
-    setOpenIn(session.replica, 'side');
-    ui.open = 'a';
-    flushSync();
-    expect(document.querySelector('.task-panel')).not.toBeNull();
-    ui.settings = 'day';
-    flushSync();
-    expect(document.querySelector('.task-panel')).toBeNull();
-    press('Escape');
-    expect(document.querySelector('.task-panel')).not.toBeNull();
   });
 
   it("closes on the browser's Back, to the task or the page under it", async () => {

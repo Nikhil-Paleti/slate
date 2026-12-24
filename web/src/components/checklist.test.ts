@@ -8,7 +8,7 @@ import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
-import TaskPanel from './TaskPanel.svelte';
+import TaskPage from './TaskPage.svelte';
 import { lastToast } from '../lib/test/toast';
 
 async function setup() {
@@ -33,11 +33,11 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(TaskPanel, { target, props: { screen, task: session.replica.tasks.get('i1')! } });
+  const comp = mount(TaskPage, { target, props: { screen, place: null, onstep: () => {}, task: session.replica.tasks.get('i1')! } });
   flushSync();
   const texts = () => itemsOf(session.replica.checkitems.values(), 'i1').map((k) => k.text);
   // mica's Sheet draws itself at the end of the page, not in the target.
-  return { session, screen, target: document.querySelector<HTMLElement>('.task-panel')!, comp, texts };
+  return { session, screen, target: document.querySelector<HTMLElement>('.task-page')!, comp, texts };
 }
 
 /** The text fields with this label. */

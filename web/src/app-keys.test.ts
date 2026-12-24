@@ -6,7 +6,6 @@ import { Api } from './lib/api';
 import { MemoryStore } from './lib/persist';
 import { planning } from './lib/planning.svelte';
 import { Session } from './lib/session.svelte';
-import { setOpenIn } from './lib/settings';
 import { fakePast } from './lib/test/fake-past';
 import { fakeServer } from './lib/test/fake-server';
 import { toastSettled } from './lib/test/toast';
@@ -97,18 +96,6 @@ describe('list keys', () => {
     });
   }
 
-  it('keeps an open panel on its task when J is pressed on the Calendar', async () => {
-    const { ui, session } = await setup();
-    setOpenIn(session.replica, 'side');
-    ui.showCalendar();
-    ui.selected = 'a';
-    ui.open = 'a';
-    flushSync();
-    press('j');
-    expect(ui.open).toBe('a');
-    expect(ui.selected).toBe('a');
-  });
-
   it('switch a topic between its views with L, B and V', async () => {
     const { ui } = await setup();
     ui.showTopic('p');
@@ -142,9 +129,8 @@ describe('the highlight', () => {
   };
 
   /** The Inbox, with its second task clicked and closed again. */
-  async function closed(openIn: 'page' | 'side') {
+  async function closed() {
     const it = await setup();
-    setOpenIn(it.session.replica, openIn);
     it.ui.showInbox();
     flushSync();
     click('b');
@@ -152,10 +138,9 @@ describe('the highlight', () => {
     return it;
   }
 
-  for (const openIn of ['page', 'side'] as const) {
-    it(`is off a task clicked and closed, opened in the ${openIn}, and J goes on from there`, async () => {
-      const { ui, session } = await closed(openIn);
-      if (openIn === 'side') expect(lit()).toEqual(['b']);
+  {
+    it('is off a task clicked and closed, and J goes on from there', async () => {
+      const { ui, session } = await closed();
       press('Escape');
       await vi.waitFor(() => expect(ui.open).toBeNull());
       flushSync();
@@ -175,7 +160,7 @@ describe('the highlight', () => {
   }
 
   it('stays on a task opened and closed with the keyboard, until another is clicked', async () => {
-    const { ui } = await closed('side');
+    const { ui } = await closed();
     press('Escape');
     press('k');
     press('Enter');
@@ -188,7 +173,7 @@ describe('the highlight', () => {
   });
 
   it('is on the task J went to inside an open one, not one the Next button did', async () => {
-    const { ui } = await closed('page');
+    const { ui } = await closed();
     press('j');
     await vi.waitFor(() => expect(ui.open).toBe('c'));
     ui.show(null);

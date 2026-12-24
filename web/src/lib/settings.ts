@@ -1,14 +1,15 @@
 // His settings for planning a day, kept in one synced row (SETTINGS_ID).
 // Nothing here has a default: a field is null until he sets it, and the
 // feature that needs it asks him to. Some are exceptions: weeks start on
-// Monday until he picks a day, tasks open as a full page until he picks the
-// side bar, topics and spaces open on their canvas until he picks a view,
-// and the app is blue until he picks a color.
+// Monday until he picks a day, topics and spaces open on their canvas until
+// he picks a view, and the app is blue until he picks a color. `open_in` is
+// still synced for older apps, and nothing reads it: a task or note always
+// opens as a full page.
 
 import type { Accent } from 'mica';
 import type { Replica } from './replica.svelte';
 import { DEFAULT_THEME, isAccent } from './theme';
-import { SETTINGS_ID, blank, type SpaceView, type OpenIn, type Setting, type TopicView } from './types';
+import { SETTINGS_ID, blank, type SpaceView, type Setting, type TopicView } from './types';
 
 /** The settings row, or a blank one before he has set anything. */
 export function settingsOf(r: Replica): Setting {
@@ -76,16 +77,6 @@ export const setArchiveAfter = (r: Replica, days: number | null) => setNumber(r,
 export const setFileMaxMb = (r: Replica, mb: number | null) => setNumber(r, 'file_max_mb', mb, MAX_FILE_MB);
 /** Sets or clears how many days after nothing shows it a picture is removed. */
 export const setRemoveFilesAfter = (r: Replica, days: number | null) => setNumber(r, 'remove_files_after_days', days, MAX_ARCHIVE_DAYS);
-
-/** How a task or note opens: over the whole page until he picks the side bar. */
-export function openInOf(r: Replica): OpenIn {
-  return settingsOf(r).open_in === 'side' ? 'side' : 'page';
-}
-
-/** Sets how a task or note opens. */
-export function setOpenIn(r: Replica, how: OpenIn): void {
-  if ((settingsOf(r).open_in ?? null) !== how) r.edit('setting', SETTINGS_ID, { open_in: how });
-}
 
 /** The view a topic opens in until he switches it there: the canvas until he picks one. */
 export function topicViewOf(r: Replica): TopicView {

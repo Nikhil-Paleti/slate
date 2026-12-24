@@ -13,8 +13,8 @@
   import '../lib/glyphs';
   import NumberSetting from './NumberSetting.svelte';
   import type { Screen } from '../lib/screen.svelte';
-  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setFileMaxMb, setRemoveFilesAfter, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
-  import type { SpaceView, OpenIn, TopicView } from '../lib/types';
+  import { MAX_ARCHIVE_DAYS, MAX_FILE_MB, WEEK_DAYS, spaceViewOf, setArchiveAfter, setSpaceView, setEveningAt, setFileMaxMb, setRemoveFilesAfter, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from '../lib/settings';
+  import type { SpaceView, TopicView } from '../lib/types';
   import type { SettingsSection } from '../lib/ui.svelte';
   import { sinceText } from '../lib/view';
 
@@ -24,7 +24,6 @@
   const sync = $derived(session.sync);
   /** Each section's name and icon, in order. */
   const TITLES: Record<SettingsSection, { title: string; icon: IconName }> = {
-    tasks: { title: 'Cards', icon: 'checklist' },
     spaces: { title: 'Spaces and topics', icon: 'compass' },
     day: { title: 'Your day', icon: 'today' },
     theme: { title: 'Theme', icon: 'sun' },
@@ -38,11 +37,6 @@
   const beside = $derived(!phone && (width === 0 || width >= breakpoints.sm));
   const eveningAt = $derived(settingsOf(session.replica).evening_at);
   const weekStart = $derived(weekStartOf(session.replica));
-  const openIn = $derived(openInOf(session.replica));
-  const OPEN_IN: { value: OpenIn; label: string }[] = [
-    { value: 'page', label: 'Full page' },
-    { value: 'side', label: 'Side bar' },
-  ];
   const topicView = $derived(topicViewOf(session.replica));
   const spaceView = $derived(spaceViewOf(session.replica));
   const TOPIC_VIEWS: { value: TopicView; label: string }[] = [
@@ -114,26 +108,6 @@
     await session.signOut();
   }
 </script>
-
-{#snippet tasks()}
-  <ListRow>
-    Open cards in
-    {#snippet description()}
-      {openIn === 'page'
-        ? 'A full page has room for long notes, and Back returns to your place.'
-        : 'The side bar keeps the list beside what you open. Phones always use a full page.'}
-    {/snippet}
-    {#snippet end()}
-      <SegmentedControl
-        size="sm"
-        label="Open cards in"
-        options={OPEN_IN}
-        value={openIn}
-        onchange={(how) => setOpenIn(session.replica, how)}
-      />
-    {/snippet}
-  </ListRow>
-{/snippet}
 
 {#snippet spaces()}
   <ListRow>
@@ -311,7 +285,6 @@
       </NavSection>
     {/if}
     <div class="body" bind:this={body}>
-      {@render section('tasks', tasks)}
       {@render section('spaces', spaces)}
       {@render section('day', day)}
       {@render section('theme', theme)}
