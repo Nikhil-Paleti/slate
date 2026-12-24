@@ -11,7 +11,7 @@ import { fakeServer, hlc } from '../lib/test/fake-server';
 import { choose, pick } from '../lib/test/pick';
 import { lastToast } from '../lib/test/toast';
 import { Ui } from '../lib/ui.svelte';
-import TaskPanel from './TaskPanel.svelte';
+import TaskPage from './TaskPage.svelte';
 
 /** The box is made again after each one added. */
 const settled = () => new Promise((done) => setTimeout(done));
@@ -43,7 +43,7 @@ async function setup() {
   screen.now = new Date('2026-12-23T10:00:00');
   screen.ui.open = 'shed';
   const r = session.replica;
-  comp = mount(TaskPanel, { target: document.body, props: { screen, get task() { return r.tasks.get('shed')!; } } });
+  comp = mount(TaskPage, { target: document.body, props: { screen, place: null, onstep: () => {}, get task() { return r.tasks.get('shed')!; } } });
   flushSync();
   const box = () => document.querySelector<HTMLElement>('.relations')!;
   const words = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim();

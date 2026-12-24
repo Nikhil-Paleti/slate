@@ -26,7 +26,7 @@ async function setup({ signOutUrl = 'https://login.example.test/logout' as strin
   });
   await session.open();
   const ui = new Ui(localStorage);
-  ui.settings = 'tasks';
+  ui.settings = 'spaces';
   const screen = new Screen(session, ui);
   const target = document.createElement('div');
   document.body.append(target);
@@ -92,19 +92,6 @@ describe('settings', () => {
     expect(settingsOf(session.replica)).toMatchObject({ file_max_mb: 20, remove_files_after_days: 1 });
     expect(section.textContent).toContain('A picture over 20 MB');
     expect(section.textContent).toContain('for good after 1 day.');
-    unmount(comp);
-  });
-
-  it('opens tasks and notes as a full page until he picks the side bar', async () => {
-    const { session, comp } = await setup();
-    const row = () => document.querySelector<HTMLElement>('section[aria-label="Cards"]')!;
-    const choice = (text: string) => [...row().querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent?.trim() === text)!;
-    expect(choice('Full page').getAttribute('aria-checked')).toBe('true');
-    choice('Side bar').click();
-    flushSync();
-    expect(settingsOf(session.replica).open_in).toBe('side');
-    expect(choice('Side bar').getAttribute('aria-checked')).toBe('true');
-    expect(row().textContent).toContain('The side bar keeps the list beside what you open.');
     unmount(comp);
   });
 
@@ -199,9 +186,9 @@ describe('settings', () => {
     const { ui, comp, target } = await setup({ phone: false });
     const names = () => [...target.querySelectorAll<HTMLButtonElement>('nav[aria-label="Sections"] button')];
     const showing = () => [...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'));
-    expect(names().map((b) => b.textContent!.trim())).toEqual(['Cards', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
-    expect(showing()).toEqual(['Cards']);
-    names()[2]!.click();
+    expect(names().map((b) => b.textContent!.trim())).toEqual(['Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
+    expect(showing()).toEqual(['Spaces and topics']);
+    names()[1]!.click();
     flushSync();
     expect([ui.settings, ...showing()]).toEqual(['day', 'Your day']);
     expect(names().filter((b) => b.getAttribute('aria-current')).map((b) => b.textContent!.trim())).toEqual(['Your day']);
@@ -211,7 +198,7 @@ describe('settings', () => {
   it('shows every section on a phone, with no list of them', async () => {
     const { comp, target } = await setup();
     expect(target.querySelector('nav')).toBeNull();
-    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Cards', 'Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
+    expect([...target.querySelectorAll('section')].map((s) => s.getAttribute('aria-label'))).toEqual(['Spaces and topics', 'Your day', 'Theme', 'Archive', 'Pictures', 'This device']);
     unmount(comp);
   });
 

@@ -7,7 +7,6 @@ import { MemoryStore } from '../lib/persist';
 import { planning } from '../lib/planning.svelte';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
-import { setOpenIn } from '../lib/settings';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { Ui } from '../lib/ui.svelte';
 import TaskList from './TaskList.svelte';
@@ -126,22 +125,6 @@ describe('list screen', () => {
       target.remove();
     }
     view.happyDOM.setViewport({ width: 1024, height: 768 });
-  });
-
-  it('shows a header button\'s key in a tooltip, with the side bar open too', async () => {
-    const s = await screen();
-    setOpenIn(s.session.replica, 'side');
-    const target = document.createElement('div');
-    document.body.append(target);
-    const list = mount(TaskList, { target, props: { screen: s } });
-    s.ui.open = 'i1';
-    flushSync();
-    expect(target.querySelectorAll('.mica-page-header .mica-kbd').length).toBe(0);
-    const button = [...target.querySelectorAll('.mica-page-header button')].find((b) => b.textContent?.trim() === 'New card')!;
-    button.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
-    button.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
-    await vi.waitFor(() => expect(document.querySelector('.mica-shortcut-tip .mica-kbd')?.textContent).toContain('C'), 2000);
-    unmount(list);
   });
 
   it('archives from a row without opening it', async () => {
