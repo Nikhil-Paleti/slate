@@ -21,7 +21,8 @@
     const col = columnOf(to);
     if (!col) return;
     dropCard(screen, col, task, index);
-    ui.selected = task.id;
+    // Shift and an arrow leave a highlighted card highlighted.
+    if (ui.selected !== task.id) ui.selected = task.id;
   }
 
   function open(task: Task) {
@@ -47,7 +48,7 @@
     id={(task) => task.id}
     onmove={move}
     onopen={open}
-    selected={ui.selected ?? undefined}
+    selected={ui.highlighted ?? undefined}
     labels={{ drop: (title) => `Drop to set ${title}` }}
     label="Cards by {screen.groupBy === 'priority' ? 'priority' : 'status'}"
   >

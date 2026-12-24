@@ -21,7 +21,7 @@
         <TaskRow
           {task}
           child={false}
-          selected={ui.selected === task.id}
+          selected={ui.highlighted === task.id}
           labels={screen.labelsOf(task)}
           home={screen.homeOf(task)?.name}
           progress={screen.progressOf(task)}

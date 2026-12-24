@@ -290,13 +290,16 @@ export class Screen {
     return (mine.find((r) => r.key === this.ui.selectedRow) ?? mine.find((r) => !r.copy))?.key ?? null;
   });
 
-  /** Selects the next row or card, or with -1 the one before. */
+  /** The same row while it's highlighted, which is when keys act on it. */
+  readonly highlightedRow = $derived.by<string | null>(() => (this.ui.highlighted === null ? null : this.selectedRow));
+
+  /** Selects the next row or card with the keyboard, or with -1 the one before. */
   move(step: number): void {
     const board = this.ui.view === 'board';
     const to = moveSelection(this.order, board ? this.ui.selected : this.selectedRow, step);
     const row = board ? undefined : this.rows.find((r) => r.key === to);
-    if (row) this.ui.selectRow(row.task.id, row.key);
-    else this.ui.selected = to;
+    if (row) this.ui.highlight(row.task.id, row.key);
+    else this.ui.highlight(to);
   }
 
   readonly title = $derived.by(() => (this.topic ? this.topic.name : 'Inbox'));
@@ -424,12 +427,12 @@ export class Screen {
   }
 
   /**
-   * Left and Right on the selected row: Right shows a parent's subtasks,
+   * Left and Right on the highlighted row: Right shows a parent's subtasks,
    * Left folds them, and Left on a subtask selects its parent. False
    * when the key does nothing there.
    */
   foldSelected(key: 'ArrowLeft' | 'ArrowRight'): boolean {
-    const row = this.rows.find((r) => r.key === this.selectedRow);
+    const row = this.rows.find((r) => r.key === this.highlightedRow);
     if (!row) return false;
     if (row.kids) {
       const fold = key === 'ArrowLeft';
@@ -438,7 +441,7 @@ export class Screen {
       return true;
     }
     if (row.under && key === 'ArrowLeft' && row.task.parent_id) {
-      this.ui.selectRow(row.task.parent_id, row.under);
+      this.ui.highlight(row.task.parent_id, row.under);
       return true;
     }
     return false;

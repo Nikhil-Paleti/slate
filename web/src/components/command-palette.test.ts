@@ -126,10 +126,10 @@ describe('command palette', () => {
     unmount(comp);
   });
 
-  it('moves the selected task to a topic', async () => {
+  it('moves the highlighted task to a topic', async () => {
     const { ui, comp } = await setup((ui) => {
       ui.palette = true;
-      ui.selected = 'i2';
+      ui.highlight('i2');
     });
     const input = document.querySelector<HTMLInputElement>('input')!;
     type(input, 'move');

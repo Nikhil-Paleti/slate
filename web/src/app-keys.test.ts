@@ -134,6 +134,123 @@ describe('list keys', () => {
   });
 });
 
+describe('the highlight', () => {
+  const lit = () => [...document.querySelectorAll('.main [data-task] [aria-current]')].map((b) => b.closest<HTMLElement>('[data-task]')!.dataset.task);
+  const click = (id: string) => {
+    document.querySelector<HTMLElement>(`.main [data-task="${id}"] .open`)!.click();
+    flushSync();
+  };
+
+  /** The Inbox, with its second task clicked and closed again. */
+  async function closed(openIn: 'page' | 'side') {
+    const it = await setup();
+    setOpenIn(it.session.replica, openIn);
+    it.ui.showInbox();
+    flushSync();
+    click('b');
+    expect(it.ui.open).toBe('b');
+    return it;
+  }
+
+  for (const openIn of ['page', 'side'] as const) {
+    it(`is off a task clicked and closed, opened in the ${openIn}, and J goes on from there`, async () => {
+      const { ui, session } = await closed(openIn);
+      if (openIn === 'side') expect(lit()).toEqual(['b']);
+      press('Escape');
+      await vi.waitFor(() => expect(ui.open).toBeNull());
+      flushSync();
+      expect(lit()).toEqual([]);
+      // Nothing shows as picked, so no key acts on it.
+      for (const key of ['e', 's', 'p', 'm', 'Enter', 'ArrowLeft', 'ArrowRight']) press(key);
+      expect(session.replica.tasks.get('b')!.archived_at ?? null).toBeNull();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect([ui.open, ui.moving]).toEqual([null, false]);
+      press('j');
+      expect(lit()).toEqual(['c']);
+      press('e');
+      expect(session.replica.tasks.get('c')!.archived_at).not.toBeNull();
+      expect(lit()).toEqual(['b']);
+      await toastSettled();
+    });
+  }
+
+  it('stays on a task opened and closed with the keyboard, until another is clicked', async () => {
+    const { ui } = await closed('side');
+    press('Escape');
+    press('k');
+    press('Enter');
+    expect(ui.open).toBe('a');
+    press('Escape');
+    expect(lit()).toEqual(['a']);
+    click('c');
+    press('Escape');
+    expect(lit()).toEqual([]);
+  });
+
+  it('is on the task J went to inside an open one, not one the Next button did', async () => {
+    const { ui } = await closed('page');
+    press('j');
+    await vi.waitFor(() => expect(ui.open).toBe('c'));
+    ui.show(null);
+    flushSync();
+    expect(lit()).toEqual(['c']);
+    click('a');
+    await vi.waitFor(() => expect(document.querySelector('button[aria-label="Next"]')).not.toBeNull());
+    document.querySelector<HTMLElement>('button[aria-label="Next"]')!.click();
+    await vi.waitFor(() => expect(ui.open).toBe('b'));
+    ui.show(null);
+    flushSync();
+    expect(lit()).toEqual([]);
+  });
+
+  it('is off on another page, where keys leave the task alone', async () => {
+    const { ui } = await setup();
+    ui.showInbox();
+    flushSync();
+    press('j');
+    expect(lit()).toHaveLength(1);
+    ui.showTopic('p');
+    ui.showAs('list');
+    flushSync();
+    expect(document.querySelectorAll('.main [data-task]')).toHaveLength(3);
+    expect(lit()).toEqual([]);
+  });
+
+  it('is off a clicked card on the board, which Shift and the arrows then leave where it is', async () => {
+    const { ui, session } = await setup();
+    ui.showInbox();
+    ui.showAs('board');
+    ui.selected = 'a';
+    flushSync();
+    expect(document.querySelector('.mica-board-card.selected')).toBeNull();
+    const place = () => session.replica.tasks.get('a')!.position;
+    const was = place();
+    press('ArrowDown', { shiftKey: true });
+    expect(place()).toBe(was);
+    ui.highlight('a');
+    flushSync();
+    expect(document.querySelector('.mica-board-card.selected')).not.toBeNull();
+    press('ArrowDown', { shiftKey: true });
+    expect(place()).not.toBe(was);
+  });
+
+  it('is not needed on a canvas, which marks its own card: keys act on the one clicked', async () => {
+    const { ui } = await setup();
+    ui.showTopic('p');
+    ui.showAs('canvas');
+    ui.selected = 'a';
+    flushSync();
+    press('m');
+    expect(ui.moving).toBe(true);
+    ui.moving = false;
+    // Off the canvas, nothing marks it.
+    press('l');
+    expect(lit()).toEqual([]);
+    press('m');
+    expect(ui.moving).toBe(false);
+  });
+});
+
 describe('E', () => {
   it('archives the selected row and moves on to the next one', async () => {
     const { ui, session } = await setup();
@@ -164,7 +281,7 @@ describe('E', () => {
   it('leaves a row picked on another page alone', async () => {
     const { ui, session } = await setup();
     ui.showInbox();
-    ui.selected = 'a';
+    ui.highlight('a');
     ui.showHabits();
     flushSync();
     press('e');
@@ -176,10 +293,10 @@ describe('S, P and M', () => {
   const picker = (title: string) =>
     [...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes(title));
 
-  it('act on the row selected on the page showing', async () => {
+  it('act on the row the keyboard is on', async () => {
     const { ui } = await setup();
     ui.showInbox();
-    ui.selected = 'a';
+    ui.highlight('a');
     flushSync();
     press('s');
     expect(picker('Status')).toBe(true);
@@ -188,7 +305,7 @@ describe('S, P and M', () => {
   it('S asks for an estimate and a day where the status needs them, and P leaves a note alone', async () => {
     const { ui, session } = await setup();
     ui.showInbox();
-    ui.selected = 'a';
+    ui.highlight('a');
     flushSync();
     const pick = (label: string) => {
       press('s');
@@ -224,7 +341,7 @@ describe('S, P and M', () => {
     it(`leave a row selected on another page alone on ${page}`, async () => {
       const { ui } = await setup();
       ui.showInbox();
-      ui.selected = 'a';
+      ui.highlight('a');
       show(ui);
       flushSync();
       for (const key of ['s', 'p', 'm']) press(key);

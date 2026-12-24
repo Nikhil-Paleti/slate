@@ -126,9 +126,9 @@
     return [...new Set([...rows].map((row) => row.dataset.task!))];
   }
 
-  function step(by: 1 | -1) {
+  function step(by: 1 | -1, byKeys = false) {
     const to = place ? near[place.at - 1 + by] : undefined;
-    if (to) ui.step(to, by);
+    if (to) ui.step(to, by, byKeys);
   }
 
   /** What shows a task on the page: its row, or its card on a board or a canvas. */
@@ -185,10 +185,10 @@
     (to as HTMLElement | null | undefined)?.focus({ preventScroll: true });
   });
 
-  const selectedTask = $derived(ui.selected ? session.replica.tasks.get(ui.selected) : undefined);
-  /** The task S, P, M and E act on: the open one, else the row selected on this page; none under Settings or on a new card with nothing in it. */
+  const highlighted = $derived(ui.highlighted ? session.replica.tasks.get(ui.highlighted) : undefined);
+  /** The task S, P, M and E act on: the open one, else the highlighted row; none under Settings or on a new card with nothing in it. */
   const target = $derived(
-    ui.settings || (newCard && (!newCard.made || newCard.kind === 'habit')) ? undefined : (openTask ?? (ui.selectedHere ? session.replica.tasks.get(ui.selectedHere) : undefined)),
+    ui.settings || (newCard && (!newCard.made || newCard.kind === 'habit')) ? undefined : (openTask ?? highlighted),
   );
   let picking = $state<'status' | 'priority' | null>(null);
 
@@ -314,7 +314,7 @@
       return;
     }
     if (covered && !ui.settings && (e.key === 'j' || e.key === 'k')) {
-      step(e.key === 'j' ? 1 : -1);
+      step(e.key === 'j' ? 1 : -1, true);
       e.preventDefault();
       return;
     }
@@ -354,13 +354,13 @@
       const step = key === 'j' || key === 'ArrowDown' ? 1 : -1;
       screen.move(step);
       if (ui.open && ui.selected) ui.step(ui.selected);
-    } else if (key === 'Enter' && ui.selected) {
-      ui.open = ui.selected;
+    } else if (key === 'Enter' && ui.highlighted) {
+      ui.open = ui.highlighted;
     } else return;
     e.preventDefault();
   }
 
-  /** E archives the open task, or the selected row and moves on to the next one, to go down a list. */
+  /** E archives the open task, or the highlighted row and moves on to the next one, to go down a list. */
   function archiveTarget(task: Task) {
     const rows = ui.open ? [] : showing();
     const at = rows.indexOf(task.id);
@@ -368,12 +368,12 @@
     const leaving = task.archived_at == null;
     toggleArchive(screen, task);
     if (!leaving || at === -1) return;
-    ui.selected = rows.slice(at).find((id) => !gone(id)) ?? rows.slice(0, at).reverse().find((id) => !gone(id)) ?? null;
+    ui.highlight(rows.slice(at).find((id) => !gone(id)) ?? rows.slice(0, at).reverse().find((id) => !gone(id)) ?? null);
   }
 
-  /** Shift with an arrow moves the selected card: across columns or up and down its own. */
+  /** Shift with an arrow moves the highlighted card: across columns or up and down its own. */
   function moveSelectedCard(key: string): boolean {
-    const task = selectedTask;
+    const task = highlighted;
     if (!task) return false;
     const cols = screen.columns;
     const c = cols.findIndex((col) => col.tasks.some((i) => i.id === task.id));

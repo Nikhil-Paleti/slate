@@ -46,11 +46,11 @@
   /** Left on a subtask's row: select the row it's under and move focus there. */
   function toParent({ task, under }: Row) {
     if (!task.parent_id || !under) return;
-    ui.selectRow(task.parent_id, under);
+    ui.highlight(task.parent_id, under);
     document.querySelector<HTMLElement>(`[data-row="${CSS.escape(under)}"] .open`)?.focus();
   }
 
-  /** Left and Right fold the selected row's subtasks, as they do on a focused row. */
+  /** Left and Right fold the highlighted row's subtasks, as they do on a focused row. */
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     if (e.defaultPrevented || e.shiftKey || !plain(e) || isTyping(e)) return;
@@ -85,7 +85,7 @@
           copy={row.copy}
           task={row.task}
           child={row.child}
-          selected={screen.selectedRow === row.key}
+          selected={screen.highlightedRow === row.key}
           labels={screen.labelsOf(row.task)}
           home={shownHome(row.task)}
           progress={screen.progressOf(row.task)}
