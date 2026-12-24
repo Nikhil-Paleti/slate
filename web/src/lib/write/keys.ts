@@ -9,7 +9,8 @@ import { keymap } from 'prosemirror-keymap';
 import type { Node, ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
 import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state';
-import { RULE, definition } from '../markdown';
+import { MATH_BLOCK, RULE, definition } from '../markdown';
+import { drawnKeys } from './drawn';
 import { inlineRule, secondThoughts } from './marks';
 import { marks, nodes } from './schema';
 import { tableFromLine, tableKeys } from './tables';
@@ -88,6 +89,15 @@ const enter: Command = (state, dispatch, view) => {
     if (!isLiteral && RULE.test(text) && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.horizontal_rule)) {
       const tr = state.tr.replaceWith($from.before(), $from.after(), [nodes.horizontal_rule.create(), nodes.paragraph.create()]);
       dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $from.before() + 2)).scrollIntoView());
+      return true;
+    }
+    // $$ starts math, and $$x^2$$ is all of it.
+    const math = parent.childCount === 1 ? MATH_BLOCK.exec(text) : null;
+    if (!isLiteral && math && !math[2] && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.code_block)) {
+      const tex = math[1]?.trim();
+      const block = nodes.code_block.create({ info: 'math', dollars: tex ? 'line' : 'lines' }, tex ? state.schema.text(tex) : null);
+      const tr = state.tr.replaceWith($from.before(), $from.after(), tex ? [block, nodes.paragraph.create()] : block);
+      dispatch?.(tr.setSelection(TextSelection.near(tr.doc.resolve($from.before() + (tex ? block.nodeSize : 0) + 1))).scrollIntoView());
       return true;
     }
     // === under a line makes that the title.
@@ -169,6 +179,7 @@ export function linkAt(state: EditorState): string | null {
 export function typing({ leave, openLink }: { leave: () => void; openLink: (href: string) => void }): Plugin[] {
   return [
     rules,
+    keymap(drawnKeys),
     keymap(tableKeys),
     keymap({
       Enter: enter,

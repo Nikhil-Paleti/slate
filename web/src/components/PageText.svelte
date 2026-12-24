@@ -16,8 +16,10 @@
   import { PICTURE_TYPES } from '../lib/pictures.svelte';
   import { usePictures } from '../lib/show-pictures.svelte';
   import { show, Versions } from '../lib/write/arrive';
+  import { drawn } from '../lib/write/drawn';
   import { typing } from '../lib/write/keys';
   import { autoLinks } from '../lib/write/links';
+  import { mathMarks } from '../lib/write/math';
   import { paste, sliceOf, textOf } from '../lib/write/paste';
   import { pieces } from '../lib/write/pieces.svelte';
   import { nodes } from '../lib/write/schema';
@@ -168,7 +170,7 @@
     view = new EditorView(place, {
       state: EditorState.create({
         doc: readDoc(first),
-        plugins: [hint, autoLinks, evenTables, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
+        plugins: [hint, mathMarks, autoLinks, evenTables, drawn, ...typing({ leave: () => view!.dom.blur(), openLink }), history(), gapCursor()],
       }),
       nodeViews: pieces(pictures),
       attributes: () => ({ class: `mica-prose${large ? ' large' : ''}`, role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-placeholder': placeholder }),
@@ -308,6 +310,34 @@
 
   .page-text :global(.ProseMirror-gapcursor::after) {
     border-top-color: var(--mica-on-surface);
+  }
+
+  /* Math is drawn, and shows its source while he's in it. */
+  .page-text :global(.hidden),
+  .page-text :global(.drawn-block:not(.open) > pre),
+  .page-text :global(.drawn-block:is(.open, .wrong) > .figure),
+  .page-text :global(.drawn-block:not(.wrong) > .error),
+  .page-text :global(.drawn-block.open > .error) {
+    display: none;
+  }
+  .page-text :global(.drawn-block.wrong > pre) {
+    display: block;
+  }
+  .page-text :global(.math.source),
+  .page-text :global(.math .source) {
+    font-family: var(--mica-font-mono);
+  }
+  .page-text :global(.drawn),
+  .page-text :global(.figure) {
+    cursor: pointer;
+  }
+  .page-text :global(.figure) {
+    margin: var(--mica-space-2) 0;
+    overflow: auto hidden;
+  }
+  .page-text :global(.drawn.wrong) {
+    color: var(--mica-error);
+    font-family: var(--mica-font-mono);
   }
 
   .page-text :global(.definition) {

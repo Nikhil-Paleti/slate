@@ -1,0 +1,179 @@
+// Math on the page shows drawn, and as its source while the cursor is in
+// it. The page itself always holds the source.
+
+import type { Node } from 'prosemirror-model';
+import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState } from 'prosemirror-state';
+import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
+import { drawMath } from '../draw-math';
+import { readInline } from '../markdown';
+import { marks, nodes } from './schema';
+
+const isMath = (n: Node | null | undefined): boolean => !!n?.isText && !!marks.math.isInSet(n.marks);
+
+/** What draws a block of code that isn't shown as code. */
+type Draw = (el: HTMLElement, source: string) => Promise<string | null>;
+const DRAW = new Map<unknown, Draw>([['math', (el, tex) => drawMath(el, tex, true)]]);
+const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW.get(n.attrs.info) ?? null) : null);
+
+/** Whether he's writing: when he isn't, all of it is drawn. */
+const writing = new PluginKey<boolean>('writing');
+
+/** Where math in a line is, from its first dollar to past its last. */
+function mathAround(state: EditorState): { from: number; to: number; text: string }[] {
+  const out: { from: number; to: number; text: string }[] = [];
+  state.doc.descendants((n, pos, parent) => {
+    if (!isMath(n)) return !n.isTextblock || n.childCount > 0;
+    const last = out.at(-1);
+    if (last?.to === pos && parent?.type !== nodes.code_block) (last.to += n.nodeSize), (last.text += n.text!);
+    else out.push({ from: pos, to: pos + n.nodeSize, text: n.text! });
+    return false;
+  });
+  return out;
+}
+
+/** Math as it's drawn in a line. */
+function widget(text: string): (view: EditorView) => HTMLElement {
+  return (view) => {
+    const el = document.createElement('span');
+    el.className = 'drawn';
+    const [math] = readInline(text);
+    if (math?.kind === 'math') void drawMath(el, math.tex, math.large).then((wrong) => mark(el, wrong));
+    el.addEventListener('mousedown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.posAtDOM(el, 0) + text.length)));
+      view.focus();
+    });
+    return el;
+  };
+}
+
+/** Says what's wrong with what couldn't be drawn. */
+function mark(el: HTMLElement, wrong: string | null): void {
+  el.classList.toggle('wrong', !!wrong);
+  el.title = wrong ?? '';
+}
+
+export const drawn = new Plugin<boolean>({
+  key: writing,
+  state: { init: () => false, apply: (tr, was) => (tr.getMeta(writing) as boolean | undefined) ?? was },
+  props: {
+    decorations(state) {
+      const { from, to } = state.selection;
+      const isIn = writing.getState(state);
+      const out: Decoration[] = [];
+      /** How often each has come up, so one that only moved isn't drawn again. */
+      const times = new Map<string, number>();
+      for (const m of mathAround(state)) {
+        if (isIn && from <= m.to && to >= m.from) out.push(Decoration.inline(m.from, m.to, { class: 'source' }));
+        else {
+          const n = times.get(m.text) ?? 0;
+          times.set(m.text, n + 1);
+          out.push(Decoration.widget(m.from, widget(m.text), { side: -1, key: `${n} ${m.text}`, ignoreSelection: true, marks: [] }), Decoration.inline(m.from, m.to, { class: 'hidden' }));
+        }
+      }
+      state.doc.descendants((n, pos) => {
+        // One with nothing in it has nothing to draw.
+        if (drawOf(n) && (!n.textContent.trim() || (isIn && from <= pos + n.nodeSize && to >= pos))) out.push(Decoration.node(pos, pos + n.nodeSize, {}, { open: true }));
+        return !n.isTextblock;
+      });
+      return DecorationSet.create(state.doc, out);
+    },
+    handleDOMEvents: {
+      focus: (view) => (view.dispatch(view.state.tr.setMeta(writing, true)), false),
+      blur: (view) => (view.dispatch(view.state.tr.setMeta(writing, false)), false),
+    },
+  },
+});
+
+/** A block that's drawn, with its source in its place while he's in it. */
+class Block implements NodeView {
+  dom = document.createElement('div');
+  contentDOM = document.createElement('code');
+  private figure = document.createElement('div');
+  private wrong = document.createElement('p');
+  private shown: string | null = null;
+
+  constructor(
+    private node: Node,
+    private view: EditorView,
+    private at: () => number | undefined,
+    decorations: readonly Decoration[],
+  ) {
+    this.dom.className = 'drawn-block';
+    const source = document.createElement('pre');
+    this.contentDOM.spellcheck = false;
+    source.append(this.contentDOM);
+    this.figure.className = 'figure';
+    this.wrong.className = 'error';
+    for (const el of [this.figure, this.wrong]) el.contentEditable = 'false';
+    this.figure.addEventListener('mousedown', (e) => {
+      const pos = this.at();
+      if (e.button || pos === undefined) return;
+      e.preventDefault();
+      const { state } = this.view;
+      this.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos + 1 + this.node.content.size)));
+      this.view.focus();
+    });
+    this.dom.append(source, this.figure, this.wrong);
+    this.draw(decorations);
+  }
+
+  private draw(decorations: readonly Decoration[]): void {
+    const open = decorations.some((d) => (d.spec as { open?: boolean }).open);
+    this.dom.classList.toggle('open', open);
+    const source = this.node.textContent;
+    if (open || this.shown === source) return;
+    this.shown = source;
+    void drawOf(this.node)!(this.figure, source).then((wrong) => {
+      if (this.shown !== source) return;
+      this.dom.classList.toggle('wrong', !!wrong);
+      this.wrong.textContent = wrong ?? '';
+    });
+  }
+
+  update(node: Node, decorations: readonly Decoration[]): boolean {
+    if (node.type !== this.node.type || drawOf(node) !== drawOf(this.node)) return false;
+    this.node = node;
+    this.draw(decorations);
+    return true;
+  }
+
+  ignoreMutation(m: { target: globalThis.Node }): boolean {
+    return !this.contentDOM.contains(m.target);
+  }
+}
+
+/** Code as code. */
+class Code implements NodeView {
+  dom = document.createElement('pre');
+  contentDOM = document.createElement('code');
+
+  constructor(private node: Node) {
+    this.contentDOM.spellcheck = false;
+    this.dom.append(this.contentDOM);
+  }
+
+  update(node: Node): boolean {
+    if (node.type !== this.node.type || drawOf(node)) return false;
+    this.node = node;
+    return true;
+  }
+}
+
+export const codeBlock: NodeViewConstructor = (node, view, at, decorations) => (drawOf(node) ? new Block(node, view, at, decorations) : new Code(node));
+
+/** An arrow toward a drawn block goes into its source, which the browser can't see to go to. */
+const into =
+  (key: 'up' | 'down' | 'left' | 'right'): Command =>
+  (state, dispatch, view) => {
+    const { $from, empty } = state.selection;
+    const by = key === 'up' || key === 'left' ? -1 : 1;
+    if (!empty || !$from.parent.isTextblock || !view?.endOfTextblock(key, state)) return false;
+    const next = Selection.findFrom(state.doc.resolve(by < 0 ? $from.before() : $from.after()), by);
+    if (!next || !drawOf(next.$from.parent)) return false;
+    dispatch?.(state.tr.setSelection(next).scrollIntoView());
+    return true;
+  };
+
+export const drawnKeys: Record<string, Command> = { ArrowUp: into('up'), ArrowDown: into('down'), ArrowLeft: into('left'), ArrowRight: into('right') };

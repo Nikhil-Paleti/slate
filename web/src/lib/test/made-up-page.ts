@@ -12,7 +12,7 @@ function dice(seed: number) {
   };
 }
 
-const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '===', '<b>', '<', '&amp;', '&', 'me@a.co', '"', 'é', '🙂', '2 * 3'];
+const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '~~~', '===', '<b>', '<', '&amp;', '&', 'me@a.co', '"', '$', '$x_1$', 'é', '🙂', '2 * 3'];
 
 /** The same page for the same seed. */
 export function madeUp(seed: number): Node {
@@ -23,6 +23,7 @@ export function madeUp(seed: number): Node {
       let on: Node['marks'] = [];
       for (const m of ['strong', 'em', 'strike', 'code'] as const) if (!d(5)) on = marks[m].create().addToSet(on);
       if (!d(6)) on = marks.link.create({ href: d(2) ? 'https://a.b/c_d' : 'https://a.b/x(y)*z*', title: d(3) ? '' : 'It is "so"' }).addToSet(on);
+      if (!d(12)) return schema.text(['$x_1*y*$', '$$a\\_b$$', '$`c*`$'][d(3)]!, marks.math.create().addToSet(on.filter((m) => m.type !== marks.code)));
       return !d(9) ? nodes.picture.create({ file: 'f1', alt: 'A `gate` [x]' }, null, on.filter((m) => m.type !== marks.code)) : schema.text(words, on);
     });
   const para = () => nodes.paragraph.create(null, d(4) ? text() : [...text(), nodes.hard_break.create(), ...text()]);
@@ -36,7 +37,7 @@ export function madeUp(seed: number): Node {
       case 0:
         return nodes.heading.create({ level: 1 + d(6) }, text());
       case 1:
-        return nodes.code_block.create({ info: ['', 'rust'][d(2)] }, schema.text(['x = 1\n\n  y', '```\nin\n```', '# no'][d(3)]!));
+        return nodes.code_block.create({ info: ['', 'rust', 'math'][d(3)], dollars: [null, 'line', 'lines'][d(3)] }, schema.text(['x = 1\n\n  y', '```\nin\n```', '# no'][d(3)]!));
       case 2:
         return nodes.horizontal_rule.create();
       case 4:

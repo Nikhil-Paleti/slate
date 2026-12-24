@@ -89,10 +89,13 @@ async function keepShell(res) {
   const html = await page.clone().text();
   const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
   const cache = await caches.open(CACHE);
+  const same = (await (await cache.match(SHELL))?.text()) === html;
   await cache.put(SHELL, page);
   for (const file of files) {
     if (!(await cache.match(file))) await cache.add(file);
   }
+  // The same build's other files are ones it loads when they're needed.
+  if (same) return;
   for (const req of await cache.keys()) {
     const path = new URL(req.url).pathname;
     if (path.startsWith('/assets/') && !files.includes(path)) await cache.delete(req);

@@ -32,7 +32,7 @@ export const autoLinks = new Plugin({
       if (block.type.spec.code ) return false;
       // Code, pictures and links with words of their own are spaces here, so the places stay right.
       let text = '';
-      block.forEach((n, at) => void (text += n.isText && !marks.code.isInSet(n.marks) && (!linkOf(n) || isBare(n, pos + 1 + at)) ? n.text! : ' '.repeat(n.nodeSize)));
+      block.forEach((n, at) => void (text += n.isText && !marks.code.isInSet(n.marks) && !marks.math.isInSet(n.marks) && (!linkOf(n) || isBare(n, pos + 1 + at)) ? n.text! : ' '.repeat(n.nodeSize)));
       const done: number[] = [];
       for (const m of text.matchAll(/(?<![^\s(])[a-z0-9][^\s<>"'()`]*[./][^\s<>"'()`]+/gi)) {
         const [first] = readInline(m[0]);

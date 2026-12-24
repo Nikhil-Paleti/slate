@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { drawMath } from '../lib/draw-math';
 import { filesIn, pictureText } from '../lib/markdown';
 import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
 import WritePage from '../lib/test/WritePage.svelte';
@@ -42,6 +43,41 @@ describe('writing on the page', () => {
     done();
     // Looking changes nothing.
     expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('draws math, and shows its source while he is in it', async () => {
+    // slate's page has a doctype, which happy-dom doesn't know.
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat' });
+    const { page, props, done } = setup('Area $\\pi r^2$ here\n\n$$\n\\frac{1}{2}\n$$\n\n$$\\nope$$');
+    await drawMath(document.createElement('i'), 'x', false);
+    await new Promise((r) => setImmediate(r));
+    const [line, block, wrong] = [page.querySelector('.drawn')!, ...page.querySelectorAll('.drawn-block')];
+    expect(line!.querySelector('annotation')?.textContent).toBe('\\pi r^2');
+    expect(page.querySelector('.hidden')?.textContent).toBe('$\\pi r^2$');
+    expect(block!.querySelector('.figure .katex-display annotation')?.textContent).toBe('\\frac{1}{2}');
+    // What can't be drawn says why, and shows what's there.
+    expect(wrong!.classList.contains('wrong')).toBe(true);
+    expect(wrong!.querySelector('.error')?.textContent).toMatch(/Undefined control sequence: \\nope/);
+    page.dispatchEvent(new FocusEvent('focus'));
+    line!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(page.querySelector('.drawn')).toBeNull();
+    expect(page.querySelector('.source')?.textContent).toBe('$\\pi r^2$');
+    block!.querySelector('.figure')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(block!.classList.contains('open')).toBe(true);
+    expect(page.querySelector('.drawn')).not.toBeNull();
+    page.dispatchEvent(new FocusEvent('blur'));
+    expect(block!.classList.contains('open')).toBe(false);
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('sizes the arrow over a letter by script, as the security header stops a style in the text', async () => {
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat' });
+    const set = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set');
+    const el = document.createElement('div');
+    expect(await drawMath(el, '\\vec{x}', false)).toBeNull();
+    expect(set).toHaveBeenCalledWith(expect.stringMatching(/^width:0\.4/));
+    set.mockRestore();
   });
 
   it('says what goes there while it is empty', () => {

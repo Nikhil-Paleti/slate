@@ -156,6 +156,15 @@ describe('renderMarkdown', () => {
     expect(md('<b title="*x*">*y*</b>')).toBe('<p>&lt;b title=&quot;*x*&quot;&gt;<em>y</em>&lt;/b&gt;</p>');
   });
 
+  it('names math for what draws it, and leaves money alone', () => {
+    const tex = (s: string) => [...md(s).matchAll(/data-math="(\w+)" data-tex="([^"]*)"/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(tex('So $x^2$, ($a_1*b_2*c$) and $`a*b*`$ or $$y$$ here')).toEqual(['line x^2', 'line a_1*b_2*c', 'line a*b*', 'large y']);
+    expect(tex('$$\nx\n- y\n$$\n\n$$z$$\n\n```math\nw\n```\n> $$\n> v\n> $$')).toEqual(['large x\n- y', 'large z', 'large w', 'large v']);
+    expect(tex('| $\\|x\\|$ |\n|---|')).toEqual(['line |x|']);
+    for (const not of ['costs $5 and $10', '$5-$10', '$20-30 a month, or 5$', '$5 to 10$', '$1,000 for one$', '$HOME/$USER', '\\$x$', '$ x$', '`$x$`', '$$\nopen', 'US$5$']) expect(tex(not), not).toEqual([]);
+    expect(md('$$\nopen\n\nnext')).toBe('<p>$$<br>open</p><p>next</p>');
+  });
+
   it('writes a picture and finds the ones in a text', () => {
     expect(pictureText('0198-a', 'Gate [new]\n')).toBe('![Gate  new](slate-file:0198-a)');
     expect(filesIn(`${pictureText('0198-a', 'One')} and ${pictureText('b_2', '')}\n![again](slate-file:0198-a)`)).toEqual(['0198-a', 'b_2']);

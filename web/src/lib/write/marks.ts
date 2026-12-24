@@ -13,7 +13,7 @@ import { targetsIn } from './text';
 const DONE = '\ue000';
 
 /** What he wrote in this block before the cursor, as Markdown. */
-function sourceOf(block: Node, to: number): string {
+export function sourceOf(block: Node, to: number): string {
   let out = '';
   block.forEach((n) => {
     if (n.type === nodes.hard_break) out += '\n';
@@ -43,10 +43,17 @@ function finished(src: string, state: EditorState): (Inline & { at: Place }) | n
   const last = readInline(src, targetsIn(state.doc)).at(-1);
   if (!last || !('at' in last) || !last.at || last.at.to !== src.length) return null;
   const { from } = last.at;
+  if (openMath(src.slice(0, last.kind === 'code' ? from : undefined))) return null;
   if (openCode(ticks.slice(0, last.kind === 'code' ? from : undefined))) return null;
   // **bold* may still become **bold**.
   if (last.kind !== 'link' && last.kind !== 'picture' && src[from - 1] === src[from] && src[from - 2] !== '\\') return null;
   return last as Inline & { at: Place };
+}
+
+/** Whether math starts in a text and doesn't end: a $ right against something, with no words after it yet. */
+function openMath(src: string): boolean {
+  const from = /(?:^|[^\\\w$])(\$\$?)(?![\s$])([^$]*)$/.exec(src);
+  return !!from && !/^\d[\d.,]*[kmb]?(?:[\s,;:)]|$)/i.test(from[2]!) && !/(?:^|\s)[a-z]{3,}(?:\s|$)/i.test(from[2]!);
 }
 
 /** Whether code starts in a text and doesn't end. */
@@ -67,10 +74,11 @@ export const inlineRule = new InputRule(
     if ($end.parent.type.spec.code || $end.parent.type === nodes.definition) return null;
     const start = $end.start();
     const src = sourceOf($end.parent, $end.parentOffset) + typed;
-    if (src.at(-2) === '\\' && PUNCTUATION.test(typed) && !openCode(src.slice(0, -2))) {
+    const letters = openMath(src);
+    if (!letters && src.at(-2) === '\\' && PUNCTUATION.test(typed) && !openCode(src.slice(0, -2))) {
       return state.tr.replaceWith(end - 1, end, state.schema.text(typed, marks.literal.create().addToSet($end.marks())));
     }
-    const named = typed === ';' ? /&#?\w+;$/.exec(src)?.[0] : undefined;
+    const named = typed === ';' && !letters ? /&#?\w+;$/.exec(src)?.[0] : undefined;
     const letter = named && !openCode(src) ? letterNamed(named) : null;
     if (letter) return state.tr.replaceWith(end - named!.length + 1, end, state.schema.text(letter, marks.literal.create().addToSet($end.marks())));
     const found = /[*_~`)>\]]/.test(typed) ? finished(src, state) : null;
