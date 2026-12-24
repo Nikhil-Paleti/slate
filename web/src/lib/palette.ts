@@ -208,6 +208,8 @@ export function commands(screen: Screen, newCard: (text: string) => void, query 
     keys: ['?'],
     run: () => (ui.keyHints = !ui.keyHints),
   });
+  if (screen.labels.length)
+    out.push({ id: 'edit-labels', label: 'Edit labels', group: 'Settings', keywords: 'rename delete tag', run: () => (ui.ask = { kind: 'labels' }) });
   out.push({ id: 'settings', label: 'Open settings', group: 'Settings', run: () => (ui.settings = 'tasks') });
   return out;
 }

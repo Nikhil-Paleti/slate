@@ -47,6 +47,18 @@ pub fn delete_habit_schema() -> Value {
     })
 }
 
+pub fn delete_label_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "label": { "type": "string", "description": "The label's name or id. To restore one, its whole name or id." },
+            "restore": { "type": "boolean", "description": "true brings a deleted one back on the tasks that had it. Default false." }
+        },
+        "required": ["label"],
+        "additionalProperties": false
+    })
+}
+
 pub fn delete_frame_schema() -> Value {
     let mut props = super::canvas::home_props("it's on");
     props.insert(
@@ -124,7 +136,7 @@ pub async fn delete_task(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     }
 }
 
-/// The deleted topic, habit or space with this name or id: the last one
+/// The deleted topic, habit, label or space with this name or id: the last one
 /// deleted, if several had the name.
 pub(super) fn deleted_named(
     c: &Connection,
@@ -160,6 +172,39 @@ pub async fn delete_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         Ok(json!({ "deleted": topic.name, "id": topic.id }))
     })
     .await
+}
+
+/// `delete_label`. Tasks keep its id, which nothing shows while it's gone.
+pub async fn delete_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    let restore = restoring(&args)?;
+    let given = args["label"].as_str().unwrap_or_default().trim().to_owned();
+    if given.is_empty() {
+        return Err(ToolError("label is required: its name or id".into()));
+    }
+    in_write(ctx, move |w, names| {
+        if restore {
+            let id = deleted_named(w.tx(), Entity::Label, &given)?
+                .ok_or_else(|| ToolError(format!("no deleted label {given:?}")))?;
+            let name = label_name(w.tx(), &id)?.unwrap_or_default();
+            if names.label_named(&name).is_some() {
+                return Err(ToolError(format!(
+                    "there's a label {name:?} now; rename it with update_label first"
+                )));
+            }
+            set_deleted(w, Entity::Label, &id, false)?;
+            return Ok(json!({ "name": name }));
+        }
+        let label = names.label(&given)?;
+        set_deleted(w, Entity::Label, &label.id, true)?;
+        Ok(json!({ "deleted": label.name, "id": label.id }))
+    })
+    .await
+}
+
+/// A label's name, also once it's deleted.
+pub(super) fn label_name(c: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT name FROM labels WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
 }
 
 /// `delete_habit`.
@@ -246,6 +291,57 @@ mod tests {
         );
         let msg = tool_error(&app, "delete_topic", restore).await;
         assert_eq!(msg, "no deleted topic \"LAUNCH\"");
+    }
+
+    #[tokio::test]
+    async fn a_label_is_renamed_deleted_and_brought_back() {
+        let app = TestApp::new().await;
+        seed(&app).await;
+        let labels =
+            async |id: &str| tool(&app, "get_task", json!({ "id": id })).await["labels"].clone();
+        tool(
+            &app,
+            "update_label",
+            json!({"label": "BUG", "name": " Defect "}),
+        )
+        .await;
+        assert_eq!(labels("00000001").await, json!(["Defect"]));
+        let msg = tool_error(
+            &app,
+            "update_label",
+            json!({"label": "defect", "name": "Errand"}),
+        )
+        .await;
+        assert_eq!(msg, "a label \"Errand\" already exists");
+        // Its own name in other letters is free.
+        tool(
+            &app,
+            "update_label",
+            json!({"label": "Defect", "name": "defect"}),
+        )
+        .await;
+
+        let out = tool(&app, "delete_label", json!({"label": "defect"})).await;
+        assert_eq!(out["deleted"], "defect");
+        assert!(labels("00000001").await.is_null(), "gone from its tasks");
+        assert_eq!(
+            tool(&app, "get_context", json!({})).await["labels"],
+            json!(["errand"])
+        );
+        let restore = json!({"label": "Defect", "restore": true});
+        tool(&app, "create_label", json!({"name": "Defect"})).await;
+        let msg = tool_error(&app, "delete_label", restore.clone()).await;
+        assert!(msg.contains("rename it with update_label"), "{msg}");
+        tool(
+            &app,
+            "update_label",
+            json!({"label": "Defect", "name": "Flaw"}),
+        )
+        .await;
+        tool(&app, "delete_label", restore.clone()).await;
+        assert_eq!(labels("00000001").await, json!(["defect"]));
+        let msg = tool_error(&app, "delete_label", restore).await;
+        assert_eq!(msg, "no deleted label \"Defect\"");
     }
 
     #[tokio::test]

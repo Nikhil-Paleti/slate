@@ -10,6 +10,7 @@
     clearable = false,
     placeholder = 'Estimate',
     id,
+    quiet = false,
     class: className,
   }: {
     /** Minutes. */
@@ -19,6 +20,8 @@
     clearable?: boolean;
     placeholder?: string;
     id?: string;
+    /** Without its box, for a row that has the rest. */
+    quiet?: boolean;
     class?: string;
   } = $props();
 
@@ -45,6 +48,7 @@
   size="sm"
   label="Estimate"
   {placeholder}
+  {quiet}
   class={className}
   {options}
   bind:value={() => value ?? undefined, (m) => onchange(m ?? null)}
