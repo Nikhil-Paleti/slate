@@ -24,6 +24,12 @@ export function relatedProgress(links: readonly TaskLink[]): Progress | null {
   return work.length ? { done: work.filter((l) => l.other.status === 'done').length, total: work.length } : null;
 }
 
+/** For a row or a card: only from two related tasks up, since one says next to nothing. */
+export function relatedCount(links: readonly TaskLink[]): Progress | null {
+  const progress = relatedProgress(links);
+  return progress && progress.total > 1 ? progress : null;
+}
+
 /** "Related to 8 tasks, 3 done", and "and 2 notes" when there are some. */
 export function relatedText(links: readonly TaskLink[]): string {
   const p = relatedProgress(links);

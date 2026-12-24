@@ -100,6 +100,9 @@
           onparent={() => toParent(row)}
           parent={parent ? titleOf(parent) : null}
           onopenparent={() => parent && openTask(parent.id)}
+          blockers={phone || row.copy ? [] : screen.blockersOf(row.task)}
+          onopenblocker={(task) => openTask(task.id)}
+          related={screen.relatedOf(row.task)}
           onselect={() => ui.selectRow(row.task.id, row.key)}
           onopen={() => (ui.open = row.task.id)}
           brief={phone}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Role, TaskLink } from './links';
-import { blockedText, blockersOf, relatedProgress, relatedText } from './relations';
+import { blockedText, blockersOf, relatedCount, relatedProgress, relatedText } from './relations';
 import { blank, type Task } from './types';
 
 const to = (role: Role, fields: Partial<Task>): TaskLink => ({ role, other: { ...blank('task', fields.title ?? 't'), ...fields }, links: [] });
@@ -18,6 +18,9 @@ describe('relations', () => {
     expect(text(null)).toBe('Related to 1 note');
     expect(text('canceled')).toBe('Related to 1 canceled task');
     expect(relatedProgress(related(null, 'canceled'))).toBeNull();
+    // A row counts them only from two up.
+    expect(relatedCount(related('done', null))).toBeNull();
+    expect(relatedCount(related('done', 'todo'))).toEqual({ done: 1, total: 2 });
     // What blocks it isn't counted as related.
     expect(relatedProgress([...related('done', 'todo'), to('blocks', { status: 'todo' })])).toEqual({ done: 1, total: 2 });
   });

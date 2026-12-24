@@ -16,6 +16,8 @@
     { id: 'topic', label: 'Topic or space', width: '120px', hideBelow: 800 },
     // A 36px bar, an 8px gap and a count up to "12/14".
     { id: 'checklist', label: 'Checklist', width: '88px', hideBelow: 1000 },
+    // The tasks it's related to, done of all, drawn as the checklist is.
+    { id: 'related', label: 'Related', width: '88px', hideBelow: 1000 },
     // Text only, up to "16h 30m / 12h" in a badge.
     { id: 'time', label: 'Time', width: '112px', hideBelow: 720 },
     // Room for "Dec 30 – Jan 2" and the Plan it button.
@@ -27,7 +29,7 @@
   ];
 
   /** Columns that can drop out of a view where no row has anything in them. */
-  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'checklist', 'time', 'day']);
+  export const OPTIONAL_COLUMNS = new Set(['labels', 'topic', 'checklist', 'related', 'time', 'day']);
 
   /** TASK_COLUMNS less the optional ones no row in the view fills. */
   export function taskColumns(filled: ReadonlySet<string>): ListColumn[] {
@@ -49,6 +51,7 @@
       if (!child && topic && screen.homeOf(task)) filled.add('topic');
       if (!child && screen.labelsOf(task).length) filled.add('labels');
       if (screen.checklistProgressOf(task)) filled.add('checklist');
+      if (screen.relatedOf(task)) filled.add('related');
       if (!child && !isNote(task)) filled.add('day');
       if (!isNote(task) && (task.estimate !== null || screen.timeOf(task))) filled.add('time');
     }
@@ -71,9 +74,11 @@
   import { PARENT_WORDS, titleOf } from '../lib/names';
   import { needsPlan, planSpan, type Span } from '../lib/plan';
   import { clockLabel, dueLabel, isClosed, planLabel, spanLabel, type Progress } from '../lib/view';
+  import BlockedLine from './BlockedLine.svelte';
   import CardIcon from './CardIcon.svelte';
   import ChecklistCount from './ChecklistCount.svelte';
   import LabelChips from './LabelChips.svelte';
+  import RelatedCount from './RelatedCount.svelte';
   import TimeBadge from './TimeBadge.svelte';
 
   let {
@@ -96,6 +101,9 @@
     onparent,
     parent = null,
     onopenparent,
+    blockers = [],
+    onopenblocker,
+    related = null,
     onselect,
     onopen,
     columns = false,
@@ -136,6 +144,11 @@
     /** The title of the parent, for a subtask shown away from it. */
     parent?: string | null;
     onopenparent?: () => void;
+    /** The open tasks in its way, named under the title. */
+    blockers?: readonly Task[];
+    onopenblocker?: (task: Task) => void;
+    /** Related tasks done of all, from two up. */
+    related?: Progress | null;
     onselect: () => void;
     onopen: () => void;
     /** Lined up in TASK_COLUMNS, inside a mica ListColumns (wide screens). */
@@ -202,13 +215,19 @@
   {/if}
 {/snippet}
 
+{#snippet inTheWay()}
+  {#if blockers.length}<BlockedLine {blockers} onopen={(task) => onopenblocker?.(task)} />{/if}
+{/snippet}
+
 {#snippet under()}
   {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
+  {@render inTheWay()}
 {/snippet}
 
 <!-- A day's row: the title, and under it when, what and where. -->
 {#snippet dayLine()}
   {#if parent}<ParentLine tag="" title={parent} labels={PARENT_WORDS} onclick={onopenparent} />{/if}
+  {@render inTheWay()}
   <span class="meta">
     {#if at}<span class="at">{clockLabel(at)}</span>{/if}
     {#if planned && several}<span class="when">{spanLabel(planned)}</span>{/if}
@@ -227,6 +246,7 @@
   {:else}
   {#if !copy}
   {#if checklist}<span class="extra"><ChecklistCount progress={checklist} /></span>{/if}
+  {#if related}<span class="extra"><RelatedCount progress={related} /></span>{/if}
   {#if !note}<span class="tracked"><TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" /></span>{/if}
   {#if !child}
     {#if labels.length}<span class="labels"><LabelChips {labels} /></span>{/if}
@@ -247,6 +267,7 @@
     <!-- The parent's own row has the rest. -->
   {:else if column.id === 'archive'}{@render putAway?.()}
   {:else if column.id === 'checklist'}{#if checklist}<ChecklistCount progress={checklist} />{/if}
+  {:else if column.id === 'related'}{#if related}<RelatedCount progress={related} />{/if}
   {:else if column.id === 'time' && note}<!-- A note takes no time. -->
   {:else if column.id === 'time'}<TimeBadge compact {time} estimate={task.estimate} label="Time on {name}" />
   {:else if child}
@@ -273,7 +294,7 @@
     current={selected}
     muted={copy || isClosed(task)}
     onclick={open}
-    description={parent ? under : undefined}
+    description={parent || blockers.length ? under : undefined}
   />
 {:else if tree}
   <TreeRow
@@ -291,7 +312,7 @@
     onclick={open}
     leading={lead}
     end={tail}
-    description={parent ? under : undefined}
+    description={parent || blockers.length ? under : undefined}
   >
     {@render title()}
   </TreeRow>
@@ -306,7 +327,7 @@
     onclick={open}
     leading={lead}
     end={day ? undefined : tail}
-    description={day ? dayLine : parent ? under : undefined}
+    description={day ? dayLine : parent || blockers.length ? under : undefined}
     draggable={ondragstart ? 'true' : undefined}
     {ondragstart}
   >

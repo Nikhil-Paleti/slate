@@ -103,6 +103,9 @@
           now={screen.now}
           parent={parent ? titleOf(parent) : null}
           onopenparent={() => parent && (ui.open = parent.id)}
+          blockers={phone ? [] : screen.blockersOf(task)}
+          onopenblocker={(other) => (ui.open = other.id)}
+          related={screen.relatedOf(task)}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief

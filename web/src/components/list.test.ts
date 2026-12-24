@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { Api } from '../lib/api';
+import { addLink } from '../lib/links';
 import { MemoryStore } from '../lib/persist';
 import { planning } from '../lib/planning.svelte';
 import { Screen } from '../lib/screen.svelte';
@@ -70,6 +71,35 @@ describe('list screen', () => {
 
     unmount(side);
     unmount(list);
+  });
+
+  it('says what blocks a task, and how many of its related tasks are done', async () => {
+    const s = await screen();
+    const r = s.session.replica;
+    for (const [id, status] of [['i3', 'todo'], ['i4', 'done'], ['i5', 'todo']] as const) r.edit('task', id, { title: id, status });
+    addLink(r, 'i1', 'i3', 'relates');
+    addLink(r, 'i1', 'i4', 'relates');
+    addLink(r, 'i1', 'i5', 'blocked_by');
+    const target = document.createElement('div');
+    document.body.append(target);
+    const list = mount(TaskList, { target, props: { screen: s } });
+    flushSync();
+
+    const row = target.querySelector<HTMLElement>('[data-task="i1"]')!;
+    expect(row.querySelector('[aria-label="Related tasks: 1 of 2 done"]')).not.toBeNull();
+    // One related task says next to nothing.
+    expect(target.querySelector('[data-task="i3"] [aria-label^="Related"]')).toBeNull();
+    const line = row.querySelector<HTMLElement>('.mica-parent-line')!;
+    expect(line.textContent?.trim()).toBe('Blocked by i5');
+    line.click();
+    flushSync();
+    expect(s.ui.open).toBe('i5');
+
+    r.edit('task', 'i5', { status: 'done' });
+    flushSync();
+    expect(target.querySelector('[data-task="i1"] .mica-parent-line')).toBeNull();
+    unmount(list);
+    target.remove();
   });
 
   it('shows a header button\'s key in a tooltip, with the side bar open too', async () => {

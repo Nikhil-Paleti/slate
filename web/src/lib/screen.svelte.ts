@@ -20,7 +20,7 @@ import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './setti
 import type { NewCard } from './new-card.svelte';
 import { linksOf, type TaskLink } from './links';
 import { needsPlan } from './plan';
-import { blockersOf } from './relations';
+import { blockersOf, relatedCount } from './relations';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
 import { entriesOf, taskTimes, topicTimes, type TaskTime } from './time';
@@ -503,6 +503,11 @@ export class Screen {
   /** The open tasks in its way: none once it's finished itself. */
   blockersOf(i: Task): Task[] {
     return isClosed(i) ? [] : blockersOf(this.linksOf(i));
+  }
+
+  /** Related tasks done of all, for its row or card. */
+  relatedOf(i: Task): Progress | null {
+    return relatedCount(this.linksOf(i));
   }
 
   topicOf(i: Task): Topic | undefined {
