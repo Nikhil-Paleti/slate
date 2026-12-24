@@ -52,9 +52,11 @@ describe('home-screen icon', () => {
     }
   });
 
-  it('the tab icon has its light colours on the shapes, for a browser that skips its dark style', () => {
-    const svg = file('public/favicon.svg').toString('utf8');
-    expect([...svg.matchAll(/<path[^>]* fill="(#\w+)"/g)].map((m) => m[1])).toEqual(['#0b57d0', '#a8c7fa']);
+  it('the tab icon is the blue and orange logo, the app icon the one on a blue tile', () => {
+    const fills = (name: string) =>
+      [...file(`public/${name}`).toString('utf8').matchAll(/<(?:rect|path)[^>]* fill="(#\w+)"/g)].map((m) => m[1]);
+    expect(fills('favicon.svg')).toEqual(['#2f74fa', '#fb9800']);
+    expect(fills('icon.svg')).toEqual(['#2a6bf2', '#fff', '#b5d0ff']);
   });
 
   it('the touch icon and the maskable icon are solid, with no alpha', () => {
