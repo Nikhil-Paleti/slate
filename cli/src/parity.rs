@@ -75,7 +75,6 @@ topic.archived_at | topic close
 topic.deleted | topic rm
 setting.archive_after_days | settings --archive-after
 setting.space_view | settings --space-view
-setting.expand_subtasks | settings --expand-subtasks
 setting.file_max_mb | settings --file-max-mb
 setting.remove_files_after_days | settings --remove-files-after
 setting.evening_at | settings --evening

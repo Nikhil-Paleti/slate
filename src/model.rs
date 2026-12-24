@@ -266,7 +266,6 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Setting, "topic_view") => OptEnum(TOPIC_VIEWS),
         (Entity::Setting, "space_view") => OptEnum(SPACE_VIEWS),
         (Entity::Setting, "theme_color") => OptEnum(THEME_COLORS),
-        (Entity::Setting, "expand_subtasks") => Bool,
         (Entity::Setting, "file_max_mb") => OptInt(1, MAX_FILE_MB),
         (Entity::Setting, "remove_files_after_days") => OptInt(1, MAX_ARCHIVE_DAYS),
         (Entity::Link, "from_id") => Ref(Entity::Task),

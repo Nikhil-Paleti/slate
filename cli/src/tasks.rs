@@ -71,8 +71,8 @@ pub struct LsArgs {
     #[arg(short, long)]
     query: Option<String>,
 
-    /// Only archived tasks (archived themselves, or with their topic,
-    /// parent or space).
+    /// Only archived tasks (archived themselves, or with their topic
+    /// or space).
     #[arg(long, conflicts_with = "with_archived")]
     archived: bool,
 
@@ -127,7 +127,7 @@ pub fn task_id(ctx: &Ctx, key: &str) -> Result<String, Fail> {
     Ok(task["id"].as_str().unwrap_or_default().to_owned())
 }
 
-/// One task, with its subtasks under `children`. `key` is its short id
+/// One task. `key` is its short id
 /// (7k3m9x2q), an old one (PER-12), or the start of a short id that only
 /// this task's has.
 pub fn get(ctx: &Ctx, key: &str) -> Result<Value, Fail> {
@@ -245,9 +245,6 @@ pub fn ls(ctx: &Ctx, a: LsArgs) -> Done {
     if a.blocked {
         q.push(("blocked", "true".into()));
     }
-    if a.top {
-        q.push(("parent", "none".into()));
-    }
     if let Some(text) = &a.query {
         q.push(("q", text.clone()));
     }
@@ -335,16 +332,11 @@ pub fn show(ctx: &Ctx, key: &str) -> Done {
     }
     let labels = resolve::labels(ctx)?;
     let topics = resolve::topics(ctx)?;
-    let parent = match task["parent_id"].as_str() {
-        Some(p) => get(ctx, p).ok(),
-        None => None,
-    };
     let names = Names::new(&labels, &topics).with_spaces(&crate::spaces::all(ctx)?);
     let st = ctx.style;
     let today = dates::today();
-    ctx.out.show(&task, || {
-        view::detail(st, &task, parent.as_ref(), &names, today)
-    });
+    ctx.out
+        .show(&task, || view::detail(st, &task, &names, today));
     Ok(())
 }
 

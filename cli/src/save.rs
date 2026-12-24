@@ -17,7 +17,6 @@ fn tool_args(body: &Map<String, Value>) -> Result<Map<String, Value>, Fail> {
     for (k, v) in body {
         let key = match k.as_str() {
             "topic_id" => "topic",
-            "parent_id" => "parent",
             "priority" => {
                 let name = v
                     .as_u64()
@@ -96,14 +95,14 @@ mod tests {
     #[test]
     fn rest_fields_become_tool_arguments() {
         let body = json!({
-            "status": null, "topic_id": null, "parent_id": "p", "spaces": ["a", "b"],
+            "status": null, "topic_id": null, "spaces": ["a", "b"],
             "priority": 2, "title": "x", "labels": ["l"], "due": "2026-12-24",
         });
         let args = tool_args(body.as_object().unwrap()).unwrap();
         assert_eq!(
             Value::Object(args),
             json!({
-                "status": "none", "topic": null, "parent": "p", "spaces": ["a", "b"],
+                "status": "none", "topic": null, "spaces": ["a", "b"],
                 "priority": "high", "title": "x", "labels": ["l"], "due": "2026-12-24",
             })
         );

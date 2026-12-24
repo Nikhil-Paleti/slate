@@ -210,8 +210,6 @@ export interface Setting extends Base {
   space_view: SpaceView | null;
   /** The app's one theme color, on every device: one of mica's accents; blue until set. */
   theme_color: string | null;
-  /** Whether subtasks show without opening their task first; off until he turns it on. */
-  expand_subtasks: boolean;
   /** The largest picture he lets in, in MB; no limit until set. */
   file_max_mb: number | null;
   /** Remove pictures nothing has shown for this many days; never until set. */
@@ -379,7 +377,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
     checkin: { ...base, habit_id: null, date: null, count: 0, skipped: false },
     checkitem: { ...base, task_id: null, text: '', done: false, position: '' },
     timeentry: { ...base, task_id: null, started_at: null, ended_at: null, note: '', agent: null },
-    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, space_view: null, theme_color: null, expand_subtasks: false, file_max_mb: null, remove_files_after_days: null },
+    setting: { ...base, evening_at: null, week_start: null, archive_after_days: null, open_in: null, topic_view: null, space_view: null, theme_color: null, file_max_mb: null, remove_files_after_days: null },
     link: { ...base, from_id: null, to_id: null, kind: 'relates' },
     canvas: { ...base, topic_id: null, space_id: null },
     placement: { ...base, canvas_id: null, task_id: null, rect: null },

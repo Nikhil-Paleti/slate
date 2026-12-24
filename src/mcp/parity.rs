@@ -58,7 +58,6 @@ placement.deleted | remove_from_canvas
 setting.archive_after_days | update_settings.archive_after_days
 setting.deleted | - settings are never deleted
 setting.evening_at | update_settings.evening_at
-setting.expand_subtasks | update_settings.expand_subtasks
 setting.file_max_mb | update_settings.file_max_mb
 setting.open_in | update_settings.open_in
 setting.remove_files_after_days | update_settings.remove_files_after_days

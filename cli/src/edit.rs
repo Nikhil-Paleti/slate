@@ -362,7 +362,7 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
         // Starting it is planning it for today.
-        if task["do_on"].is_null() && task["parent_id"].is_null() {
+        if task["do_on"].is_null() {
             body["do_on"] = json!(dates::today().to_string());
         }
         if let Some(e) = estimate {
@@ -506,8 +506,7 @@ pub struct MoveArgs {
     /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
 
-    /// The task to put it right before: one with the same status, or
-    /// another subtask of the same parent.
+    /// The task to put it right before: one with the same status.
     #[arg(
         long,
         value_name = "TASK",
