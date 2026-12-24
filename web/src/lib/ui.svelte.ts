@@ -60,7 +60,6 @@ interface Saved {
   settings?: SettingsSection | null;
   /** The space whose page shows. */
   space?: string | null;
-  panelWidth: number;
   /** Spaces whose topics show in the sidebar, on this device. */
   unfolded?: string[];
   /** Spaces and topics whose description is hidden, on this device. */
@@ -175,8 +174,6 @@ export class Ui {
     else this.layout = view;
     this.save();
   }
-  /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
-  panelWidth = $state(560);
   /** Spaces whose topics show in the sidebar; every one starts folded. */
   unfolded = $state<string[]>([]);
   /** Spaces and topics whose description he hid from their page. */
@@ -287,7 +284,7 @@ export class Ui {
     this.settings = null;
     if (this.covered) this.show(null);
   }
-  /** The habit open in its panel. */
+  /** The habit open: a page over the whole window, or a phone's panel. */
   habit = $state<string | null>(null);
   /** The space whose page shows. */
   space = $state<string | null>(null);
@@ -343,7 +340,6 @@ export class Ui {
         // Only the tasks page shows a topic.
         if (this.page !== 'tasks') this.topic = null;
         this.#settings = saved.settings && SETTINGS_SECTIONS.includes(saved.settings) ? saved.settings : null;
-        this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
         this.hiddenAbouts = Array.isArray(saved.hiddenAbouts) ? saved.hiddenAbouts.filter((id) => typeof id === 'string') : [];
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
@@ -367,7 +363,6 @@ export class Ui {
       page: this.page,
       settings: this.#settings,
       space: this.page === 'space' ? this.space : null,
-      panelWidth: this.panelWidth,
       unfolded: this.unfolded,
       hiddenAbouts: this.hiddenAbouts,
       calendarView: this.calendarView,

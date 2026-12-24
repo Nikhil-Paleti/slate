@@ -1,7 +1,9 @@
 <script lang="ts">
-  // A habit's panel: its name, schedule and notes, the streak, and a month
-  // calendar to fill in or skip any day that has passed.
+  // A habit: its name, schedule and notes, the streak, and a month calendar
+  // to fill in or skip any day that has passed. On a computer it is a page
+  // over the whole window, as a task is; a phone has it in a panel.
   import {
+    Badge,
     ConfirmDialog,
     Button,
     DateField,
@@ -11,6 +13,7 @@
     iconPath,
     Kbd,
     MonthGrid,
+    PageHeader,
     ProgressRing,
     Select,
     SidePanel,
@@ -42,7 +45,7 @@
   import IconSelect from './IconSelect.svelte';
   import type { Habit, Schedule } from '../lib/types';
 
-  let { screen, habit }: { screen: Screen; habit: Habit } = $props();
+  let { screen, habit, page = false }: { screen: Screen; habit: Habit; page?: boolean } = $props();
   const replica = $derived(screen.session.replica);
   const ui = $derived(screen.ui);
   const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -52,17 +55,21 @@
   const often = $derived('per_week' in habit.schedule ? String(habit.schedule.per_week) : 'days' in habit.schedule ? 'days' : 'day');
   const setDays = $derived('days' in habit.schedule ? habit.schedule.days : []);
   let body: HTMLElement | undefined = $state();
+  let section: HTMLElement | undefined = $state();
   /** The panel closes itself (Escape, the scrim, its close button); the habit goes once it has gone. */
   let open = $state(true);
   /** Delete asks first: a habit takes its check-ins with it. */
   let confirming = $state(false);
 
-  // The panel takes focus when it opens, and again on another habit (beside the list, only if it had it).
+  // The panel or the page takes focus when it opens, and again on another habit.
   const id = $derived(habit.id);
   $effect(() => {
     void id;
     open = true;
-    focusPanel(body);
+    if (page && section) {
+      section.scrollTop = 0;
+      section.focus({ preventScroll: true });
+    } else if (!page) focusPanel(body);
   });
 
   function close() {
@@ -122,29 +129,12 @@
 
   const units = (n: number, unit: string) => `${unit}${n === 1 ? '' : 's'}`;
   const icon = $derived(habit.icon && iconPath(habit.icon) ? habit.icon : undefined);
+  /** The same, where a snippet named icon hides it. */
+  const glyph = $derived(icon);
 </script>
 
-<SidePanel
-  bind:open
-  label={habit.name}
-  width="var(--panel-width)"
-  padded={false}
-  class="habit-panel"
-  onclose={() => {
-    if (ui.habit === habit.id) close();
-  }}
->
-  {#snippet header()}
-    <IconChip {icon} color={THEME} size="sm">
-      {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
-    </IconChip>
-    <span class="where">Habit{habit.archived ? ' · archived' : ''}</span>
-  {/snippet}
-  {#snippet actions()}
-    <!-- Esc closes the panel; a touch screen has no Esc key to press. -->
-    {#if hasPointer()}<span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>{/if}
-  {/snippet}
-
+<!-- What the habit is and how it's going, in the panel or on its page. -->
+{#snippet details()}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="body" bind:this={body} {onkeydown}>
     <TextField
@@ -290,7 +280,47 @@
       <Button size="sm" variant="danger" onclick={() => (confirming = true)}>Delete</Button>
     </div>
   </div>
-</SidePanel>
+{/snippet}
+
+{#if page}
+  <!-- Over the whole page, as a task opens: Back, Escape and the browser's Back return to the list. -->
+  <section class="habit-page" aria-label="Habit: {habit.name}" tabindex="-1" bind:this={section} data-mica-page>
+    <PageHeader sticky back={close} title={habit.name}>
+      {#snippet icon()}
+        <IconChip icon={glyph} color={THEME} size="sm">
+          {#if !glyph}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
+        </IconChip>
+      {/snippet}
+      {#snippet actions()}
+        {#if habit.archived}<Badge color="gray" variant="soft">Archived</Badge>{/if}
+      {/snippet}
+    </PageHeader>
+    <div class="column">{@render details()}</div>
+  </section>
+{:else}
+<SidePanel
+    bind:open
+    label={habit.name}
+    width="var(--panel-width)"
+    padded={false}
+    class="habit-panel"
+    onclose={() => {
+      if (ui.habit === habit.id) close();
+    }}
+  >
+    {#snippet header()}
+      <IconChip {icon} color={THEME} size="sm">
+        {#if !icon}{habit.name.trim().slice(0, 1).toUpperCase()}{/if}
+      </IconChip>
+      <span class="where">Habit{habit.archived ? ' · archived' : ''}</span>
+    {/snippet}
+    {#snippet actions()}
+      <!-- Esc closes the panel; a touch screen has no Esc key to press. -->
+      {#if hasPointer()}<span aria-hidden="true"><Kbd keys="esc" variant="outline" /></span>{/if}
+    {/snippet}
+    {@render details()}
+  </SidePanel>
+{/if}
 
 <ConfirmDialog
   bind:open={confirming}
@@ -301,6 +331,21 @@
 />
 
 <style>
+  /* All of it scrolls as one under the bar, as a task's page does. */
+  .habit-page {
+    position: absolute;
+    /* Keep clear of the notch, status bar and home bar on iPad and iPhone. */
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    overflow-y: auto;
+    outline: none;
+  }
+
+  /* The reading width of a task's page. */
+  .column {
+    max-width: 680px;
+    margin: 0 auto;
+  }
+
   .where {
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
