@@ -75,6 +75,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration::Rust(crate::subtask_move::relate_subtasks),
     Migration::Sql(include_str!("../migrations/051_no_subtasks.sql")),
     Migration::Sql(include_str!("../migrations/052_repeats.sql")),
+    Migration::Sql(include_str!("../migrations/053_notes_order.sql")),
 ];
 
 /// Handle to the database, cheap to clone.

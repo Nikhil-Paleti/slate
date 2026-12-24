@@ -47,7 +47,7 @@ pub fn record(
 ) -> rusqlite::Result<()> {
     if matches!(
         field,
-        "position" | "short_id" | "old_id" | "deleted" | "missed_on"
+        "position" | "notes_position" | "short_id" | "old_id" | "deleted" | "missed_on"
     ) {
         return Ok(());
     }

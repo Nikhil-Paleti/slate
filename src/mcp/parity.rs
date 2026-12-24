@@ -95,6 +95,7 @@ task.topic_id | update_task.topic
 task.space_id | update_task.spaces
 task.parent_id | - subtasks are related tasks now: update_task.related_to
 task.position | update_task.before
+task.notes_position | update_task.notes_before
 task.archived_at | update_task.archived
 task.short_id | - made with the task, and never changed
 task.deleted | delete_task
