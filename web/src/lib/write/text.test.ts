@@ -19,6 +19,7 @@ describe('a page as Markdown', () => {
       'one\ntwo\n\n---\n\nthree',
       '- a\n\n  Then\n- b',
       '- # Head\n- > said\n- ```\n  x\n  ```\n- - a\n  - b',
+      'So[^1] it is[^b].\n\n[^1]: Because\n[^b]: One\n\n    - two\n\nEnd [^x]',
       '> [!NOTE]\n> Read this\n>\n> - a\n\n> [!TIP]\n>\n> - b',
       'So $x_1*y*z$ costs $5, not $10.\n\n$$\na\n- b\n$$\n\n$$c$$\n\n```math\nd\n```',
       'See [this](https://a.b/c "What it is") and ![that](https://a.b/p.png).\n\n[1]: https://a.b/c\n[2]: https://a.b/d',

@@ -55,6 +55,15 @@ export const schema = new Schema({
           ? ['li', 0]
           : ['li', { class: 'task' }, ['input', { type: 'checkbox', contenteditable: 'false', ...(n.attrs.done ? { checked: '' } : {}) }], ['div', 0]],
     },
+    /** `label` is what [^label] in the text says to find it. */
+    footnote: {
+      attrs: { label: { validate: 'string' } },
+      content: 'block+',
+      group: 'block',
+      defining: true,
+      parseDOM: [{ tag: 'div.footnote', getAttrs: (el) => (/^[^\]\s]+$/.test(el.dataset.n ?? '') ? { label: el.dataset.n! } : false) }],
+      toDOM: (n) => ['div', { class: 'footnote', 'data-n': n.attrs.label as string }, 0],
+    },
     /** `callout`: what kind of box it is, or null for a plain quote. */
     blockquote: {
       attrs: { callout: { default: null, validate: 'string|null' } },
@@ -144,10 +153,15 @@ export const schema = new Schema({
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }], toDOM: () => ['del', 0] },
     /** $x^2$, dollars and all: math.ts keeps it on what is math, and drawn.ts draws it. */
     math: { code: true, inclusive: false, parseDOM: [{ tag: 'span.math' }], toDOM: () => ['span', { class: 'math', spellcheck: 'false' }, 0] },
+    /** [^1], brackets and all, the same way. */
+    note: { code: true, inclusive: false, parseDOM: [{ tag: 'span.note' }], toDOM: () => ['span', { class: 'note' }, 0] },
     code: { code: true, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', { spellcheck: 'false' }, 0] },
   },
 });
 
 export const { nodes, marks } = schema;
+
+/** Whether a text is math or [^1]: the page shows what it says, and it's written as it is. */
+export const isSource = (n: Node): boolean => n.marks.some((m) => m.type === marks.math || m.type === marks.note);
 
 export const alignOf = (cell: Node): Align => cell.attrs.align as Align;

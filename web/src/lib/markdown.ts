@@ -30,6 +30,8 @@ export type Inline =
   | { kind: 'break' }
   /** $x^2$ or $$x^2$$: `text` is all of it, `tex` what's between. */
   | { kind: 'math'; text: string; tex: string; large: boolean; at: Place }
+  /** [^1], for a footnote the text has. */
+  | { kind: 'note'; text: string; label: string; at: Place }
   | { kind: 'picture'; file: string; alt: string; at: Place };
 
 export interface ListItem {
@@ -49,6 +51,8 @@ export type Block =
   /** [words]: https://… says where [words] go. `text` is all of it. */
   | { kind: 'definition'; text: string }
   | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
+  /** [^1]: words, with more of them set in by four. */
+  | { kind: 'footnote'; label: string; inside: Block[] }
   /** `callout`: a box that says what kind of thing it is, as > [!NOTE] does. */
   | { kind: 'quote'; inside: Block[]; callout?: Callout }
   /** `dollars`: math between $$ and $$, on one line or on lines of their own. ```math says the same. */
@@ -151,6 +155,12 @@ const NONE: Targets = new Map();
 /** A label as they're compared: any case, and one space for any. */
 const labelOf = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase().toUpperCase();
 
+/** A footnote's label among the targets, where no link's can be. */
+export const noteKey = (label: string): string => `^${labelOf(label)}`;
+const NOTE = /\[\^([^\]\s]+)\]/y;
+/** The start of a footnote. */
+const FOOTNOTE = /^\[\^([^\]\s]+)\]:[ \t]*/;
+
 /** Marks found but not matched yet: `**`, `*`, `_` or `~~`, as many as are left. */
 interface Marks {
   kind: 'marks';
@@ -252,6 +262,14 @@ export function readInline(s: string, targets: Targets = NONE): Inline[] {
       if (is !== null) {
         text += is;
         i += m![0].length;
+        continue;
+      }
+    }
+    if (c === '[' && s[i + 1] === '^' && targets.size) {
+      const m = at(NOTE, s, i);
+      if (m && targets.has(noteKey(m[1]!))) {
+        push({ kind: 'note', text: m[0], label: m[1]!, at: { from: i, to: i + m[0].length, opens: 0, closes: 0 } });
+        i += m[0].length;
         continue;
       }
     }
@@ -372,7 +390,7 @@ function pictureAt(to: Target, at: Place, alt: string): Inline | null {
 
 /** What a text says without its marks, for a picture's words. */
 function plainText(s: string, targets: Targets): string {
-  const words = (list: Inline[]): string => list.map((x) => ('inside' in x ? words(x.inside) : x.kind === 'break' ? ' ' : x.kind === 'picture' ? x.alt : x.kind === 'math' ? x.tex : x.text)).join('');
+  const words = (list: Inline[]): string => list.map((x) => ('inside' in x ? words(x.inside) : x.kind === 'break' ? ' ' : x.kind === 'picture' ? x.alt : x.kind === 'math' ? x.tex : x.kind === 'note' ? '' : x.text)).join('');
   return words(readInline(s, targets));
 }
 
@@ -484,7 +502,7 @@ const NUMBER = /^(\d{1,9})([.)])(?=[ \t]|$)/;
 /** Whether a line starts something other than a paragraph, whatever is under it. */
 export function startsBlock(line: string): boolean {
   const l = line.trimStart();
-  return RULE.test(l) || HEADING.test(l) || FENCE.test(l) || l.startsWith('>') || BULLET.test(l) || NUMBER.test(l) || MATH_BLOCK.test(l);
+  return RULE.test(l) || HEADING.test(l) || FENCE.test(l) || l.startsWith('>') || BULLET.test(l) || NUMBER.test(l) || MATH_BLOCK.test(l) || FOOTNOTE.test(l);
 }
 
 /** Whether a line under a paragraph makes that a heading. */
@@ -552,7 +570,7 @@ class Line {
 
 /** The text itself, or a quote or an item in it that lines still go into. */
 interface Open {
-  kind: 'text' | 'quote' | 'item';
+  kind: 'text' | 'quote' | 'item' | 'note';
   inside: Block[];
   /** A quote's own block, for what kind it turns out to be. */
   quote?: Extract<Block, { kind: 'quote' }>;
@@ -679,6 +697,17 @@ export function readMarkdown(src: string): Block[] {
         quoted(line);
         continue;
       }
+      const note = canOpen ? FOOTNOTE.exec(rest) : null;
+      if (note) {
+        const inside: Block[] = [];
+        start().push({ kind: 'footnote', label: note[1]!, inside });
+        const key = noteKey(note[1]!);
+        if (!targets.has(key)) targets.set(key, { href: '', title: '' });
+        now.open.push({ kind: 'note', inside });
+        line.space(3);
+        line.take(note[0].length);
+        continue;
+      }
       const heading = HEADING.exec(rest);
       if (heading) {
         start().push({ kind: 'heading', level: heading[1]!.length, text: words(heading[2] ?? '') });
@@ -760,6 +789,9 @@ function matching(line: Line, { open, leaf }: { open: Open[]; leaf: Leaf | null 
     if (o.kind === 'quote') {
       if (line.in > 3 || !unspaced(line.rest).startsWith('>')) break;
       quoted(line);
+    } else if (o.kind === 'note') {
+      if (!line.blank && line.in < 4) break;
+      line.space(4);
     } else if (line.blank) {
       // An item's text can start on the line under its mark, but no further down.
       if (!o.inside.length && leaf?.into !== o) break;
@@ -839,6 +871,8 @@ function inlineHtml(list: Inline[]): string {
           return '<br>';
         case 'math':
           return `<span ${mathIn(x.tex, x.large)}>${escapeHtml(x.text)}</span>`;
+        case 'note':
+          return `<sup>${escapeHtml(x.label)}</sup>`;
         case 'picture':
           return `<img data-file="${x.file}" alt="${escapeHtml(x.alt)}">`;
         case 'link':
@@ -866,6 +900,8 @@ function blocksHtml(list: Block[]): string {
           return `<p>${inlineHtml(b.text)}</p>`;
         case 'definition':
           return '';
+        case 'footnote':
+          return `<div class="footnote" data-n="${escapeHtml(b.label)}">${blocksHtml(b.inside)}</div>`;
         case 'rule':
           return '<hr>';
         case 'code':

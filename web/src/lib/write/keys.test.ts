@@ -7,7 +7,7 @@ import { EditorView } from 'prosemirror-view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { typing } from './keys';
 import { autoLinks } from './links';
-import { mathMarks } from './math';
+import { sourceMarks } from './sources';
 import { evenTables } from './tables';
 import { readDoc, writeDoc } from './text';
 
@@ -19,7 +19,7 @@ afterEach(() => view.destroy());
 /** A page with this text, the cursor where | is or at the end. */
 function page(text = '') {
   view = new EditorView(document.createElement('div'), {
-    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [mathMarks, autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
+    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [sourceMarks, autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
   });
   let at = -1;
   const before = text.split('¦')[0]!;
@@ -120,6 +120,15 @@ describe('typing on the page', () => {
     page('> [!TIP]\n> ¦Read it');
     type('\b');
     expect(says()).toBe('> Read it');
+  });
+
+  it('makes a footnote, and leaves it from an empty line', () => {
+    page();
+    type('So[^1] it is.\n[^1]: Because *x*\n\nAfter');
+    expect(says()).toBe('So[^1] it is.\n\n[^1]: Because *x*\n\nAfter');
+    const marked: string[] = [];
+    view.state.doc.descendants((n) => void (n.marks.some((m) => m.type.name === 'note') && marked.push(n.text!)));
+    expect(marked).toEqual(['[^1]']);
   });
 
   it('takes math as it is, and dollars as dollars', () => {

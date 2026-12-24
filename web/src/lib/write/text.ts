@@ -3,9 +3,9 @@
 // a note an agent wrote its own way isn't rewritten because he fixed a word.
 
 import { Fragment, type Mark, type Node } from 'prosemirror-model';
-import { CALLOUT, RULE, bareLink, columns, definition, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem, type Targets } from '../markdown';
+import { CALLOUT, MATH_BLOCK, RULE, bareLink, columns, definition, isUnderline, noteKey, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem, type Targets } from '../markdown';
 import { lineDiff, weave } from '../merge';
-import { alignOf, marks, nodes, schema } from './schema';
+import { alignOf, isSource, marks, nodes, schema } from './schema';
 
 /** A text as it shows on the page. */
 export function readDoc(text: string): Node {
@@ -21,6 +21,8 @@ function toNode(b: Block): Node {
       return nodes.paragraph.create(null, lines(b.text));
     case 'definition':
       return nodes.definition.create(null, schema.text(b.text));
+    case 'footnote':
+      return nodes.footnote.create({ label: b.label }, b.inside.length ? b.inside.map(toNode) : [nodes.paragraph.create()]);
     case 'quote':
       return nodes.blockquote.create({ callout: b.callout ?? null }, b.inside.length ? b.inside.map(toNode) : [nodes.paragraph.create()]);
     case 'code':
@@ -67,7 +69,7 @@ function line(list: Inline[]): Node[] {
     for (const x of xs) {
       if (x.kind === 'text') {
         if (x.text) out.push(schema.text(x.text, on));
-      } else if (x.kind === 'math') out.push(schema.text(x.text, marks.math.create().addToSet(on)));
+      } else if (x.kind === 'math' || x.kind === 'note') out.push(schema.text(x.text, marks[x.kind].create().addToSet(on)));
       else if (x.kind === 'code') out.push(schema.text(x.text, marks.code.create().addToSet(on)));
       else if (x.kind === 'picture') out.push(nodes.picture.create({ file: x.file, alt: x.alt }, null, on));
       else if (x.kind === 'link') add(x.inside, marks.link.create({ href: x.href, title: (x.title ?? '').replace(/\s+/g, ' ').trim(), picture: !!x.picture }).addToSet(on));
@@ -103,6 +105,7 @@ export function targetsIn(doc: Node): Targets {
   doc.descendants((n) => {
     const d = n.type === nodes.definition ? definition(n.textContent) : null;
     if (d && !found.has(d.label)) found.set(d.label, d);
+    if (n.type === nodes.footnote) found.set(noteKey(n.attrs.label as string), { href: '', title: '' });
     return !n.isTextblock;
   });
   return found;
@@ -117,7 +120,7 @@ export function writeDoc(doc: Node): string {
 /** $$x^2$$ alone in a paragraph, which reads as math of its own. */
 const isMathLine = (n: Node): boolean => {
   const [only, more] = trim(n.content);
-  return !more && !!only?.isText && !!marks.math.isInSet(only.marks) && only.text!.startsWith('$$');
+  return !more && !!only?.isText && !!marks.math.isInSet(only.marks) && !!MATH_BLOCK.exec(only.text!)?.[1];
 };
 
 const isList = (n: Node): boolean => n.type === nodes.bullet_list || n.type === nodes.ordered_list;
@@ -133,8 +136,8 @@ function blockLines(parent: Node, skip = 0): string[] {
     if (i < skip || isRoom(n)) return;
     // Two lists of a kind with nothing between them read as one.
     const goesOn = last && isList(n) && last.type === n.type && last.attrs.mark === n.attrs.mark;
-    // Definitions are kept together, as people write them.
-    const isNext = last?.type === nodes.definition && n.type === nodes.definition;
+    // Definitions and short footnotes are kept together, as people write them.
+    const isNext = last?.type === n.type && (n.type === nodes.definition || (n.type === nodes.footnote && last.childCount === 1));
     if (last && !goesOn && !isNext) out.push('');
     if (!goesOn) [number, mark] = [(n.attrs.start as number) ?? 1, n.attrs.mark as string];
     out.push(...(isList(n) ? listLines(n, number, mark) : write(n)));
@@ -164,6 +167,10 @@ function write(n: Node): string[] {
         inside.unshift(`[!${callout.toUpperCase()}]`, ...(isText || !inside.length ? [] : ['']));
       } else if (inside.length && CALLOUT.test(inside[0]!)) inside[0] = asText(inside[0]!);
       return (inside.length ? inside : ['']).map((l) => (l ? `> ${l}` : '>'));
+    }
+    case nodes.footnote: {
+      const [first = '', ...more] = blockLines(n);
+      return [`[^${n.attrs.label as string}]: ${first}`, ...more.map((l) => (l ? `    ${l}` : ''))];
     }
     case nodes.code_block: {
       const { info, dollars } = n.attrs as { info: string; dollars: string | null };
@@ -266,7 +273,7 @@ function inlineText(content: readonly Node[], { cell = false, guard = (s) => s, 
   const outCell = (s: string) => (cell ? s.replace(/\\\|/g, '|') : s);
   if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:<&@$]|\.[a-z]/i.test(n.text!))) return put(all.map((n) => n.text).join(''));
   // Markdown can't say every mix of marks, like italics for half a word: what it can't goes, and the words stay.
-  for (const gone of [[], ['em'], ['em', 'strike', 'strong'], ['em', 'strike', 'strong', 'code', 'link', 'math']]) {
+  for (const gone of [[], ['em'], ['em', 'strike', 'strong'], ['em', 'strike', 'strong', 'code', 'link', 'math', 'note']]) {
     const list = gone.length ? settle(join(all.map((n) => n.mark(n.marks.filter((m) => !gone.includes(m.type.name)))))) : all;
     const want = reading(list);
     for (const way of WAYS) {
@@ -278,9 +285,12 @@ function inlineText(content: readonly Node[], { cell = false, guard = (s) => s, 
   return put(inlineIn(join(all.map((n) => n.mark([]))), { bare: false, esc: true, em: '*' }));
 }
 
+/** Marks that say what a text is, not how it looks. */
+const only = (m: Mark): boolean => m.type === marks.code || m.type === marks.math || m.type === marks.note;
+
 /** The same text without a space's marks where the words beside it don't both have them, so no mark starts or ends on one. */
 function settle(list: readonly Node[]): readonly Node[] {
-  const isCode = (n: Node) => !!marks.code.isInSet(n.marks) || !!marks.math.isInSet(n.marks);
+  const isCode = (n: Node) => !!marks.code.isInSet(n.marks) || isSource(n);
   const bits = list.flatMap((n) => (n.isText && !isCode(n) ? [...n.text!.matchAll(/\s+|\S+/g)].map(([t]) => schema.text(t, n.marks)) : [n]));
   const blank = (n: Node | undefined) => !!n?.isText && !isCode(n) && !n.text!.trim();
   const out: Node[] = [];
@@ -288,7 +298,7 @@ function settle(list: readonly Node[]): readonly Node[] {
     if (!blank(n)) return void out.push(n);
     const before = out.at(-1);
     const after = bits.slice(i + 1).find((b) => !blank(b));
-    out.push(n.mark((before?.marks ?? []).filter((m) => m.type !== marks.code && m.type !== marks.math && after && m.isInSet(after.marks) && m.isInSet(n.marks))));
+    out.push(n.mark((before?.marks ?? []).filter((m) => !only(m) && after && m.isInSet(after.marks) && m.isInSet(n.marks))));
   });
   return join(out);
 }
@@ -306,7 +316,7 @@ function join(list: readonly Node[]): Node[] {
 
 /** Each letter and picture with its marks, to compare. Marks on a space don't show, so they don't count. */
 function reading(list: readonly Node[]): { text: string; on: string }[] {
-  const names = (n: Node, all: boolean) => n.marks.filter((m) => all || m.type === marks.link || m.type === marks.code || m.type === marks.math).map((m) => m.type.name + (m.type === marks.link ? JSON.stringify(m.attrs) : '')).join();
+  const names = (n: Node, all: boolean) => n.marks.filter((m) => all || m.type === marks.link || only(m)).map((m) => m.type.name + (m.type === marks.link ? JSON.stringify(m.attrs) : '')).join();
   const out: { text: string; on: string }[] = [];
   const add = (text: string, on: string) => {
     const last = out.at(-1);
@@ -342,7 +352,7 @@ function inlineIn(list: readonly Node[], way: Way): string {
   list.forEach((n, i) => {
     const text = n.isText ? n.text! : '';
     const bare = way.bare && n.marks.some((m) => m.type === marks.link && m.attrs.href === bareLink(text) && !m.attrs.title && !m.attrs.picture) && !sameLink(list[i - 1], n) && !sameLink(list[i + 1], n);
-    const on = n.marks.filter((m) => m.type !== marks.code && m.type !== marks.math && !(bare && m.type === marks.link));
+    const on = n.marks.filter((m) => !only(m) && !(bare && m.type === marks.link));
     let keep = 0;
     while (keep < open.length && open[keep]!.isInSet(on)) keep++;
     close(keep);
@@ -357,7 +367,7 @@ function inlineIn(list: readonly Node[], way: Way): string {
       out += m.type === marks.link ? (m.attrs.picture ? '![' : '[') : sign[m.type.name];
       open.push(m);
     }
-    out += !n.isText ? pictureIn(n) : marks.math.isInSet(n.marks) ? text : marks.code.isInSet(n.marks) ? codeText(text) : escaped(text, way.esc && !bare);
+    out += !n.isText ? pictureIn(n) : isSource(n) ? text : marks.code.isInSet(n.marks) ? codeText(text) : escaped(text, way.esc && !bare);
   });
   close(0);
   return out;
