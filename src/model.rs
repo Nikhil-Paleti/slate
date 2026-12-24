@@ -129,6 +129,8 @@ pub const MAX_ARCHIVE_DAYS: i64 = 3653;
 pub const MAX_FILE_MB: i64 = 10_000;
 
 /// How a task or note opens: over the whole page, or in the bar beside the list.
+/// Nothing reads it now (a task always opens as a full page); older apps still
+/// sync it.
 pub const OPEN_IN: &[&str] = &["page", "side"];
 
 /// The views a topic's page and a space's page can open in.
