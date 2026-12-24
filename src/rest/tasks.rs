@@ -24,28 +24,22 @@ pub fn routes() -> Router<Engine> {
 }
 
 pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    let (until, own, children, archived, spaces) = (
+    let (until, own, archived, spaces) = (
         crate::plan::until_sql("i"),
         crate::timer::own_sql("i.id"),
-        crate::timer::children_sql("i.id"),
         crate::archive::task_sql("i"),
         crate::space_items::task_all("i"),
     );
     format!(
         "
-    SELECT i.id, i.short_id, i.old_id, i.topic_id, i.parent_id,
+    SELECT i.id, i.short_id, i.old_id, i.topic_id,
            i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
            i.completed_at, i.created_at, i.updated_at,
-           (SELECT count(*) FROM tasks c WHERE c.parent_id = i.id AND c.deleted = 0)
-             AS subtasks_total,
-           (SELECT count(*) FROM tasks c
-             WHERE c.parent_id = i.id AND c.deleted = 0 AND c.status = 'done')
-             AS subtasks_done,
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0)
              AS checklist_total,
            (SELECT count(*) FROM checkitems k
              WHERE k.task_id = i.id AND k.deleted = 0 AND k.done = 1) AS checklist_done,
-           {own} AS own_ms, {children} AS children_ms,
+           {own} AS own_ms,
            i.space_id, i.estimate, i.do_on, {until} AS do_until, i.do_at,
            i.archived_at, i.closed_at, {archived} AS archived, {spaces} AS spaces
     FROM tasks i
@@ -63,7 +57,6 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "short_id": r.get::<_, Option<String>>("short_id")?,
         "old_id": r.get::<_, Option<String>>("old_id")?,
         "topic_id": r.get::<_, Option<String>>("topic_id")?,
-        "parent_id": r.get::<_, Option<String>>("parent_id")?,
         "title": r.get::<_, String>("title")?,
         "description": r.get::<_, String>("description")?,
         "status": r.get::<_, Option<String>>("status")?,
@@ -74,17 +67,13 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "completed_at": r.get::<_, Option<i64>>("completed_at")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
-        "subtasks": {
-            "total": r.get::<_, i64>("subtasks_total")?,
-            "done": r.get::<_, i64>("subtasks_done")?,
-        },
         "checklist": {
             "total": r.get::<_, i64>("checklist_total")?,
             "done": r.get::<_, i64>("checklist_done")?,
         },
         "time": {
             "own_ms": own_ms,
-            "total_ms": own_ms + r.get::<_, i64>("children_ms")?,
+            "total_ms": own_ms,
         },
         "space_id": r.get::<_, Option<String>>("space_id")?,
         "spaces": super::json_text(r, "spaces")?,
@@ -95,6 +84,10 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "archived_at": r.get::<_, Option<i64>>("archived_at")?,
         "closed_at": r.get::<_, Option<i64>>("closed_at")?,
         "archived": r.get::<_, bool>("archived")?,
+        // Always empty: a `slate` command from when there were subtasks
+        // reads them.
+        "parent_id": null,
+        "subtasks": { "total": 0, "done": 0 },
     }))
 }
 
@@ -123,8 +116,14 @@ pub struct ListQuery {
     pub no_space: Option<bool>,
     pub label: Option<String>,
     pub priority: Option<i64>,
-    /// A parent id for its subtasks, or `none` for top-level tasks only.
+    /// How a command from before asks for a task's subtasks, now the ones
+    /// related to it, or with `none` for the tasks under no other: all.
     pub parent: Option<String>,
+    /// A task's id, for the tasks and notes related to it.
+    pub related_to: Option<String>,
+    /// `true` for open work with an open task in its way, `false` for
+    /// everything else.
+    pub blocked: Option<bool>,
     /// Due on or before this date (YYYY-MM-DD).
     pub due_before: Option<String>,
     /// Due on or after this date (YYYY-MM-DD).
@@ -236,13 +235,26 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         arg(&mut sql, " AND i.priority = ?", Sql::Integer(p));
     }
     match q.parent.as_deref() {
-        None => {}
-        Some("none") => sql.push_str(" AND i.parent_id IS NULL"),
+        None | Some("none") => {}
         Some(parent) => arg(
             &mut sql,
-            " AND i.parent_id = ?",
+            &format!(" AND {}", crate::links::related_sql("i", "?")),
             Sql::Text(parent.to_owned()),
         ),
+    }
+    if let Some(other) = &q.related_to {
+        arg(
+            &mut sql,
+            &format!(" AND {}", crate::links::related_sql("i", "?")),
+            Sql::Text(other.clone()),
+        );
+    }
+    if let Some(blocked) = q.blocked {
+        sql.push_str(&format!(
+            " AND {} = {}",
+            crate::links::blocked_sql("i"),
+            i64::from(blocked)
+        ));
     }
     // Date ranges: each bound keeps tasks that have that date, within it. A
     // task that takes several days fits when any of them does.
@@ -328,8 +340,8 @@ async fn list(State(engine): State<Engine>, Query(q): Query<ListQuery>) -> ApiRe
     Ok(Json(json!({ "tasks": tasks })))
 }
 
-/// `GET /api/v2/tasks/{id}`, with its subtasks, checklist, time
-/// entries and links.
+/// `GET /api/v2/tasks/{id}`, with its checklist, time entries
+/// and links.
 async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     let task = engine
         .db
@@ -337,14 +349,8 @@ async fn one(State(engine): State<Engine>, Path(id): Path<String>) -> ApiResult<
             let Some(mut task) = read(c, &id)? else {
                 return Ok(None);
             };
-            let mut stmt = c.prepare_cached(&format!(
-                "{} AND i.parent_id = ?1 ORDER BY i.position, i.created_at, i.rowid",
-                *SELECT
-            ))?;
-            let children = stmt
-                .query_map([task["id"].as_str().unwrap_or_default()], to_json)?
-                .collect::<Result<Vec<_>, _>>()?;
-            task["children"] = Value::Array(children);
+            // Its subtasks, for a command from when there were any.
+            task["children"] = json!([]);
             let items = crate::checklist::items(c, task["id"].as_str().unwrap_or_default())?;
             task["checklist_items"] = Value::Array(items);
             let entries = crate::timer::entries(c, task["id"].as_str().unwrap_or_default())?;
@@ -448,8 +454,7 @@ async fn patch(
     Ok(Json(task))
 }
 
-/// `DELETE /api/v2/tasks/{id}`. Subtasks stay; they just lose
-/// their parent from view.
+/// `DELETE /api/v2/tasks/{id}`.
 async fn delete(
     State(engine): State<Engine>,
     caller: Caller,
@@ -520,7 +525,7 @@ mod tests {
             ("task", "a", json!({"title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch", "position": "b"})),
             ("task", "b", json!({"title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "topic_id": "launch", "position": "a", "estimate": 90, "do_on": "2026-12-09"})),
             ("task", "c", json!({"title": "Buy groceries", "space_id": "p", "due": "2026-12-07", "do_on": "2026-12-12"})),
-            ("task", "a1", json!({"title": "Reproduce login bug", "parent_id": "a", "space_id": "w", "status": "done"})),
+            ("task", "a1", json!({"title": "Reproduce login bug", "space_id": "w", "status": "done"})),
             ("task", "gone", json!({"title": "Old", "deleted": true})),
         ])
         .await;
@@ -581,16 +586,16 @@ mod tests {
             (json!(true), at.clone())
         );
 
-        // A topic takes its tasks, their subtasks and its notes with it.
+        // A topic takes its tasks and its notes with it.
         seed(&app, &[("topic", "launch", json!({"archived_at": at}))]).await;
-        assert_eq!(ids(&app, "").await, Vec::<String>::new());
+        assert_eq!(ids(&app, "").await, ["a1"]);
         assert_eq!(
             ids(&app, "?archived=only&notes=include").await,
-            ["a", "b", "c", "a1", "r", "n"]
+            ["a", "b", "c", "r", "n"]
         );
-        let (_, a1) = app.get("/api/v2/tasks/a1").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(
-            (a1["archived"].clone(), a1["archived_at"].clone()),
+            (a["archived"].clone(), a["archived_at"].clone()),
             (json!(true), Value::Null)
         );
         let (_, p) = app.get("/api/v2/topics?archived=only").await;
@@ -602,10 +607,6 @@ mod tests {
         // archived on its own.
         seed(&app, &[("topic", "launch", json!({"archived_at": null}))]).await;
         assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
-
-        // A subtask goes with its parent.
-        seed(&app, &[("task", "a", json!({"archived_at": at}))]).await;
-        assert_eq!(ids(&app, "").await, ["b"]);
 
         let (status, _) = app.get("/api/v2/tasks?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -652,8 +653,7 @@ mod tests {
             "All view, by priority"
         );
         assert_eq!(ids(&app, "?space=p").await, ["c"]);
-        assert_eq!(ids(&app, "?space=w&parent=none").await, ["a", "b"]);
-        assert_eq!(ids(&app, "?parent=a").await, ["a1"]);
+        assert_eq!(ids(&app, "?space=w").await, ["a", "b", "a1"]);
         assert_eq!(ids(&app, "?status=in_progress,done").await, ["b", "a1"]);
         assert_eq!(ids(&app, "?label=bug").await, ["a"]);
         assert_eq!(ids(&app, "?topic=launch&sort=manual").await, ["b", "a"]);
@@ -999,14 +999,23 @@ mod tests {
     #[tokio::test]
     async fn write_rules_apply() {
         let app = setup().await;
-        let (status, body) = app
-            .post(
-                "/api/v2/tasks",
-                json!({"title": "Too deep", "parent_id": "a1"}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "subtask_depth");
+        // A command from before still says parent_id, and gets a related task.
+        let new = json!({"title": "Find the cookie", "parent_id": "a", "status": "done"});
+        let (status, body) = app.post("/api/v2/tasks", new).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["parent_id"], Value::Null);
+        assert_eq!(body["topic_id"], "launch");
+        let uri = format!("/api/v2/tasks/{}", body["id"].as_str().unwrap());
+        let link = &app.get(&uri).await.1["links"][0];
+        assert_eq!(
+            (&link["role"], &link["task"]["id"]),
+            (&json!("relates"), &json!("a"))
+        );
+        assert_eq!(
+            ids(&app, "?parent=a").await.len(),
+            1,
+            "and it can list them"
+        );
 
         let (status, body) = app
             .request(
@@ -1088,13 +1097,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_by_id_or_short_id_with_children() {
+    async fn get_by_id_or_short_id() {
         let app = setup().await;
         let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(a["short_id"], "00000001");
         assert_eq!(a["labels"], json!(["bug"]));
-        assert_eq!(a["subtasks"], json!({"total": 1, "done": 1}));
-        assert_eq!(a["children"][0]["id"], "a1");
 
         let (status, by_key) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(status, StatusCode::OK);

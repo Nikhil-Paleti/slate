@@ -53,17 +53,16 @@ describe('today', () => {
     ]);
   });
 
-  it('adds up what is late and what is planned, a subtask only without its parent', () => {
+  it('adds up what is late and what is planned', () => {
     const tasks = [
       task('late', { do_on: '2026-12-04', estimate: 30 }),
       task('main', { do_on: '2026-12-06', estimate: 60 }),
-      task('part', { do_on: '2026-12-06', estimate: 45, parent_id: 'main' }),
-      task('alone', { do_on: '2026-12-06', estimate: 5, parent_id: 'other' }),
+      task('part', { do_on: '2026-12-06', estimate: 45 }),
       task('bare', { do_on: '2026-12-06' }),
       task('due', { due: '2026-12-06', estimate: 90 }),
       task('doing', { status: 'in_progress', estimate: 90 }),
     ];
-    expect(plannedMinutes(dayPlan(tasks, '2026-12-06', NOW))).toBe(95);
+    expect(plannedMinutes(dayPlan(tasks, '2026-12-06', NOW))).toBe(135);
     expect(plannedMinutes(dayPlan(tasks, '2026-12-04', new Date(2026, 11, 3, 9)))).toBe(30);
   });
 
