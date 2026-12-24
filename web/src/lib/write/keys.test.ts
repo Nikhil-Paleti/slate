@@ -170,6 +170,22 @@ describe('addresses', () => {
     expect(links()).toEqual([]);
   });
 
+  it('need no https://', () => {
+    page();
+    type('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](skills.nikhilpaleti.com) ');
+    expect(links()).toEqual(['github.com/Nikhil-Paleti/agent-skills>https://github.com/Nikhil-Paleti/agent-skills', 'skills>https://skills.nikhilpaleti.com']);
+    expect(says()).toBe('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](https://skills.nikhilpaleti.com)');
+    page();
+    type('open main.rs and [it](main.rs) in src/lib.rs, e.g. now ');
+    expect(links()).toEqual([]);
+    page('notes.com¦ x');
+    type('/a');
+    expect(links()).toEqual(['notes.com/a>https://notes.com/a']);
+    page('notes.com¦ x');
+    type('\b\b\b');
+    expect(links()).toEqual([]);
+  });
+
   it('go where they say after he changes one', () => {
     page('https://a.b/c¦ x');
     type('\bzz');

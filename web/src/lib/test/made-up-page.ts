@@ -12,7 +12,7 @@ function dice(seed: number) {
   };
 }
 
-const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', '[x]', '---', '```', '<b>', 'é', '🙂', '2 * 3'];
+const PIECES = ['word', 'a', ' ', ' ', '*', '**', '_', '`', '~~', '\\', '[', ']', '(', ')', '!', '#', '1.', '-', '+', '>', '|', ':', '.', 'snake_case', 'https://a.b/c_d', 'a.com/x', 'main.rs', '[x]', '---', '```', '<b>', 'é', '🙂', '2 * 3'];
 
 /** The same page for the same seed. */
 export function madeUp(seed: number): Node {
