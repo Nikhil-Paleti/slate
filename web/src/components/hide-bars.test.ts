@@ -18,12 +18,12 @@ describe('hiding the side bars', () => {
   it('remembers on this device that the menu and the details are hidden', () => {
     const storage = stored();
     const ui = new Ui(storage);
-    expect([ui.menuHidden, ui.detailsHidden]).toEqual([false, false]);
+    expect([ui.menuCollapsed, ui.detailsHidden]).toEqual([false, false]);
     ui.toggleMenu();
     ui.toggleDetails();
-    expect([new Ui(storage).menuHidden, new Ui(storage).detailsHidden]).toEqual([true, true]);
+    expect([new Ui(storage).menuCollapsed, new Ui(storage).detailsHidden]).toEqual([true, true]);
     ui.toggleMenu();
-    expect(new Ui(storage).menuHidden).toBe(false);
+    expect(new Ui(storage).menuCollapsed).toBe(false);
   });
 
   it('leaves a task page’s text alone when its details are hidden', async () => {

@@ -203,7 +203,7 @@ export function commands(screen: Screen, newCard: (text: string) => void, query 
   view({ id: 'board', label: 'Show as board', keys: ['B'], run: () => ui.showAs('board') });
   view({ id: 'group-status', label: 'Group by status', run: () => screen.group('status') });
   view({ id: 'group-priority', label: 'Group by priority', run: () => screen.group('priority') });
-  view({ id: 'menu', label: ui.menuHidden ? 'Show the left menu' : 'Hide the left menu', keywords: 'sidebar side bar navigation', keys: ['['], run: () => ui.toggleMenu() });
+  view({ id: 'menu', label: ui.menuCollapsed ? 'Open out the left menu' : 'Fold the left menu to icons', keywords: 'sidebar side bar navigation', keys: ['['], run: () => ui.toggleMenu() });
   view({ id: 'details', label: ui.detailsHidden ? 'Show the details beside a card' : 'Hide the details beside a card', keywords: 'side bar panel', keys: [']'], run: () => ui.toggleDetails() });
   view({
     id: 'key-hints',

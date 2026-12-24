@@ -411,7 +411,7 @@
   <Phone {screen} open={openTask} {place} onstep={step} />
 {:else}
   <div class="shell mica-frame">
-    {#if !ui.menuHidden}<Sidebar {screen} />{/if}
+    <Sidebar {screen} />
     <SplitView bind:docked bind:width={() => ui.panelWidth, (w) => ((ui.panelWidth = w), ui.save())} minWidth={420} maxWidth={960}>
       <Panel element="div" padded={false} label="Page" class="page">
         <div class="stage">

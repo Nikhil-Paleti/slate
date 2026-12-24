@@ -82,8 +82,10 @@
 {/snippet}
 
 <ListDrag reorder={false} onmove={(move) => dropTopic(screen, move)}>
+  <!-- Only in the wide menu: folded to icons, the menu button opens it out to them. -->
   <NavSection
     title="Spaces"
+    secondary
     active={ui.at === 'spaces' || elsewhere}
     onclick={() => ui.showSpaces()}
     action={newButton}
