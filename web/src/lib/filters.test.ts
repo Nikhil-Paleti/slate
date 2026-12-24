@@ -99,6 +99,22 @@ describe('filters', () => {
     expect(shown(tasks, { topic: ['bed', 'none'] })).toEqual(['bed', 'home', 'loose']);
   });
 
+  it('finds what repeats, by how often, and offers that once something does', () => {
+    const tasks = [
+      task('trash', { repeats: { every: 'week', days: [2] } }),
+      task('bills', { repeats: { every: 'month', day: 1 } }),
+      task('was', { repeats: { every: 'week', days: [1] }, status: 'done' }),
+      task('note', { repeats: { every: 'week', days: [1] }, status: null }),
+      task('once'),
+    ];
+    expect(shown(tasks, { repeats: ['any'] })).toEqual(['trash', 'bills']);
+    expect(shown(tasks, { repeats: ['month', 'year'] })).toEqual(['bills']);
+    const options = (over: Task[], filters: Filters = {}) => filterOptions('repeats', over, filters, rows(over), NOW).map((o) => `${o.name} ${o.count}`);
+    expect(options(tasks)).toEqual(['All repeating 2', 'Weekly 1', 'Monthly 1', 'Yearly 0']);
+    expect(options(tasks.slice(2))).toEqual([]);
+    expect(options([], { repeats: ['any'] })).toHaveLength(4);
+  });
+
   it('puts a value in, takes it out, and drops a kind left empty', () => {
     expect(toggled({}, 'status', 'todo')).toEqual({ status: ['todo'] });
     expect(toggled({ status: ['todo'], due: ['late'] }, 'status', 'todo')).toEqual({ due: ['late'] });
