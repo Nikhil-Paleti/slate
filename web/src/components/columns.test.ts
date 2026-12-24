@@ -10,7 +10,7 @@ describe('task list columns', () => {
   it('leaves out every optional column the view leaves empty', () => {
     const ids = taskColumns(new Set(['checklist'])).map((c) => c.id);
     expect(ids).toContain('checklist');
-    for (const id of ['labels', 'topic', 'subtasks', 'time']) expect(ids).not.toContain(id);
+    for (const id of ['labels', 'topic', 'related', 'time']) expect(ids).not.toContain(id);
   });
 
   it('always keeps the title and due columns', () => {

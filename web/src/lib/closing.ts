@@ -6,7 +6,7 @@
 // versions and the terminal could leave it, counts as closed too.
 
 import { taskSpaces, topicSpaces, type SpaceRows } from './space-items';
-import { closedAt, closedStatus, ownArchived, topicArchived } from './archive';
+import { closedAt, closedStatus, topicArchived } from './archive';
 import { setSpaceState } from './spaces';
 import type { Replica } from './replica.svelte';
 import { isNote, type Space, type Topic, type TopicStatus, type Task } from './types';
@@ -81,7 +81,7 @@ export function reopenSpace(r: Replica, i: Space): () => void {
 export function reopenHome(r: Replica, t: Task): { names: string[]; undo: () => void } {
   const names: string[] = [];
   const undo = r.withUndo(() => {
-    if (isNote(t) || closedStatus(t.status) || ownArchived(t, r)) return;
+    if (isNote(t) || closedStatus(t.status) || t.archived_at != null) return;
     const topic = t.topic_id ? r.topics.get(t.topic_id) : undefined;
     if (topic && !topic.deleted && topicClosedAt(topic) !== null) {
       openTopic(r, topic);

@@ -67,17 +67,19 @@ fn edits_fields() {
     assert_eq!(task["due"], serde_json::Value::Null);
     assert_eq!(task["topic_id"], serde_json::Value::Null);
 
-    let out = s.slate(&["edit", "task-002", "--parent", "task-001"]).ok();
+    let role = || s.api("GET", "/api/v2/tasks/task-002", None)["links"][0]["role"].clone();
+    let out = s.slate(&["edit", "task-002", "--related", "task-001"]).ok();
     assert!(out.starts_with("Updated task-002"), "{out}");
-    assert_eq!(
-        s.api("GET", "/api/v2/tasks/task-002", None)["parent_id"],
-        "a"
-    );
-    s.slate(&["edit", "task-002", "--parent", "none"]).ok();
-    assert_eq!(
-        s.api("GET", "/api/v2/tasks/task-002", None)["parent_id"],
-        serde_json::Value::Null
-    );
+    assert!(out.contains("\nRelated to task-001 "), "{out}");
+    assert_eq!(role(), "relates");
+    // With a change of its own, and in place of how they were.
+    let block = &["edit", "task-002", "-p", "high", "--blocked-by", "task-001"];
+    assert!(s.slate(block).ok().contains("High"));
+    assert_eq!(role(), "blocked_by");
+    let run = s.slate(&["edit", "task-002", "--related", "task-002"]);
+    assert_eq!(run.stderr(), "slate: a link joins two different tasks\n");
+    let run = s.slate(&["edit", "task-002", "--parent", "none"]);
+    assert!(run.stderr().contains("slate unlink"), "{}", run.stderr());
 }
 
 #[test]
@@ -210,11 +212,6 @@ fn turns_a_task_into_a_note_and_back() {
     assert!(note["status"].is_null());
     s.slate(&["edit", "task-002", "--status", "todo"]).ok();
 
-    // A task with a subtask can't become a note; the server says why.
-    s.slate(&["edit", "task-002", "--parent", "task-001"]).ok();
-    let run = s.slate(&["edit", "task-001", "--note"]);
-    assert_eq!(run.code(), 1);
-    assert!(run.stderr().contains("subtask"), "{}", run.stderr());
     let run = s.slate(&["edit", "task-001", "--note", "--task"]);
     assert_eq!(run.code(), 2);
 }
@@ -222,10 +219,11 @@ fn turns_a_task_into_a_note_and_back() {
 #[test]
 fn new_labels_come_with_the_change_or_not_at_all() {
     let s = seed();
-    s.slate(&["add", "Buy a washer", "--parent", "task-002"])
-        .ok();
-    // The change fails (a note has no subtasks), so the label isn't made.
-    let run = s.slate(&["edit", "task-002", "--note", "-l", "typo"]);
+    // The change fails (a task can have 50 labels), so none is made.
+    let many: Vec<String> = (0..51).map(|n| format!("typo{n}")).collect();
+    let mut args = vec!["edit", "task-002"];
+    args.extend(many.iter().flat_map(|name| ["-l", name]));
+    let run = s.slate(&args);
     assert_eq!(run.code(), 1, "{}", run.stderr());
     let labels = s.api("GET", "/api/v2/labels", None).to_string();
     assert!(!labels.contains("typo"), "{labels}");

@@ -116,14 +116,14 @@ pub fn update_task_in(
 /// Reopens the topic and the space the new task `id` went in, when they're
 /// closed and the task is open. Returns the names of what it reopened.
 pub fn reopen_home_in(w: &mut LocalWriter<'_>, id: &str) -> anyhow::Result<Vec<String>> {
-    // Archived itself or with its parent, it's out of sight anyway.
+    // Archived itself, it's out of sight anyway.
     let topic: Option<Option<String>> = w
         .tx()
         .query_row(
             "SELECT (SELECT p.id FROM topics p WHERE p.id = t.topic_id AND p.deleted = 0)
-             FROM tasks t LEFT JOIN tasks up ON up.id = t.parent_id
+             FROM tasks t
              WHERE t.id = ?1 AND t.status NOT IN ('done', 'canceled')
-               AND t.archived_at IS NULL AND up.archived_at IS NULL",
+               AND t.archived_at IS NULL",
             [id],
             |r| r.get(0),
         )
@@ -327,18 +327,9 @@ mod tests {
         assert_eq!(t["reopened"], json!(["Home"]));
         assert_eq!(states(&app).await, ["active", "active"]);
 
-        // A subtask counts, but not under an archived parent.
+        // One an old command puts under a task goes in that one's topic.
         patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         let t = add(&app, json!({"parent_id": "roof"})).await;
         assert_eq!(t["reopened"], json!(["Shed"]));
-        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
-        patch(
-            &app,
-            "/api/v2/tasks/roof",
-            json!({"archived_at": 1_800_000_000_000_i64}),
-        )
-        .await;
-        let t = add(&app, json!({"parent_id": "roof"})).await;
-        assert!(t.get("reopened").is_none(), "{t}");
     }
 }

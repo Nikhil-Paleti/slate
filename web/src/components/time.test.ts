@@ -22,11 +22,9 @@ async function setup() {
       server.add({ entity, id, field, value, hlc: hlc(t++) }, 'Nikhil');
     }
   };
-  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 60, status: 'todo' });
-  put('task', 'i2', { title: 'Receipts', priority: 0, old_id: 'PER-2', parent_id: 'i1', status: 'todo' });
+  put('task', 'i1', { title: 'Taxes', priority: 0, old_id: 'PER-1', estimate: 45, status: 'todo' });
   const end = Date.now() - 2 * HOUR;
   put('timeentry', 'e1', { task_id: 'i1', note: 'forms', ended_at: end, started_at: end - HOUR });
-  put('timeentry', 'e2', { task_id: 'i2', ended_at: end, started_at: end - HOUR / 2 });
   const session = new Session({
     storage: localStorage,
     store: new MemoryStore(),
@@ -100,15 +98,14 @@ describe('time in the task panel', () => {
     unmount(comp);
   });
 
-  it('shows its time, with subtasks added', async () => {
+  it('shows its time against its estimate', async () => {
     const { target, comp } = await setup();
     const head = target.querySelector('.time .mica-subhead')!.textContent!;
     expect(head).toContain('1h 00m');
-    expect(head).toContain('1h 30m with subtasks');
-    // An hour's estimate, an hour and a half with subtasks: half an hour over.
+    // Three quarters of an hour's estimate and an hour of work: 15 minutes over.
     const bar = target.querySelector<HTMLElement>('.time .mica-estimate-bar')!;
-    expect(bar.textContent).toContain('1h 30m / 1h');
-    expect(bar.getAttribute('aria-valuetext')).toMatch(/30m over/);
+    expect(bar.textContent).toContain('1h / 45m');
+    expect(bar.getAttribute('aria-valuetext')).toMatch(/15m over/);
     expect(target.querySelector('.time .entry')!.textContent).toContain('forms');
     unmount(comp);
   });

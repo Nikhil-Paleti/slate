@@ -111,7 +111,7 @@
       return t && !t.deleted;
     }),
   );
-  /** Where the open task is among them; null for one that isn't, like a subtask opened from its parent. */
+  /** Where the open task is among them; null for one that isn't, like one opened from a task it's related to. */
   const place = $derived.by(() => {
     const at = covered && ui.depth === 1 ? near.indexOf(ui.open!) : -1;
     return at === -1 ? null : { at: at + 1, of: near.length };
@@ -278,9 +278,7 @@
   $effect(() => {
     const id = ui.selected;
     if (!id) return;
-    const row = screen.selectedRow;
-    const el = row === null ? null : document.querySelector(`[data-row="${CSS.escape(row)}"]`);
-    (el ?? document.querySelector(`[data-task="${CSS.escape(id)}"]`))?.scrollIntoView({ block: 'nearest' });
+    document.querySelector(`[data-task="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
   });
 
   /** N then T makes a topic, N then S a space, N then H a habit. */
@@ -364,11 +362,10 @@
   function archiveTarget(task: Task) {
     const rows = ui.open ? [] : showing();
     const at = rows.indexOf(task.id);
-    const gone = (id: string) => id === task.id || session.replica.tasks.get(id)?.parent_id === task.id;
     const leaving = task.archived_at == null;
     toggleArchive(screen, task);
     if (!leaving || at === -1) return;
-    ui.highlight(rows.slice(at).find((id) => !gone(id)) ?? rows.slice(0, at).reverse().find((id) => !gone(id)) ?? null);
+    ui.highlight(rows[at + 1] ?? rows[at - 1] ?? null);
   }
 
   /** Shift with an arrow moves the highlighted card: across columns or up and down its own. */
@@ -392,10 +389,10 @@
     return true;
   }
 
-  /** No status makes it a note, which a subtask can't be. */
+  /** No status makes it a note. */
   const statusOptions = $derived([
     ...TASK_STATUSES.map((s) => ({ value: s as TaskStatus | null, label: STATUS_NAMES[s] })),
-    ...(target?.parent_id ? [] : [{ value: null, label: 'No status' }]),
+    { value: null, label: 'No status' },
   ]);
   const PRIORITY_OPTIONS = PRIORITY_ORDER.map((p) => ({ value: p, label: PRIORITY_NAMES[p] }));
 </script>
