@@ -2,6 +2,7 @@
   // A task's or note's properties. Each edits in place and syncs as it changes.
   import { Badge, Button, Combobox, DateField, Field, Select, TimeField } from 'mica';
   import * as act from '../lib/actions';
+  import { addLabelNamed } from '../lib/labels';
   import { titleOf } from '../lib/names';
   import { planSpan } from '../lib/plan';
   import type { Screen } from '../lib/screen.svelte';
@@ -209,19 +210,17 @@
           onremove={() => act.toggleLabel(replica, task, label.id)}>{label.name}</Badge
         >
       {/each}
-      {#if unusedLabels.length}
-        <Combobox
-          size="sm"
-          label="Add label"
-          placeholder="Add label"
-          class="add-label"
-          options={unusedLabels}
-          bind:value={labelPick}
-          onchange={addLabel}
-        />
-      {:else if !labels.length}
-        <span class="none">No labels yet</span>
-      {/if}
+      <Combobox
+        size="sm"
+        label="Add label"
+        placeholder="Add label"
+        class="add-label"
+        options={unusedLabels}
+        bind:value={labelPick}
+        onchange={addLabel}
+        oncreate={(name) => addLabelNamed(replica, task, name)}
+        labels={{ empty: labels.length ? 'Type a name to make one' : 'No labels yet. Type a name to make one' }}
+      />
     {/snippet}
   </Field>
 </div>
@@ -257,10 +256,6 @@
     color: var(--mica-on-surface-variant);
     font: var(--mica-type-body-medium);
     letter-spacing: var(--mica-tracking-body-medium);
-  }
-
-  .none {
-    color: var(--mica-on-surface-variant);
   }
 
   /* As tall as the other rows' controls, so labels alone don't pull Due up under them. */
