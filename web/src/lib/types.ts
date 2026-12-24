@@ -111,6 +111,8 @@ export interface Task extends Base {
   labels: string[];
   due: string | null;
   position: string;
+  /** Its place on the Notes page, apart from `position`: '' until moved there. */
+  notes_position: string;
   /** Its id for people and agents: 8 random characters, made with it (see short-id.ts). Set once. */
   short_id: string | null;
   /** The id it had before random ones, like PER-12, which still finds it. Only the server writes it. */
@@ -359,6 +361,7 @@ export function blank<E extends Entity>(entity: E, id: string): Rows[E] {
       labels: [],
       due: null,
       position: '',
+      notes_position: '',
       short_id: null,
       old_id: null,
       completed: null,

@@ -33,7 +33,7 @@ pub(crate) static SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new
     format!(
         "
     SELECT i.id, i.short_id, i.old_id, i.topic_id,
-           i.title, i.description, i.status, i.priority, i.labels, i.due, i.position,
+           i.title, i.description, i.status, i.priority, i.labels, i.due, i.position, i.notes_position,
            i.completed_at, i.created_at, i.updated_at,
            (SELECT count(*) FROM checkitems k WHERE k.task_id = i.id AND k.deleted = 0)
              AS checklist_total,
@@ -66,6 +66,7 @@ pub(crate) fn to_json(r: &Row<'_>) -> rusqlite::Result<Value> {
         "labels": serde_json::from_str::<Value>(&labels).unwrap_or_else(|_| json!([])),
         "due": r.get::<_, Option<String>>("due")?,
         "position": r.get::<_, String>("position")?,
+        "notes_position": r.get::<_, String>("notes_position")?,
         "completed_at": r.get::<_, Option<i64>>("completed_at")?,
         "created_at": r.get::<_, i64>("created_at")?,
         "updated_at": r.get::<_, i64>("updated_at")?,
@@ -323,6 +324,8 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
     sql.push_str(match q.sort.as_deref().unwrap_or("priority") {
         "priority" => " ORDER BY (i.priority = 0), i.priority, i.position, i.created_at, i.rowid",
         "manual" => " ORDER BY i.position, i.created_at, i.rowid",
+        // The Notes page's own order (mcp::order::notes reads it the same way).
+        "notes" => " ORDER BY i.notes_position, i.created_at DESC, i.rowid DESC",
         "updated" => " ORDER BY i.updated_at DESC, i.rowid",
         "created" => " ORDER BY i.created_at DESC, i.rowid DESC",
         "due" => " ORDER BY (i.due IS NULL), i.due, i.priority = 0, i.priority, i.created_at, i.rowid",
@@ -331,7 +334,7 @@ pub(crate) fn list_sql(q: &ListQuery) -> Result<(String, Vec<Sql>), ApiError> {
         }
         other => {
             return Err(ApiError::BadRequest(format!(
-                "unknown sort {other:?}; use priority, manual, updated, created, due or do_on"
+                "unknown sort {other:?}; use priority, manual, notes, updated, created, due or do_on"
             )));
         }
     });
