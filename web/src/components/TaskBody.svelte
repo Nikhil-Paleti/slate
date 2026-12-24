@@ -1,10 +1,10 @@
 <script lang="ts">
-  // A task or note itself: its title and description, its properties, and
-  // what hangs off it (checklist, relations, time, history). In the
+  // A task or note itself: its title and description, its details, its
+  // checklist and what it's related to. In the
   // side bar it is one column. As a page the text has a column of its own
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
-  import { Button, Icon, ListGroup, ListRow, RelativeTime, Sheet, TextField } from 'mica';
+  import { Button, Sheet, TextField } from 'mica';
   import { tick, untrack } from 'svelte';
   import * as act from '../lib/actions';
   import { agentHistory } from '../lib/agent-history';
@@ -13,7 +13,7 @@
   import { titleOf } from '../lib/names';
   import { planning } from '../lib/planning.svelte';
   import { isNote, type Task } from '../lib/types';
-  import { agentEditText, oneLine } from '../lib/view';
+  import { oneLine } from '../lib/view';
   import BlockedLine from './BlockedLine.svelte';
   import Checklist from './Checklist.svelte';
   import Details from './Details.svelte';
@@ -179,32 +179,10 @@
   </div>
 {/snippet}
 
-{#snippet history()}
-  <ListGroup title="History" collapsible={false}>
-    {#each marks as m (m.key)}
-      <ListRow size="sm">
-        {#snippet leading()}<Icon name="bot" size="lg" />{/snippet}
-        {agentEditText(m)}
-        {#snippet description()}{m.agent} · <RelativeTime value={m.at} />{#if m.settled === 'undone'} · undone{/if}{/snippet}
-        {#snippet end()}
-          {#if !m.settled}
-            <Button variant="ghost" size="sm" onclick={() => replica.undoAgentEdit(m)}>Undo</Button>
-          {/if}
-        {/snippet}
-      </ListRow>
-    {/each}
-    {#if task.updated > task.created}
-      <ListRow size="sm">Last changed <RelativeTime value={task.updated} /></ListRow>
-    {/if}
-    <ListRow size="sm">Created {new Date(task.created).toLocaleDateString()}</ListRow>
-  </ListGroup>
-{/snippet}
-
 <!-- What sits beside a page's text, or in a phone's sheet. -->
 {#snippet aside()}
   <div class="column">
-    {#key task.id}<Details {screen} {task} />{/key}
-    {#if !fresh}{@render history()}{/if}
+    {#key task.id}<Details {screen} {task} {marks} {phone} />{/key}
   </div>
 {/snippet}
 
@@ -238,10 +216,9 @@
     {/if}
   {:else}
     {@render words()}
-    {#key task.id}<Details {screen} {task} />{/key}
+    {#key task.id}<Details {screen} {task} {marks} />{/key}
     <Checklist {screen} {task} />
     <Relations {screen} {task} />
-    {@render history()}
   {/if}
 </div>
 
