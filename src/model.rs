@@ -220,6 +220,7 @@ fn kind(entity: Entity, field: &str) -> Option<Kind> {
         (Entity::Task, "space_id") => OptRef(Entity::Space),
         (Entity::Task, "estimate") => OptInt(1, MAX_ESTIMATE),
         (Entity::Task, "do_on") => OptDate,
+        (Entity::Task, "do_until") => OptDate,
         (Entity::Task, "do_at") => OptClock,
         (Entity::Task, "archived_at") => OptAt,
         (Entity::Habit, "name") => Text(NAME),
@@ -762,6 +763,11 @@ mod tests {
         );
         assert_eq!(ok(Entity::Task, "do_on", json!(null)), Sql::Null);
         assert_eq!(code(Entity::Task, "do_on", json!("fri")), "invalid_value");
+        assert_eq!(ok(Entity::Task, "do_until", json!(null)), Sql::Null);
+        assert_eq!(
+            code(Entity::Task, "do_until", json!("2026-12-32")),
+            "invalid_value"
+        );
     }
 
     #[test]

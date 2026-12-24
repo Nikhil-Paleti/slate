@@ -94,6 +94,7 @@ task.labels | edit --label
 task.due | edit --due
 task.estimate | edit --estimate
 task.do_on | edit --on
+task.do_until | - comes with a later change
 task.do_at | edit --at
 task.space_id | edit --space
 task.archived_at | archive

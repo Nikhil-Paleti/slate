@@ -7,9 +7,18 @@
 //! device, keeps its status and can be edited; it's asked for both when it
 //! moves to Todo or In progress.
 
-use rusqlite::{Connection, OptionalExtension};
+//!
+//! A task that takes several days has its last one too (`do_until`), and
+//! `do_on` is then the first. A `do_until` that isn't after `do_on` means
+//! nothing: an app from before it can move the first day past it.
 
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
+
+use crate::error::ApiError;
+use crate::habits::parse_date;
 use crate::model::Reject;
+use crate::rest::Fields;
 
 /// What a task's plan was before a write.
 pub struct Plan {
@@ -31,12 +40,67 @@ pub fn missing_sql(t: &str) -> String {
 }
 
 /// [`missing_sql`] for a task as the API reads it.
-pub fn is_missing(task: &serde_json::Value) -> bool {
+pub fn is_missing(task: &Value) -> bool {
     matches!(
         task["status"].as_str(),
         Some("backlog" | "todo" | "in_progress")
     ) && task["parent_id"].is_null()
         && (task["estimate"].is_null() || task["do_on"].is_null())
+}
+
+/// SQL for the last day of a task that takes several, or null: `t` is a
+/// `tasks` alias.
+pub fn until_sql(t: &str) -> String {
+    format!("CASE WHEN {t}.do_until > {t}.do_on THEN {t}.do_until END")
+}
+
+/// SQL for the last day a task is planned for, its only one for most.
+pub fn last_day_sql(t: &str) -> String {
+    format!("max({t}.do_on, coalesce({t}.do_until, {t}.do_on))")
+}
+
+/// Changing a task's first day alone moves its last one along, so it takes
+/// as many days as before. Clearing the first clears the last.
+pub fn move_days(c: &Connection, id: &str, body: &mut Fields) -> anyhow::Result<()> {
+    let Some(to) = body.get("do_on").filter(|_| !body.contains_key("do_until")) else {
+        return Ok(());
+    };
+    let (from, until): (Option<String>, Option<String>) = c.query_row(
+        "SELECT do_on, do_until FROM tasks WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let Some(until) = until else {
+        return Ok(());
+    };
+    let day = |d: Option<&str>| d.and_then(parse_date);
+    let moved = match (day(from.as_deref()), day(Some(&until)), day(to.as_str())) {
+        (Some(from), Some(until), Some(to)) if until > from => {
+            let days = i64::from((until - from).get_days());
+            Value::from(slate_core::dates::add(to, days).to_string())
+        }
+        _ => Value::Null,
+    };
+    body.insert("do_until".into(), moved);
+    Ok(())
+}
+
+/// Refuses a last day with no first one, or one before it. Sync takes both.
+pub fn check_days(c: &Connection, id: &str) -> anyhow::Result<()> {
+    let (alone, before): (bool, bool) = c.query_row(
+        "SELECT do_until IS NOT NULL AND do_on IS NULL, coalesce(do_until < do_on, 0)
+         FROM tasks WHERE id = ?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let why = match (alone, before) {
+        (true, _) => {
+            "do_until is the last of the task's days: send do_on (YYYY-MM-DD), the first, with it"
+        }
+        (_, true) => "do_until is the last of the task's days, so it can't be before do_on",
+        _ => return Ok(()),
+    };
+    Err(ApiError::BadRequest(why.into()).into())
 }
 
 impl Plan {
