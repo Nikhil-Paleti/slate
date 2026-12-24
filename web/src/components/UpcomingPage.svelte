@@ -20,14 +20,14 @@
       {#each day.tasks as task (task.id)}
         <TaskRow
           {task}
-          child={false}
           selected={ui.highlighted === task.id}
           labels={screen.labelsOf(task)}
           home={screen.homeOf(task)?.name}
-          progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
           now={screen.now}
+          blockers={screen.blockersOf(task)}
+          onopenblocker={(other) => (ui.open = other.id)}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief

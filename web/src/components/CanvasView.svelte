@@ -9,11 +9,11 @@
 
 <script lang="ts">
   // A topic's or a space's canvas: all of its tasks and notes as
-  // cards on a plane, done ones too, each subtask under its parent. Work
-  // with no place yet gets one as the canvas opens or as it's made. Drag a
-  // card (or Shift and the arrows) to move it, with its subtasks; resize a
-  // note by its handles; Delete removes a selected link or frame, or takes
-  // off a card of another home's work. Double-click or Enter opens one.
+  // cards on a plane, done ones too. Work with no place yet gets one as the
+  // canvas opens or as it's made. Drag a card (or Shift and the arrows) to
+  // move it; resize a note by its handles; Delete removes a selected link or
+  // frame, or takes off a card of another home's work. Double-click or Enter
+  // opens one.
   // Frames are titled areas: drag one by its header and its cards come along.
   // A lane is a frame tied to a status: a task moved into it takes that status.
   // Double-click a frame's header (or Enter on it) to name it, color it or
@@ -49,7 +49,6 @@
     framesOn,
     linksOff,
     linksOn,
-    parentLines,
     moveCards,
     moveFrames,
     homedIn,
@@ -66,7 +65,7 @@
   import { asksForPlan, changeStatus } from '../lib/planning.svelte';
   import { isTyping, plain } from '../lib/keys';
   import { archive } from '../lib/put-away';
-  import { addLink } from '../lib/links';
+  import { addLink, linksBetween, removeLinks } from '../lib/links';
   import type { Screen } from '../lib/screen.svelte';
   import { isNote, type Link, type Task, type TaskStatus } from '../lib/types';
   import { STATUS_NAMES, isClosed } from '../lib/view';
@@ -84,13 +83,12 @@
   const lines = $derived(linksOn(r, cards));
   /** What each card is linked to that isn't here, for the count on it. */
   const away = $derived(linksOff(r, cards));
-  const family = $derived(parentLines(cards));
   const frames = $derived(framesOn(r, canvas));
   // Everything homed here sits on the canvas: place what has no place yet,
   // now and whenever more work comes (from here, another device or an agent).
   $effect(() => {
     void r.tasks.size;
-    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.parent_id, void t.deleted;
+    for (const t of r.tasks.values()) void homedIn(r, home, t), void t.deleted;
     untrack(() => placeHomed(r, home));
   });
 
@@ -301,7 +299,7 @@
     if (!cardIds.length && !gone.length && !frameIds.length) return;
     const putBack = unplace(r, canvas, cardIds);
     const framesBack = removeFrames(r, frameIds);
-    for (const l of gone) r.edit('link', l.id, { deleted: true });
+    const linksBack = removeLinks(r, gone.flatMap((l) => linksBetween(r, l.from_id!, l.to_id!)));
     const removed = [
       gone.length === 1 ? 'a link' : gone.length ? `${gone.length} links` : '',
       frameIds.length === 1 ? 'a frame' : frameIds.length ? `${frameIds.length} frames` : '',
@@ -313,7 +311,7 @@
     ui.say(text, () => {
       putBack();
       framesBack();
-      for (const l of gone) r.edit('link', l.id, { deleted: false });
+      linksBack();
     });
   }
 
@@ -335,12 +333,14 @@
     });
   }
 
-  /** A line drawn from one card to another links them; onto the ground, it starts a new card there. */
+  /** A line drawn from one card to another makes them related, unless they're connected; onto the ground, it starts a new card there. */
   function onconnect(link: CanvasLink) {
     if (!r.tasks.has(link.from)) return;
     if (link.to === undefined) return besideOne(link.from, link.at);
     if (!r.tasks.has(link.to)) return;
-    const id = addLink(r, link.from, link.to, 'relates');
+    const ends = [link.from, link.to];
+    const line = lines.find((l) => ends.includes(l.from_id!) && ends.includes(l.to_id!));
+    const id = line?.id ?? addLink(r, link.from, link.to, 'relates');
     if (id) selected = [id];
   }
 
@@ -358,13 +358,12 @@
   }
 
   /**
-   * How each kind of link looks, each named on its line: blocks is a solid
-   * arrow, led to a dotted arrow, and relates a plain, quieter curve.
+   * How two cards are connected: blocks is an arrow with its name on it, and
+   * related a plain, quieter line.
    */
   function look(l: Link) {
     if (l.kind === 'blocks') return { end: 'arrow' as const, line: 'solid' as const, label: 'blocks', class: 'blocks' };
-    if (l.kind === 'source') return { end: 'arrow' as const, line: 'dotted' as const, label: 'led to', class: 'source' };
-    return { end: 'none' as const, line: 'solid' as const, label: 'relates', class: 'relates', color: 'gray' };
+    return { end: 'none' as const, line: 'solid' as const, class: 'relates', color: 'gray' };
   }
 
 </script>
@@ -402,11 +401,6 @@
           onadd={f.frame.lane ? (ids) => intoLane(f.frame.lane!, ids) : undefined}
           onopen={(id) => ((editingFrame = id), (freshFrame = false))}
         />
-      {/each}
-      <!-- A subtask hangs under its parent by a heavier fixed line: drawn
-           from the subtask's parent, never selected or deleted like a link. -->
-      {#each family as f (f.child)}
-        <CanvasConnector from={f.parent} to={f.child} fromSide="bottom" toSide="top" end="none" weight="heavy" interactive={false} class="parent-line" />
       {/each}
       {#each lines as l (l.id)}
         <CanvasConnector id={l.id} from={l.from_id!} to={l.to_id!} {...look(l)} />

@@ -19,7 +19,6 @@ describe('changing a status', () => {
     const old = task({ status: 'done' });
     expect(['backlog', 'todo', 'in_progress'].map((s) => asksForPlan(old, s as Task['status']))).toEqual([false, true, true]);
     expect(asksForPlan(task({ status: 'done', ...plan }), 'todo')).toBe(false);
-    expect(asksForPlan(task({ status: 'done', parent_id: 'p' }), 'todo')).toBe(false);
   });
 
   it('makes the caller’s own change once it has a plan, and takes it all back at once', () => {
@@ -47,8 +46,6 @@ describe('changing a status', () => {
     const add = (id: string, f: Partial<Task>) => replica.edit('task', id, { title: id, status: 'todo', ...f });
     add('note', { status: null, position: 'b' });
     add('one', { position: 'c', ...plan });
-    add('parent', { position: 'd' });
-    add('kid', { position: 'e', parent_id: 'parent' });
     const get = (id: string) => replica.tasks.get(id)!;
     const notes: Column = { key: 'notes', name: 'Notes', note: true, tasks: [get('note')] };
     const urgent: Column = { key: '1', name: 'Urgent', priority: 1, tasks: [] };
@@ -64,9 +61,5 @@ describe('changing a status', () => {
     expect(get('one').status).toBeNull();
     undo!();
     expect(get('one')).toMatchObject({ status: 'todo', position: 'c' });
-
-    dropCard(screen, notes, get('parent'), 0);
-    expect(get('parent').status).toBe('todo');
-    expect(said.at(-1)).toContain('subtasks');
   });
 });

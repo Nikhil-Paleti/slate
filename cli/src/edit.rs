@@ -64,9 +64,8 @@ pub struct EditArgs {
     #[arg(long, value_name = "LABEL")]
     unlabel: Vec<String>,
 
-    /// Make it a subtask of this task (7k3m), or none.
-    #[arg(long, value_name = "TASK")]
-    parent: Option<String>,
+    #[command(flatten)]
+    connect: crate::links::Connect,
 
     /// New description, in markdown.
     #[arg(short, long, conflicts_with = "editor")]
@@ -77,8 +76,7 @@ pub struct EditArgs {
     editor: bool,
 
     /// Make it a note, like --status none. Its estimate, day and time stay.
-    /// A task with subtasks or a parent can't be one.
-    #[arg(long, conflicts_with_all = ["task_kind", "status", "parent"])]
+    #[arg(long, conflicts_with_all = ["task_kind", "status"])]
     note: bool,
 
     /// Make a note a task, like --status todo.
@@ -112,6 +110,8 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
     let task = get(ctx, &a.task)?;
     let task_id = id(&task);
     let today = dates::today();
+    let connect = a.connect.find(ctx)?;
+    connect.check(&task_id)?;
     let mut body = Map::new();
 
     if let Some(t) = &a.title {
@@ -203,15 +203,6 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         body.insert("labels".into(), json!(ids));
     }
 
-    if let Some(p) = &a.parent {
-        let parent = if clears(p) {
-            Value::Null
-        } else {
-            json!(id(&get(ctx, p)?))
-        };
-        body.insert("parent_id".into(), parent);
-    }
-
     if a.note {
         body.insert("status".into(), Value::Null);
     } else if a.task_kind && a.status.is_none() && task["status"].is_null() {
@@ -228,10 +219,21 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
         }
     }
 
+    if body.is_empty() && !connect.is_empty() {
+        connect.save(ctx, &task_id)?;
+        return show_row(
+            ctx,
+            "Updated",
+            &get(ctx, &a.task)?,
+            &labels,
+            &topics,
+            &connect.text(),
+        );
+    }
     if body.is_empty() {
         if a.editor {
             // They opened the editor and changed nothing.
-            return show_row(ctx, "Unchanged", &task, &labels, &topics);
+            return show_row(ctx, "Unchanged", &task, &labels, &topics, "");
         }
         return Err(Fail::new(
             "nothing to change; pass a flag like --status done or -p high (see slate edit --help)",
@@ -242,21 +244,33 @@ pub fn edit(ctx: &Ctx, a: EditArgs) -> Done {
             .patch(&format!("/api/v2/tasks/{task_id}"), &Value::Object(body))?
     } else {
         let saved = crate::save::with_new_labels(ctx, Some(&task_id), &body, &new_labels)?;
+        connect.save(ctx, &task_id)?;
         // The new labels, for showing the row.
         let labels = resolve::labels(ctx)?;
         a.spaces.note_left(ctx, &saved)?;
-        return show_row(ctx, "Updated", &saved, &labels, &topics);
+        return show_row(ctx, "Updated", &saved, &labels, &topics, &connect.text());
     };
+    connect.save(ctx, &task_id)?;
     a.spaces.note_left(ctx, &updated)?;
-    show_row(ctx, "Updated", &updated, &labels, &topics)
+    show_row(ctx, "Updated", &updated, &labels, &topics, &connect.text())
 }
 
-fn show_row(ctx: &Ctx, verb: &str, task: &Value, labels: &[Value], topics: &[Value]) -> Done {
+fn show_row(
+    ctx: &Ctx,
+    verb: &str,
+    task: &Value,
+    labels: &[Value],
+    topics: &[Value],
+    more: &str,
+) -> Done {
     let names = Names::new(labels, topics);
     let st = ctx.style;
     let today = dates::today();
     ctx.out.show(task, || {
-        format!("{verb} {}", table(&[view::row(st, task, &names, today)]))
+        format!(
+            "{verb} {}{more}",
+            table(&[view::row(st, task, &names, today)])
+        )
     });
     Ok(())
 }
@@ -348,7 +362,7 @@ pub fn start(ctx: &Ctx, keys: &[String], estimate: Option<&str>) -> Done {
         let task = get(ctx, key)?;
         let mut body = json!({ "status": "in_progress" });
         // Starting it is planning it for today.
-        if task["do_on"].is_null() && task["parent_id"].is_null() {
+        if task["do_on"].is_null() {
             body["do_on"] = json!(dates::today().to_string());
         }
         if let Some(e) = estimate {
@@ -492,8 +506,7 @@ pub struct MoveArgs {
     /// Its id, like 7k3m9x2q, or the start of it.
     task: String,
 
-    /// The task to put it right before: one with the same status, or
-    /// another subtask of the same parent.
+    /// The task to put it right before: one with the same status.
     #[arg(
         long,
         value_name = "TASK",

@@ -199,16 +199,8 @@ fn entry_rows(st: Style, entries: &[Value], today: Date, with_task: bool) -> Vec
 /// The time line for `slate show`, or nothing when there's no time.
 pub fn summary(st: Style, task: &Value) -> Option<String> {
     let t = &task["time"];
-    let own = t["own_ms"].as_i64().unwrap_or(0);
-    let total = t["total_ms"].as_i64().unwrap_or(0);
-    if total == 0 {
-        return None;
-    }
-    let mut line = format!("{} {}", st.bold("Time"), length(own));
-    if total != own {
-        line.push_str(&st.dim(&format!(" · {} with subtasks", length(total))));
-    }
-    Some(line)
+    let own = t["own_ms"].as_i64().filter(|ms| *ms > 0)?;
+    Some(format!("{} {}", st.bold("Time"), length(own)))
 }
 
 fn task_entries(ctx: &Ctx, key: &str) -> Done {

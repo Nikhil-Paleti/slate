@@ -75,7 +75,6 @@ topic.archived_at | topic close
 topic.deleted | topic rm
 setting.archive_after_days | settings --archive-after
 setting.space_view | settings --space-view
-setting.expand_subtasks | settings --expand-subtasks
 setting.file_max_mb | settings --file-max-mb
 setting.remove_files_after_days | settings --remove-files-after
 setting.evening_at | settings --evening
@@ -85,7 +84,7 @@ setting.topic_view | settings --topic-view
 setting.week_start | settings --week-start
 setting.deleted | - settings are never deleted
 task.topic_id | edit --topic
-task.parent_id | edit --parent
+task.parent_id | - subtasks are related tasks now: edit --related
 task.title | edit --title
 task.description | edit --description
 task.status | edit --status
