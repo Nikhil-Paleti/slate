@@ -77,6 +77,18 @@ pub fn create_label_schema() -> Value {
     })
 }
 
+pub fn update_label_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "label": { "type": "string", "description": "The label's name or id." },
+            "name": { "type": "string", "description": "Its new name. Not one another label has." }
+        },
+        "required": ["label", "name"],
+        "additionalProperties": false
+    })
+}
+
 /// The text fields an agent may set on a topic.
 fn text_fields(args: &Value) -> Result<Fields, ToolError> {
     let mut f = Fields::new();
@@ -221,6 +233,26 @@ pub fn create_label_in(
     Ok(json!({ "name": name }))
 }
 
+/// `update_label` inside an open write: the label as agents see it.
+pub fn update_label_in(
+    w: &mut LocalWriter<'_>,
+    names: &Names,
+    args: &Value,
+) -> Result<Value, ToolError> {
+    let id = &names.label(args["label"].as_str().unwrap_or_default())?.id;
+    let name = args["name"].as_str().map(str::trim).unwrap_or_default();
+    if name.is_empty() {
+        return Err(ToolError("name can't be empty".into()));
+    }
+    if names.label_named(name).is_some_and(|l| l.id != *id) {
+        return Err(ToolError(format!("a label {name:?} already exists")));
+    }
+    let mut f = Fields::new();
+    f.insert("name".into(), json!(name));
+    rest::update_in(w, Entity::Label, id, f)?;
+    Ok(json!({ "name": name }))
+}
+
 /// `list_topics`: each in full, in the owner's order.
 pub async fn list_topics(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     let closed = match &args["closed"] {
@@ -270,6 +302,11 @@ pub async fn update_topic(ctx: &Ctx<'_>, args: Value) -> ToolResult {
 /// `create_label`.
 pub async fn create_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
     in_write(ctx, move |w, names| create_label_in(w, names, &args)).await
+}
+
+/// `update_label`.
+pub async fn update_label(ctx: &Ctx<'_>, args: Value) -> ToolResult {
+    in_write(ctx, move |w, names| update_label_in(w, names, &args)).await
 }
 
 #[cfg(test)]

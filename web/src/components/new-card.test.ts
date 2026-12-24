@@ -44,7 +44,7 @@ async function setup(width = 1600) {
 
 const page = () => document.querySelector<HTMLElement>('.task-page');
 const title = () => page()!.querySelector<HTMLTextAreaElement>('.title textarea')!;
-const fields = () => [...page()!.querySelectorAll('.props .mica-field-label')].map((l) => l.textContent?.trim());
+const fields = () => [...page()!.querySelectorAll<HTMLElement>('.rows [data-row]')].map((r) => r.dataset.row);
 const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === text)!;
 
 /** Presses a key where the focus is. */
@@ -91,7 +91,7 @@ describe('a new card', () => {
     expect(document.activeElement).toBe(title());
     expect([title().value, title().placeholder]).toEqual(['', 'What is it?']);
     // What makes it a task is there to pick from the start.
-    expect(fields()).toEqual(['Status', 'Day', 'Estimate', 'Topic', 'Spaces', 'Labels']);
+    expect(fields()).toEqual(['status', 'day', 'estimate', 'topic', 'spaces', 'priority', 'due', 'labels']);
     // Nothing to archive or delete yet.
     expect(page()!.querySelector('[aria-label="More"]')).toBeNull();
     expect(location.pathname).toBe('/');
@@ -111,7 +111,6 @@ describe('a new card', () => {
     expect(title().value).toBe('Order the timber');
     const task = made('Order the timber')!;
     expect(task).toMatchObject({ status: 'todo', estimate: 45, topic_id: 'shed' });
-    expect(fields()).toContain('Priority');
     expect(page()!.querySelector<HTMLInputElement>('[aria-label="Estimate"]')!.value).toBe('45m');
     expect(page()!.textContent).toContain('New task · Shed');
     expect([location.pathname, past.at]).toEqual([`/t/${task.short_id}`, 1]);

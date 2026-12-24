@@ -73,15 +73,17 @@ fn named(
                 or_id(parent.and_then(|p| p["short_id"].as_str().and_then(own))),
             )
         }
-        "labels" => (
-            field.into(),
-            v.as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(|l| names.label_name(l).unwrap_or(l))
-                .collect(),
-        ),
+        "labels" => {
+            let mut on = Vec::new();
+            for l in v.as_array().into_iter().flatten().filter_map(Value::as_str) {
+                on.push(match names.label_name(l) {
+                    Some(name) => name.to_owned(),
+                    // One deleted since still has its name.
+                    None => super::delete::label_name(c, l)?.unwrap_or_else(|| l.to_owned()),
+                });
+            }
+            (field.into(), json!(on))
+        }
         "priority" => (
             field.into(),
             json!(priority_name(v.as_i64().unwrap_or_default())),

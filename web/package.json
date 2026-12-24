@@ -13,6 +13,7 @@
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tsconfig/svelte": "^5.0.9",
+    "commonmark-spec": "0.29.0",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "svelte": "^5.60.2",
@@ -23,7 +24,9 @@
   },
   "dependencies": {
     "idb": "^8.0.4",
-    "mica": "github:Nikhil-Paleti/mica#v0.23.12",
+    "katex": "^0.19.1",
+    "mermaid": "^13.0.0",
+    "mica": "github:Nikhil-Paleti/mica#v0.23.14",
     "prosemirror-commands": "^1.7.3",
     "prosemirror-gapcursor": "^1.4.1",
     "prosemirror-history": "^1.5.3",

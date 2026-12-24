@@ -1,9 +1,10 @@
 <script lang="ts">
-  // A task's time on its open card: time added by hand, like today from
-  // 10 AM to 4 PM, against the estimate, and the entries, newest first, each
-  // fixed or removed in place. An agent's entries say which agent, and the
-  // total says how much of it was theirs.
-  import { Badge, Button, DateField, EstimateBar, Icon, ListRow, Subhead, TextField, TimeField, formatDuration } from 'mica';
+  // What the time spent row in a task's details unfolds: time added by hand,
+  // like today from 10 AM to 4 PM, against the estimate, and the entries,
+  // newest first, each fixed or removed in place. An agent's entries say
+  // which agent.
+  import { Badge, Button, DateField, EstimateBar, Icon, ListRow, TextField, TimeField, formatDuration } from 'mica';
+  import { untrack } from 'svelte';
   import { titleOf } from '../lib/names';
   import type { Screen } from '../lib/screen.svelte';
   import {
@@ -19,12 +20,21 @@
   } from '../lib/time';
   import type { Task, TimeEntry } from '../lib/types';
 
-  let { screen, task }: { screen: Screen; task: Task } = $props();
+  let {
+    screen,
+    task,
+    adding = false,
+    oncancel,
+  }: {
+    screen: Screen;
+    task: Task;
+    /** Opens with the form for new time. */
+    adding?: boolean;
+    oncancel?: () => void;
+  } = $props();
   const replica = $derived(screen.session.replica);
   const entries = $derived(screen.timeEntriesOf(task));
   const own = $derived(entries.reduce((sum, e) => sum + durationOf(e), 0));
-  /** The part of it on entries agents added. */
-  const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? durationOf(e) : 0), 0));
 
   let all = $state(false);
   const shown = $derived(all ? entries : entries.slice(0, 5));
@@ -38,6 +48,7 @@
     void task.id;
     form = null;
     all = false;
+    if (adding) untrack(openAdd);
   });
 
   function openAdd() {
@@ -76,6 +87,11 @@
     form = null;
   }
 
+  function cancel() {
+    form = null;
+    oncancel?.();
+  }
+
   function remove(e: TimeEntry) {
     removeEntry(replica, e);
     form = null;
@@ -106,16 +122,6 @@
 </script>
 
 <div class="time">
-  <Subhead title="Time" level={3}>
-    {#snippet actions()}
-      {#if own}
-        <span class="sum">
-          {formatLength(own)}{#if byAgents}<span class="of">{' · '}{formatLength(byAgents)} by agents</span>{/if}
-        </span>
-      {/if}
-    {/snippet}
-  </Subhead>
-
   {#if task.estimate !== null}
     <EstimateBar
       value={Math.floor(own / 60_000)}
@@ -144,7 +150,7 @@
           {#if e}<Button size="sm" variant="danger" onclick={() => remove(e)}>Remove</Button>{/if}
         {/if}
         <span class="grow"></span>
-        <Button size="sm" onclick={() => (form = null)}>Cancel</Button>
+        <Button size="sm" onclick={cancel}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit">{form.id ? 'Save' : 'Add'}</Button>
       </div>
     </form>
@@ -183,18 +189,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--mica-space-2);
-  }
-
-  .sum {
-    font: var(--mica-type-body-medium);
-    letter-spacing: var(--mica-tracking-body-medium);
-    font-weight: var(--mica-weight-medium);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .of {
-    font-weight: var(--mica-weight-regular);
-    color: var(--mica-on-surface-variant);
   }
 
   /* The day over the two times, so start and end stay side by side in a narrow pane. */

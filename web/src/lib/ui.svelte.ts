@@ -36,12 +36,12 @@ export interface AddTo {
   beside?: { home: Home; id: string; at?: { x: number; y: number } };
 }
 
-/** A dialog about a topic, a space or a task's spaces, open over any page. */
+/** A dialog about a topic, a space, a task's spaces or the labels, open over any page. */
 export type Ask =
   | { kind: 'new-topic'; space: string | null }
   | { kind: 'task-spaces'; id: string }
   | { kind: 'edit-topic' | 'topic-spaces' | 'make-space' | 'close-topic'; id: string }
-  | { kind: 'new-space' }
+  | { kind: 'new-space' | 'labels' }
   | { kind: 'close-space' | 'delete-space'; id: string };
 
 interface Saved {

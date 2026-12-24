@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { tests } from 'commonmark-spec';
 import { history } from 'prosemirror-history';
 import type { Node } from 'prosemirror-model';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -6,6 +7,7 @@ import { EditorView } from 'prosemirror-view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { typing } from './keys';
 import { autoLinks } from './links';
+import { sourceMarks } from './sources';
 import { evenTables } from './tables';
 import { readDoc, writeDoc } from './text';
 
@@ -17,7 +19,7 @@ afterEach(() => view.destroy());
 /** A page with this text, the cursor where | is or at the end. */
 function page(text = '') {
   view = new EditorView(document.createElement('div'), {
-    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
+    state: EditorState.create({ doc: readDoc(text.replace('¦', '')), plugins: [sourceMarks, autoLinks, evenTables, ...typing({ leave, openLink }), history()] }),
   });
   let at = -1;
   const before = text.split('¦')[0]!;
@@ -68,6 +70,83 @@ describe('typing on the page', () => {
       page();
       type(typed!);
       expect(says(), typed).toBe(text);
+    }
+  });
+
+  /** Typed, these look right a little too early to know better, or aren't done until Enter. */
+  const EARLY: Record<string, number[]> = {
+    'waits for Enter or more': [20, 96, 209, 254, 353],
+    'has a mark in a tag or an address': [306, 307, 317, 346, 474, 475, 476, 479, 480, 599, 627, 628],
+    'has two backticks among single ones': [330, 340, 349],
+    'has marks no one would type': [392, 398, 410, 411, 414, 416, 441, 443, 444, 453, 455, 456, 468, 469],
+  };
+
+  it('says the same as the text does when it is opened', () => {
+    const early = new Set(Object.values(EARLY).flat());
+    const off: string[] = [];
+    for (const t of tests) {
+      const md = t.markdown.replace(/→/g, '\t').replace(/\n$/, '');
+      if (/[\n\t]|^\s|\s$|\s{2}/.test(md) || !md || early.has(t.number)) continue;
+      page();
+      type(md);
+      const [is, want] = [says(), writeDoc(readDoc(md))];
+      if (is !== want) off.push(`${t.number} ${JSON.stringify(md)}: ${JSON.stringify(is)} for ${JSON.stringify(want)}`);
+      view.destroy();
+    }
+    expect(off).toEqual([]);
+  });
+
+  it('writes what takes more than a line', () => {
+    for (const [typed, text] of [
+      ['~~~ py\nx\n\n\nafter', '```py\nx\n```\n\nafter'],
+      ['~~~\nx', '```\nx\n```'],
+      ['***\nx\n___\ny', '---\n\nx\n\n---\n\ny'],
+      ['Goal **now**\n===\nText', '# Goal **now**\n\nText'],
+      ['See\n[1]: notes.com "Notes"\nand [this][1] and [1].', 'See\n\n[1]: notes.com "Notes"\n\nand [this](https://notes.com "Notes") and [1](https://notes.com "Notes").'],
+      ['\\- no list\n\\# \\*no\\* mark &copy; &#35; x', '\\- no list\n\n\\# \\*no\\* mark © # x'],
+      ['`__init__` and `**kw`, it is _private_name', '`__init__` and `**kw`, it is _private_name'],
+      ['***both*** *a **b** c* [*x* `y`](a.co)', '***both*** *a **b** c* [*x* `y`](https://a.co)'],
+    ]) {
+      page();
+      type(typed!);
+      expect(says(), typed).toBe(text);
+    }
+  });
+
+  it('makes a callout, and a quote again with Backspace', () => {
+    page();
+    type('> [!tip]\nRead it');
+    expect(says()).toBe('> [!TIP]\n> Read it');
+    page('> [!TIP]\n> ¦Read it');
+    type('\b');
+    expect(says()).toBe('> Read it');
+  });
+
+  it('makes a footnote, and leaves it from an empty line', () => {
+    page();
+    type('So[^1] it is.\n[^1]: Because *x*\n\nAfter');
+    expect(says()).toBe('So[^1] it is.\n\n[^1]: Because *x*\n\nAfter');
+    const marked: string[] = [];
+    view.state.doc.descendants((n) => void (n.marks.some((m) => m.type.name === 'note') && marked.push(n.text!)));
+    expect(marked).toEqual(['[^1]']);
+  });
+
+  it('takes math as it is, and dollars as dollars', () => {
+    for (const [typed, text, math] of [
+      ['So $a_1*b_2*c$ and *x* ', 'So $a_1*b_2*c$ and *x*', ['$a_1*b_2*c$']],
+      ['Set $\\{x\\}$ or $\\alpha_i b_i$.', 'Set $\\{x\\}$ or $\\alpha_i b_i$.', ['$\\{x\\}$', '$\\alpha_i b_i$']],
+      ['It is $5 for *one* and $10', 'It is $5 for *one* and $10', []],
+      ['\\$x$ y', '\\$x\\$ y', []],
+      ['$$\na\nb\n\n\nafter', '$$\na\nb\n$$\n\nafter', []],
+      ['$$x^2$$\nafter', '$$x^2$$\n\nafter', []],
+      ['$x$\b y', '$x y', []],
+    ] as const) {
+      page();
+      type(typed);
+      expect(says(), typed).toBe(text);
+      const marked: string[] = [];
+      view.state.doc.descendants((n) => void (n.marks.some((m) => m.type.name === 'math') && marked.push(n.text!)));
+      expect(marked, typed).toEqual(math);
     }
   });
 
@@ -170,6 +249,22 @@ describe('addresses', () => {
     expect(links()).toEqual([]);
   });
 
+  it('need no https://', () => {
+    page();
+    type('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](skills.nikhilpaleti.com) ');
+    expect(links()).toEqual(['github.com/Nikhil-Paleti/agent-skills>https://github.com/Nikhil-Paleti/agent-skills', 'skills>https://skills.nikhilpaleti.com']);
+    expect(says()).toBe('Skills for github.com/Nikhil-Paleti/agent-skills, browsable at [skills](https://skills.nikhilpaleti.com)');
+    page();
+    type('open main.rs and [it](main.rs) in src/lib.rs, e.g. now ');
+    expect(links()).toEqual([]);
+    page('notes.com¦ x');
+    type('/a');
+    expect(links()).toEqual(['notes.com/a>https://notes.com/a']);
+    page('notes.com¦ x');
+    type('\b\b\b');
+    expect(links()).toEqual([]);
+  });
+
   it('go where they say after he changes one', () => {
     page('https://a.b/c¦ x');
     type('\bzz');
@@ -190,6 +285,15 @@ describe('tables', () => {
     press('Tab');
     type('40');
     expect(says()).toBe(T);
+  });
+
+  it('take a table written out in Markdown', () => {
+    page();
+    type('| **Wood** | Cost | |\n| :-- | --: | --- |\n| Oak | 40 | a \\| b |\n| Pine || x |\n\b\bafter');
+    expect(says()).toBe('| **Wood** | Cost |  |\n| :-- | --: | --- |\n| Oak | 40 | a \\| b |\n| Pine |  | xafter |');
+    page();
+    type('Wood | Cost\n--- | :-:\nOak');
+    expect(says()).toBe('| Wood | Cost |\n| --- | :-: |\n| Oak |  |');
   });
 
   it('go from cell to cell, and on to a new row', () => {

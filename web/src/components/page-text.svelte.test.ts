@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { drawMath } from '../lib/draw-math';
+import { drawDiagram } from '../lib/draw-diagram';
 import { filesIn, pictureText } from '../lib/markdown';
 import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
 import WritePage from '../lib/test/WritePage.svelte';
@@ -42,6 +44,86 @@ describe('writing on the page', () => {
     done();
     // Looking changes nothing.
     expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('draws math, and shows its source while he is in it', async () => {
+    // slate's page has a doctype, which happy-dom doesn't know.
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat' });
+    const { page, props, done } = setup('Area $\\pi r^2$ here\n\n$$\n\\frac{1}{2}\n$$\n\n$$\\nope$$');
+    await drawMath(document.createElement('i'), 'x', false);
+    await new Promise((r) => setImmediate(r));
+    const [line, block, wrong] = [page.querySelector('.drawn')!, ...page.querySelectorAll('.drawn-block')];
+    expect(line!.querySelector('annotation')?.textContent).toBe('\\pi r^2');
+    expect(page.querySelector('.hidden')?.textContent).toBe('$\\pi r^2$');
+    expect(block!.querySelector('.figure .katex-display annotation')?.textContent).toBe('\\frac{1}{2}');
+    // What can't be drawn says why, and shows what's there.
+    expect(wrong!.classList.contains('wrong')).toBe(true);
+    expect(wrong!.querySelector('.error')?.textContent).toMatch(/Undefined control sequence: \\nope/);
+    page.dispatchEvent(new FocusEvent('focus'));
+    line!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(page.querySelector('.drawn')).toBeNull();
+    expect(page.querySelector('.source')?.textContent).toBe('$\\pi r^2$');
+    block!.querySelector('.figure')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(block!.classList.contains('open')).toBe(true);
+    expect(page.querySelector('.drawn')).not.toBeNull();
+    page.dispatchEvent(new FocusEvent('blur'));
+    expect(block!.classList.contains('open')).toBe(false);
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('draws diagrams as pictures, and says what is wrong with one', async () => {
+    const made: Blob[] = [];
+    const make = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (made.push(b as Blob), 'blob:x'));
+    const bad = 'A@{ img: "https://a.b/i.png", label: "<script>x</script>" } --> B\nclick B href "javascript:alert(1)"\nclick A call go()';
+    const { page, props, done } = setup(`\`\`\`mermaid\nflowchart LR\nOne --> Two\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\nA --\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n${bad}\n\`\`\`\n\n\`\`\`constructor\nx\n\`\`\``);
+    const blocks = [...page.querySelectorAll('.drawn-block')];
+    expect(blocks).toHaveLength(3);
+    await vi.waitFor(() => expect(blocks[1]!.querySelector('.error')?.textContent).toMatch(/^Error at line 2/), 5000);
+    await vi.waitFor(() => expect(page.querySelectorAll('.figure img')).toHaveLength(2), 5000);
+    expect(blocks[0]!.querySelector('img')?.alt).toBe('Diagram: One, Two');
+    // Its code shows with the error.
+    expect(blocks[1]!.classList.contains('wrong')).toBe(true);
+    expect(blocks[1]!.querySelector('code')?.textContent).toBe('flowchart LR\nA --');
+    for (const svg of await Promise.all(made.map((b) => b.text()))) expect(svg).not.toMatch(/<script|<style|foreignObject|javascript:|var\(|\son\w+=/);
+    page.dispatchEvent(new FocusEvent('focus'));
+    blocks[0]!.querySelector('.figure')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(blocks[0]!.classList.contains('open')).toBe(true);
+    page.dispatchEvent(new FocusEvent('blur'));
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+    make.mockRestore();
+  });
+
+  it('draws a diagram again in the new color when the theme changes', async () => {
+    const make = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    const el = document.body.appendChild(document.createElement('div'));
+    expect(await drawDiagram(el, 'flowchart LR\nA --> B')).toBeNull();
+    expect(await drawDiagram(el, 'nonsense')).toBe('Mermaid doesn’t know this kind of diagram.');
+    expect(el.textContent).toBe('nonsense');
+    await drawDiagram(el, 'pie\n"a": 1');
+    const before = make.mock.calls.length;
+    document.documentElement.dataset.micaAccent = 'green';
+    await vi.waitFor(() => expect(make.mock.calls.length).toBeGreaterThan(before), 5000);
+    el.remove();
+    make.mockRestore();
+  });
+
+  it('counts footnotes in the order the text gets to them', () => {
+    const { page, props, done } = setup('One[^b][^a], again[^b].\n\n[^a]: Second\n[^b]: First');
+    expect([...page.querySelectorAll('sup.drawn')].map((x) => x.textContent)).toEqual(['1', '2', '1']);
+    expect([...page.querySelectorAll('.footnote')].map((x) => `${x.getAttribute('data-n')} ${x.textContent}`)).toEqual(['2 Second', '1 First']);
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('sizes the arrow over a letter by script, as the security header stops a style in the text', async () => {
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat' });
+    const set = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set');
+    const el = document.createElement('div');
+    expect(await drawMath(el, '\\vec{x}', false)).toBeNull();
+    expect(set).toHaveBeenCalledWith(expect.stringMatching(/^width:0\.4/));
+    set.mockRestore();
   });
 
   it('says what goes there while it is empty', () => {

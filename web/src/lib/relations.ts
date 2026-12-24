@@ -40,3 +40,10 @@ export function relatedText(links: readonly TaskLink[]): string {
   const done = !p.done ? '' : p.done < p.total ? `, ${p.done} done` : p.total > 1 ? ', all done' : ', done';
   return `Related to ${many(p.total, 'task')}${done}${notes ? `${done && ','} and ${many(notes, 'note')}` : ''}`;
 }
+
+/** "Blocked by 2, blocks 1": the open work in its way, and what waits for it. Null with neither. */
+export function waitingText(links: readonly TaskLink[]): string | null {
+  const by = blockersOf(links).length;
+  const on = links.filter((l) => l.role === 'blocks' && !isClosed(l.other) && l.other.archived_at == null).length;
+  return [by ? `Blocked by ${by}` : '', on ? `${by ? 'blocks' : 'Blocks'} ${on}` : ''].filter(Boolean).join(', ') || null;
+}

@@ -2,8 +2,7 @@
 // pieces lib/markdown.ts reads, drawn with the same tags.
 
 import { Schema, type DOMOutputSpec, type Node } from 'prosemirror-model';
-import type { Align } from '../markdown';
-import { safeUrl } from '../markdown';
+import { CALLOUTS, safeUrl, type Align, type Callout } from '../markdown';
 
 const whole = (v: string | null, or: number) => (v && /^\d+$/.test(v) ? Number(v) : or);
 
@@ -11,6 +10,8 @@ export const schema = new Schema({
   nodes: {
     doc: { content: 'block+' },
     paragraph: { content: 'inline*', group: 'block', parseDOM: [{ tag: 'p' }], toDOM: () => ['p', 0] },
+    /** [words]: https://… says where [words] go. It shows as it's written. */
+    definition: { content: 'text*', marks: '', group: 'block', parseDOM: [{ tag: 'p.definition', priority: 60 }], toDOM: () => ['p', { class: 'definition' }, 0] },
     heading: {
       attrs: { level: { default: 1, validate: 'number' } },
       content: '(text | picture)*',
@@ -38,7 +39,7 @@ export const schema = new Schema({
     /** `done` is null for an item with no box. */
     list_item: {
       attrs: { done: { default: null, validate: 'boolean|null' } },
-      content: 'paragraph block*',
+      content: 'block+',
       defining: true,
       parseDOM: [
         {
@@ -54,10 +55,33 @@ export const schema = new Schema({
           ? ['li', 0]
           : ['li', { class: 'task' }, ['input', { type: 'checkbox', contenteditable: 'false', ...(n.attrs.done ? { checked: '' } : {}) }], ['div', 0]],
     },
-    blockquote: { content: 'block+', group: 'block', defining: true, parseDOM: [{ tag: 'blockquote' }], toDOM: () => ['blockquote', 0] },
-    /** `info` is what follows the backticks, like a language. */
+    /** `label` is what [^label] in the text says to find it. */
+    footnote: {
+      attrs: { label: { validate: 'string' } },
+      content: 'block+',
+      group: 'block',
+      defining: true,
+      parseDOM: [{ tag: 'div.footnote', getAttrs: (el) => (/^[^\]\s]+$/.test(el.dataset.n ?? '') ? { label: el.dataset.n! } : false) }],
+      toDOM: (n) => ['div', { class: 'footnote', 'data-n': n.attrs.label as string }, 0],
+    },
+    /** `callout`: what kind of box it is, or null for a plain quote. */
+    blockquote: {
+      attrs: { callout: { default: null, validate: 'string|null' } },
+      content: 'block+',
+      group: 'block',
+      defining: true,
+      parseDOM: [
+        { tag: 'blockquote.callout', getAttrs: (el) => ({ callout: Object.keys(CALLOUTS).find((k) => el.classList.contains(k)) ?? null }), contentElement: 'div', priority: 60 },
+        { tag: 'blockquote' },
+      ],
+      toDOM: (n): DOMOutputSpec =>
+        n.attrs.callout
+          ? ['blockquote', { class: `callout ${n.attrs.callout as string}` }, ['p', { class: 'callout-title', contenteditable: 'false' }, CALLOUTS[n.attrs.callout as Callout]], ['div', 0]]
+          : ['blockquote', 0],
+    },
+    /** `info` is what follows the backticks, like a language. `dollars`: math in $$, on one 'line' or on 'lines'. */
     code_block: {
-      attrs: { info: { default: '', validate: 'string' } },
+      attrs: { info: { default: '', validate: 'string' }, dollars: { default: null, validate: 'string|null' } },
       content: 'text*',
       marks: '',
       group: 'block',
@@ -107,11 +131,14 @@ export const schema = new Schema({
   },
   // In the order they wrap each other.
   marks: {
+    /** A letter typed with a \ before it: only itself, never a mark. It lasts while the page is open. */
+    literal: { inclusive: false, excludes: '', toDOM: () => ['span', 0] },
     link: {
-      attrs: { href: { validate: 'string' } },
+      /** `title` shows on hover. `picture`: it's written as one, but on a site and not kept in slate. */
+      attrs: { href: { validate: 'string' }, title: { default: '', validate: 'string' }, picture: { default: false, validate: 'boolean' } },
       inclusive: false,
-      parseDOM: [{ tag: 'a[href]', getAttrs: (el) => (safeUrl(el.getAttribute('href')!) ? { href: safeUrl(el.getAttribute('href')!) } : false) }],
-      toDOM: (m) => ['a', { href: m.attrs.href as string, target: '_blank', rel: 'noopener noreferrer' }, 0],
+      parseDOM: [{ tag: 'a[href]', getAttrs: (el) => (safeUrl(el.getAttribute('href')!) ? { href: safeUrl(el.getAttribute('href')!), title: el.title } : false) }],
+      toDOM: (m) => ['a', { href: m.attrs.href as string, ...(m.attrs.title && { title: m.attrs.title as string }), target: '_blank', rel: 'noopener noreferrer' }, 0],
     },
     strong: {
       parseDOM: [
@@ -124,10 +151,17 @@ export const schema = new Schema({
     },
     em: { parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }], toDOM: () => ['em', 0] },
     strike: { parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }], toDOM: () => ['del', 0] },
+    /** $x^2$, dollars and all: math.ts keeps it on what is math, and drawn.ts draws it. */
+    math: { code: true, inclusive: false, parseDOM: [{ tag: 'span.math' }], toDOM: () => ['span', { class: 'math', spellcheck: 'false' }, 0] },
+    /** [^1], brackets and all, the same way. */
+    note: { code: true, inclusive: false, parseDOM: [{ tag: 'span.note' }], toDOM: () => ['span', { class: 'note' }, 0] },
     code: { code: true, parseDOM: [{ tag: 'code' }], toDOM: () => ['code', { spellcheck: 'false' }, 0] },
   },
 });
 
 export const { nodes, marks } = schema;
+
+/** Whether a text is math or [^1]: the page shows what it says, and it's written as it is. */
+export const isSource = (n: Node): boolean => n.marks.some((m) => m.type === marks.math || m.type === marks.note);
 
 export const alignOf = (cell: Node): Align => cell.attrs.align as Align;

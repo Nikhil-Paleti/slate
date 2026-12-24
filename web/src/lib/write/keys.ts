@@ -6,10 +6,12 @@ import { baseKeymap, chainCommands, exitCode, setBlockType, toggleMark } from 'p
 import { redo, undo } from 'prosemirror-history';
 import { InputRule, inputRules, textblockTypeInputRule, undoInputRule, wrappingInputRule } from 'prosemirror-inputrules';
 import { keymap } from 'prosemirror-keymap';
-import type { MarkType, Node, ResolvedPos } from 'prosemirror-model';
+import type { Node, ResolvedPos } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem } from 'prosemirror-schema-list';
-import { TextSelection, type Command, type EditorState, type Plugin } from 'prosemirror-state';
-import { safeUrl } from '../markdown';
+import { TextSelection, type Command, type EditorState, type Plugin, type Transaction } from 'prosemirror-state';
+import { CALLOUT, MATH_BLOCK, RULE, definition } from '../markdown';
+import { drawnKeys } from './drawn';
+import { inlineRule, secondThoughts } from './marks';
 import { marks, nodes } from './schema';
 import { tableFromLine, tableKeys } from './tables';
 
@@ -19,27 +21,16 @@ function around($at: ResolvedPos, type: Node['type']): number {
   return 0;
 }
 
-/** Text between two marks takes on what they stand for, and they go. */
-function markRule(match: RegExp, type: MarkType): InputRule {
-  return new InputRule(
-    match,
-    (state, found, start, end) => {
-      const [all, words, sign] = found as unknown as [string, string, string];
-      const open = start + all.length - words.length - 2 * sign.length;
-      // The last letter of the closing mark isn't in the page yet.
-      const tr = state.tr.delete(end - (sign.length - 1), end).delete(open, open + sign.length);
-      return tr.addMark(open, open + words.length, type.create()).removeStoredMark(type);
-    },
-    { inCodeMark: false },
-  );
+/** A rule for the start of a line, unless what it goes by was typed with a \ before it. */
+function atStart(rule: InputRule): InputRule {
+  const { handler } = rule as unknown as { handler: (state: EditorState, m: RegExpMatchArray, from: number, to: number) => Transaction | null };
+  return new InputRule((rule as unknown as { match: RegExp }).match, (state, m, from, to) => (state.doc.rangeHasMark(from, to, marks.literal) ? null : handler(state, m, from, to)));
 }
-
-const inside = (sign: string) => `((?:[^\\s${sign}]|[^\\s${sign}][^${sign}]*[^\\s${sign}]))`;
 
 const rules = inputRules({
   rules: [
     textblockTypeInputRule(/^(#{1,6})\s$/, nodes.heading, (m) => ({ level: m[1]!.length })),
-    textblockTypeInputRule(/^```([\w+-]*)\s$/, nodes.code_block, (m) => ({ info: m[1]! })),
+    textblockTypeInputRule(/^(?:```|~~~)([^\s`]+)\s$/, nodes.code_block, (m) => ({ info: m[1]! })),
     wrappingInputRule(/^\s*([-+*])\s$/, nodes.bullet_list, (m) => ({ mark: m[1]! })),
     wrappingInputRule(
       /^(\d{1,9})([.)])\s$/,
@@ -48,6 +39,7 @@ const rules = inputRules({
       (m, before) => before.childCount + (before.attrs.start as number) === Number(m[1]),
     ),
     wrappingInputRule(/^\s*>\s$/, nodes.blockquote),
+    wrappingInputRule(/^\[\^([^\]\s]+)\]:\s$/, nodes.footnote, (m) => ({ label: m[1]! }), () => false),
     // A box, in a list or on its own.
     new InputRule(/^\[([ xX]?)\]\s$/, (state, m, start, end) => {
       const done = /x/i.test(m[1]!);
@@ -59,26 +51,17 @@ const rules = inputRules({
       if (!range || !range.parent.canReplaceWith(range.startIndex, range.endIndex, nodes.bullet_list)) return null;
       return tr.wrap(range, [{ type: nodes.bullet_list }, { type: nodes.list_item, attrs: { done } }]);
     }),
-    new InputRule(/^(?:---|\*\*\*|___)$/, (state, _, start) => {
+    new InputRule(/^---$/, (state, _, start) => {
       const $at = state.doc.resolve(start);
+      // Under a line with bars in it, it may be a table's.
+      if ($at.node(-1).maybeChild($at.index(-1) - 1)?.textContent.includes('|')) return null;
       if ($at.parent.type !== nodes.paragraph || !$at.node(-1).canReplaceWith($at.index(-1), $at.indexAfter(-1), nodes.horizontal_rule)) return null;
       const tr = state.tr.replaceWith($at.before(), $at.after(), [nodes.horizontal_rule.create(), nodes.paragraph.create()]);
       return tr.setSelection(TextSelection.create(tr.doc, $at.before() + 2));
     }),
-    markRule(new RegExp(`(?:^|[^*\\w])\\*\\*${inside('*')}(\\*\\*)$`), marks.strong),
-    markRule(new RegExp(`(?:^|[^*\\w])\\*${inside('*')}(\\*)$`), marks.em),
-    markRule(new RegExp(`(?:^|[^_\\w])__${inside('_')}(__)$`), marks.strong),
-    markRule(new RegExp(`(?:^|[^_\\w])_${inside('_')}(_)$`), marks.em),
-    markRule(new RegExp(`(?:^|[^~])~~${inside('~')}(~~)$`), marks.strike),
-    markRule(/(?:^|[^`])`([^`]+)(`)$/, marks.code),
-    new InputRule(/(?:^|[^!])\[([^[\]]+)\]\(((?:https?:\/\/|mailto:)[^\s()]+)\)$/, (state, m, start, end) => {
-      const href = safeUrl(m[2]!);
-      if (!href) return null;
-      const open = start + m[0].indexOf('[');
-      const words = m[1]!;
-      return state.tr.delete(open + 1 + words.length, end).delete(open, open + 1).addMark(open, open + words.length, marks.link.create({ href })).removeStoredMark(marks.link);
-    }),
-  ],
+    // The space after a | in a table that's typed out.
+    new InputRule(/^\s$/, (state, _, start) => (state.doc.resolve(start).parent.type === nodes.table_cell ? state.tr : null)),
+  ].map(atStart).concat(secondThoughts, inlineRule),
 });
 
 /** Enter: goes on with the list or leaves it, leaves code from an empty last line, and starts code or a table a line spells out. */
@@ -97,9 +80,46 @@ const enter: Command = (state, dispatch, view) => {
     return true;
   }
   if (atEnd && parent.type === nodes.paragraph) {
-    const fence = /^```([\w+-]*)$/.exec(parent.textContent);
+    const text = parent.textContent;
+    const isLiteral = state.doc.rangeHasMark($from.start(), $from.end(), marks.literal);
+    const fence = isLiteral ? null : /^(?:`{3,}([^`]*)|~{3,}(.*))$/.exec(text);
     if (fence && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.code_block)) {
-      dispatch?.(state.tr.delete($from.start(), $from.end()).setBlockType($from.start(), $from.start(), nodes.code_block, { info: fence[1]! }));
+      dispatch?.(state.tr.delete($from.start(), $from.end()).setBlockType($from.start(), $from.start(), nodes.code_block, { info: (fence[1] ?? fence[2]!).trim() }));
+      return true;
+    }
+    if (!isLiteral && RULE.test(text) && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.horizontal_rule)) {
+      const tr = state.tr.replaceWith($from.before(), $from.after(), [nodes.horizontal_rule.create(), nodes.paragraph.create()]);
+      dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $from.before() + 2)).scrollIntoView());
+      return true;
+    }
+    // [!NOTE] at the start of a quote makes it a callout.
+    const callout = CALLOUT.exec(text);
+    if (!isLiteral && callout && $from.node(-1).type === nodes.blockquote && !$from.index(-1)) {
+      const tr = state.tr.setNodeAttribute($from.before(-1), 'callout', callout[1]!.toLowerCase());
+      dispatch?.(tr.delete($from.start(), $from.end()).scrollIntoView());
+      return true;
+    }
+    // $$ starts math, and $$x^2$$ is all of it.
+    const math = parent.childCount === 1 ? MATH_BLOCK.exec(text) : null;
+    if (!isLiteral && math && !math[2] && $from.node(-1).canReplaceWith($from.index(-1), $from.indexAfter(-1), nodes.code_block)) {
+      const tex = math[1]?.trim();
+      const block = nodes.code_block.create({ info: 'math', dollars: tex ? 'line' : 'lines' }, tex ? state.schema.text(tex) : null);
+      const tr = state.tr.replaceWith($from.before(), $from.after(), tex ? [block, nodes.paragraph.create()] : block);
+      dispatch?.(tr.setSelection(TextSelection.near(tr.doc.resolve($from.before() + (tex ? block.nodeSize : 0) + 1))).scrollIntoView());
+      return true;
+    }
+    // === under a line makes that the title.
+    const above = $from.node(-1).maybeChild($from.index(-1) - 1);
+    if (!isLiteral && /^=+$/.test(text) && above?.type === nodes.paragraph && above.childCount) {
+      const at = $from.before() - above.nodeSize;
+      const words = above.content.content.map((n) => (n.type === nodes.hard_break ? state.schema.text(' ') : n));
+      const tr = state.tr.replaceWith(at, $from.after(), [nodes.heading.create({ level: 1 }, words), nodes.paragraph.create()]);
+      dispatch?.(tr.setSelection(TextSelection.near(tr.doc.resolve(at + above.nodeSize + 1))).scrollIntoView());
+      return true;
+    }
+    if (!isLiteral && definition(text)?.end === text.length) {
+      const tr = state.tr.replaceWith($from.before(), $from.after(), [nodes.definition.create(null, state.schema.text(text)), nodes.paragraph.create()]);
+      dispatch?.(tr.setSelection(TextSelection.near(tr.doc.resolve($from.after() + 1))).scrollIntoView());
       return true;
     }
     if (tableFromLine(state, dispatch)) return true;
@@ -115,6 +135,12 @@ const backspace: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset > 0) return false;
   const { parent } = $from;
+  // A callout is a quote again first.
+  const box = $from.depth > 1 && !$from.index(-1) ? $from.node(-1) : null;
+  if (box?.type === nodes.blockquote && box.attrs.callout) {
+    dispatch?.(state.tr.setNodeAttribute($from.before(-1), 'callout', null));
+    return true;
+  }
   if (parent.type === nodes.heading || (parent.type === nodes.code_block && !parent.childCount)) return setBlockType(nodes.paragraph)(state, dispatch);
   const item = around($from, nodes.list_item);
   if (!item || $from.depth !== item + 1 || $from.index(item) > 0) return false;
@@ -167,6 +193,7 @@ export function linkAt(state: EditorState): string | null {
 export function typing({ leave, openLink }: { leave: () => void; openLink: (href: string) => void }): Plugin[] {
   return [
     rules,
+    keymap(drawnKeys),
     keymap(tableKeys),
     keymap({
       Enter: enter,

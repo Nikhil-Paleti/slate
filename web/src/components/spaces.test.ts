@@ -168,7 +168,7 @@ describe('spaces in the sidebar', () => {
 });
 
 describe('space pickers', () => {
-  /** A task's details with the dialogs over it, and what its Space field shows. */
+  /** A task's details with the dialogs over it, and what its Spaces row shows. */
   async function details(task: string, prep?: (r: Session['replica']) => void) {
     const { screen, session, ui } = await setup();
     prep?.(session.replica);
@@ -185,11 +185,11 @@ describe('space pickers', () => {
       },
     });
     flushSync();
-    const field = () => document.querySelector<HTMLElement>('.spaces')!;
-    const badges = () => [...field().querySelectorAll('.mica-badge')].map((b) => [b.textContent?.trim(), !!b.querySelector('button')]);
+    const row = () => document.querySelector<HTMLElement>('[data-row="spaces"] button')!;
+    const names = () => row().textContent!.trim();
     const dialog = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
     const open = () => {
-      [...field().querySelectorAll<HTMLButtonElement>('button')].find((b) => /Change|Choose/.test(b.textContent ?? ''))!.click();
+      row().click();
       flushSync();
     };
     const box = (name: string) => dialog().querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
@@ -197,58 +197,65 @@ describe('space pickers', () => {
       dialog().querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
       flushSync();
     };
-    return { r: session.replica, ui, field, badges, dialog, open, box, save, close: () => unmount(shown) };
+    return { r: session.replica, ui, names, dialog, open, box, save, close: () => unmount(shown) };
   }
 
   it('puts a task with no topic in more spaces, and takes it out again', async () => {
-    const { r, badges, open, box, save, field, close } = await details('t2');
-    expect(badges()).toEqual([['Kernels', true]]);
+    const { r, names, open, box, save, close } = await details('t2');
+    expect(names()).toBe('Kernels');
     open();
     box('Pickleball').click();
     flushSync();
     save();
-    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    expect(names()).toBe('Kernels, Pickleball');
     expect(taskSpaces(r.tasks.get('t2')!, r).map((a) => a.id)).toEqual(['k', 'pb']);
     // Out of the main one, the other leads.
-    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    open();
+    box('Kernels').click();
     flushSync();
-    expect(badges()).toEqual([['Pickleball', true]]);
+    save();
+    expect(names()).toBe('Pickleball');
     expect(r.tasks.get('t2')!.space_id).toBe('pb');
     lastToast()!.undo!();
     flushSync();
-    expect(badges()).toEqual([['Kernels', true], ['Pickleball', true]]);
+    expect(names()).toBe('Kernels, Pickleball');
     close();
   });
 
   it('keeps a topic’s spaces apart from the ones a task was put in itself', async () => {
-    const { r, badges, field, open, box, save, close } = await details('t1');
-    expect(badges()).toEqual([['Kernels', false]]);
-    expect(field().textContent).toContain('The topic Flash attention brings Kernels');
+    const { r, names, open, box, save, close } = await details('t1');
+    expect(names()).toBe('Kernels');
     open();
     // Only the topic takes it out of Kernels.
     expect(box('Kernels').disabled).toBe(true);
     box('Pickleball').click();
     flushSync();
     save();
-    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    expect(names()).toBe('Kernels, Pickleball');
     expect(r.tasks.get('t1')!.space_id ?? null).toBeNull();
     // Its topic joins that space too, then leaves: the task stays where he put it.
     addSpace(r, 'topic', 'flash', 'pb');
     flushSync();
-    expect(badges()).toEqual([['Kernels', false], ['Pickleball', false]]);
+    expect(names()).toBe('Kernels, Pickleball');
+    open();
+    expect(box('Pickleball').disabled).toBe(true);
+    save();
     removeSpace(r, 'topic', 'flash', 'pb');
     flushSync();
-    expect(badges()).toEqual([['Kernels', false], ['Pickleball', true]]);
+    expect(names()).toBe('Kernels, Pickleball');
     close();
   });
 
   it('lets a note go without a topic or a space', async () => {
-    const { r, field, close } = await details('n', (r) =>
+    const { r, names, open, box, save, close } = await details('n', (r) =>
       r.edit('task', 'n', { space_id: 'k', title: 'A link', status: null }),
     );
-    field().querySelector<HTMLButtonElement>('[aria-label="Take out of Kernels"]')!.click();
+    open();
+    box('Kernels').click();
     flushSync();
+    save();
     expect(r.tasks.get('n')!.space_id).toBeNull();
+    expect(names()).toBe('Add space');
     close();
   });
 

@@ -94,6 +94,17 @@ describe('service worker', () => {
     expect([...w.kept.keys()].sort()).toEqual(['/', '/assets/index-new.css', '/assets/index-new.js']);
   });
 
+  it('keeps what a build loads later until there is a new one', async () => {
+    const w = worker();
+    await w.install();
+    await w.get('/assets/katex.js');
+    await w.get('/', 'navigate');
+    expect(w.kept.has('/assets/katex.js')).toBe(true);
+    w.net.page = res(PAGE.replaceAll('new', 'newer'));
+    await w.get('/', 'navigate');
+    expect([...w.kept.keys()].sort()).toEqual(['/', '/assets/index-newer.css', '/assets/index-newer.js']);
+  });
+
   it('opens from the kept page when offline', async () => {
     const w = worker();
     await w.install();
