@@ -18,11 +18,13 @@ import type { AgentEdit } from './persist';
 import type { Session } from './session.svelte';
 import { weekStartOf, spaceViewOf, expandSubtasksOf, topicViewOf } from './settings';
 import type { NewCard } from './new-card.svelte';
+import { linksOf, type TaskLink } from './links';
 import { needsPlan } from './plan';
+import { blockersOf } from './relations';
 import { readShortId } from './short-id';
 import { dayPlan, plannedMinutes, type Section } from './today';
 import { entriesOf, taskTimes, topicTimes, type TaskTime } from './time';
-import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Topic, type TimeEntry } from './types';
+import { isNote, type CheckItem, type Habit, type Space, type Task, type Label, type Link, type Topic, type TimeEntry } from './types';
 import { unsorted } from './topics';
 import type { Ui, View } from './ui.svelte';
 import {
@@ -481,6 +483,26 @@ export class Screen {
 
   progressOf(i: Task): Progress | null {
     return subProgress(i, this.liveTasks);
+  }
+
+  /** What each task that has a link is connected to, by its id. */
+  private readonly connected = $derived.by<Map<string, TaskLink[]>>(() => {
+    const r = this.session.replica;
+    const mine = new Map<string, Link[]>();
+    for (const l of r.links.values()) {
+      for (const id of [l.from_id, l.to_id]) if (id && !l.deleted) mine.set(id, [...(mine.get(id) ?? []), l]);
+    }
+    return new Map([...mine].map(([id, links]) => [id, linksOf(links, r.tasks, id)]));
+  });
+
+  /** What a task is connected to, oldest first. */
+  linksOf(i: Task): TaskLink[] {
+    return this.connected.get(i.id) ?? [];
+  }
+
+  /** The open tasks in its way: none once it's finished itself. */
+  blockersOf(i: Task): Task[] {
+    return isClosed(i) ? [] : blockersOf(this.linksOf(i));
   }
 
   topicOf(i: Task): Topic | undefined {
