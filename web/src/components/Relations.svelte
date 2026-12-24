@@ -132,7 +132,7 @@
                 shape="round"
                 aria-label="Done: {titleOf(t)}"
                 checked={t.status === 'done'}
-                onchange={() => setStatus(replica, t, t.status === 'done' ? 'todo' : 'done')}
+                onchange={() => (t.status === 'done' ? setStatus(replica, t, 'todo') : void changeStatus(screen, t, 'done'))}
               />
             {/if}
           {/snippet}

@@ -3,13 +3,14 @@
 // progress, asks for both first (components/PlanBox.svelte). Anything else
 // changes at once. The API asks the same with needs_plan.
 
-import { moveCard, setStatus } from './actions';
+import { moveCard, setStatus, unarchiveTask } from './actions';
 import { reopenHome } from './closing';
 import { quoted } from './names';
 import { needsPlan, startOn } from './plan';
+import { isRepeating, nextTurn, turnText } from './repeat';
 import type { Screen } from './screen.svelte';
 import { isNote, type Task, type TaskStatus } from './types';
-import type { Column } from './view';
+import { today, type Column } from './view';
 
 export interface Asked {
   /** The task's id. */
@@ -56,7 +57,23 @@ export function changeStatus(
     return false;
   }
   if (isNote(task)) makeTask(screen, task, apply);
-  else apply();
+  else if (status !== 'done' || !finishTurn(screen, task, apply)) apply();
+  return true;
+}
+
+/**
+ * Finishes a repeating task and says when it's back, with an undo. The server
+ * makes the next one and archives this one. False for one that doesn't repeat.
+ */
+export function finishTurn(screen: Screen, task: Task, apply?: () => void): boolean {
+  const next = isRepeating(task) ? nextTurn(task) : null;
+  if (!next) return false;
+  const replica = screen.session.replica;
+  const back = replica.withUndo(apply ?? (() => setStatus(replica, task, 'done')));
+  screen.ui.say(`Done. ${quoted(task)} is back on ${turnText(next, today(screen.now))}`, () => {
+    back();
+    unarchiveTask(replica, replica.tasks.get(task.id)!);
+  });
   return true;
 }
 
