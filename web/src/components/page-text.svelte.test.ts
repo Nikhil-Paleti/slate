@@ -2,6 +2,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawMath } from '../lib/draw-math';
+import { drawDiagram } from '../lib/draw-diagram';
 import { filesIn, pictureText } from '../lib/markdown';
 import { MemoryFiles, Pictures } from '../lib/pictures.svelte';
 import WritePage from '../lib/test/WritePage.svelte';
@@ -69,6 +70,43 @@ describe('writing on the page', () => {
     expect(block!.classList.contains('open')).toBe(false);
     done();
     expect(props.onsave).not.toHaveBeenCalled();
+  });
+
+  it('draws diagrams as pictures, and says what is wrong with one', async () => {
+    const made: Blob[] = [];
+    const make = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (made.push(b as Blob), 'blob:x'));
+    const bad = 'A@{ img: "https://a.b/i.png", label: "<script>x</script>" } --> B\nclick B href "javascript:alert(1)"\nclick A call go()';
+    const { page, props, done } = setup(`\`\`\`mermaid\nflowchart LR\nOne --> Two\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\nA --\n\`\`\`\n\n\`\`\`mermaid\nflowchart LR\n${bad}\n\`\`\`\n\n\`\`\`constructor\nx\n\`\`\``);
+    const blocks = [...page.querySelectorAll('.drawn-block')];
+    expect(blocks).toHaveLength(3);
+    await vi.waitFor(() => expect(blocks[1]!.querySelector('.error')?.textContent).toMatch(/^Error at line 2/), 5000);
+    await vi.waitFor(() => expect(page.querySelectorAll('.figure img')).toHaveLength(2), 5000);
+    expect(blocks[0]!.querySelector('img')?.alt).toBe('Diagram: One, Two');
+    // Its code shows with the error.
+    expect(blocks[1]!.classList.contains('wrong')).toBe(true);
+    expect(blocks[1]!.querySelector('code')?.textContent).toBe('flowchart LR\nA --');
+    for (const svg of await Promise.all(made.map((b) => b.text()))) expect(svg).not.toMatch(/<script|<style|foreignObject|javascript:|var\(|\son\w+=/);
+    page.dispatchEvent(new FocusEvent('focus'));
+    blocks[0]!.querySelector('.figure')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    expect(blocks[0]!.classList.contains('open')).toBe(true);
+    page.dispatchEvent(new FocusEvent('blur'));
+    done();
+    expect(props.onsave).not.toHaveBeenCalled();
+    make.mockRestore();
+  });
+
+  it('draws a diagram again in the new color when the theme changes', async () => {
+    const make = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    const el = document.body.appendChild(document.createElement('div'));
+    expect(await drawDiagram(el, 'flowchart LR\nA --> B')).toBeNull();
+    expect(await drawDiagram(el, 'nonsense')).toBe('Mermaid doesn’t know this kind of diagram.');
+    expect(el.textContent).toBe('nonsense');
+    await drawDiagram(el, 'pie\n"a": 1');
+    const before = make.mock.calls.length;
+    document.documentElement.dataset.micaAccent = 'green';
+    await vi.waitFor(() => expect(make.mock.calls.length).toBeGreaterThan(before), 5000);
+    el.remove();
+    make.mockRestore();
   });
 
   it('counts footnotes in the order the text gets to them', () => {

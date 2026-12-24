@@ -905,7 +905,7 @@ function blocksHtml(list: Block[]): string {
         case 'rule':
           return '<hr>';
         case 'code':
-          return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : ''}><code>${escapeHtml(b.text)}</code></pre>`;
+          return `<pre${b.info === 'math' ? ` ${mathIn(b.text, true)}` : b.info === 'mermaid' ? ' class="diagram"' : ''}><code>${escapeHtml(b.text)}</code></pre>`;
         case 'quote':
           return b.callout
             ? `<blockquote class="callout ${b.callout}"><p class="callout-title">${CALLOUTS[b.callout]}</p>${blocksHtml(b.inside)}</blockquote>`
