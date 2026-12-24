@@ -1,17 +1,21 @@
-// Math and [^1] on the page show drawn, and as their source while the cursor
+// Math, diagrams and [^1] on the page show drawn, and as their source while the cursor
 // is in them. The page itself always holds the source.
 
 import type { Node } from 'prosemirror-model';
 import { Plugin, PluginKey, Selection, TextSelection, type Command, type EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeViewConstructor } from 'prosemirror-view';
+import { drawDiagram } from '../draw-diagram';
 import { drawMath } from '../draw-math';
 import { noteKey, readInline } from '../markdown';
 import { isSource, marks, nodes } from './schema';
 
 /** What draws a block of code that isn't shown as code. */
 type Draw = (el: HTMLElement, source: string) => Promise<string | null>;
-const DRAW: Record<string, Draw> = { math: (el, tex) => drawMath(el, tex, true) };
-const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW[n.attrs.info as string] ?? null) : null);
+const DRAW = new Map<unknown, Draw>([
+  ['math', (el, tex) => drawMath(el, tex, true)],
+  ['mermaid', drawDiagram],
+]);
+const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW.get(n.attrs.info) ?? null) : null);
 
 /** Whether he's writing: when he isn't, all of it is drawn. */
 const writing = new PluginKey<boolean>('writing');
@@ -155,6 +159,8 @@ class Block implements NodeView {
     this.shown = source;
     void drawOf(this.node)!(this.figure, source).then((wrong) => {
       if (this.shown !== source) return;
+      // It may have been the connection.
+      if (wrong) this.shown = null;
       this.dom.classList.toggle('wrong', !!wrong);
       this.wrong.textContent = wrong ?? '';
     });

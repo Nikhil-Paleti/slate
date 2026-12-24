@@ -10,6 +10,7 @@
   import '../styles/markdown.css';
   import { Badge, Card, Icon, ProgressCount } from 'mica';
   import type { CanvasDetail } from 'mica/canvas';
+  import { showDiagrams } from '../lib/draw-diagram';
   import { showMath } from '../lib/draw-math';
   import { renderMarkdown } from '../lib/markdown';
   import type { Screen } from '../lib/screen.svelte';
@@ -119,7 +120,7 @@
     <span class="title">{task.title || 'Untitled'}</span>
     {#if detail === 'full'}
       <!-- Safe: renderMarkdown escapes everything and adds only its own tags. -->
-      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)} {@attach showMath(excerpt)}>{@html excerpt}</div>{/if}
+      {#if excerpt}<div class="excerpt mica-prose" class:short={!sized} use:cut={excerpt} {@attach showPictures(pictures, excerpt)} {@attach showMath(excerpt)} {@attach showDiagrams(excerpt)}>{@html excerpt}</div>{/if}
       {#if host}<span class="host"><Icon name="link" />{host}</span>{/if}
       {#if labels.length || subtasks || checklist || away.length}
         <span class="meta">

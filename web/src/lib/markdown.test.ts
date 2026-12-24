@@ -162,6 +162,10 @@ describe('renderMarkdown', () => {
     for (const not of ['> [!NOTE] same line', '> [!OTHER]\n> x', '> x\n> [!NOTE]', '[!NOTE]\nx']) expect(md(not), not).not.toContain('callout');
   });
 
+  it('names a diagram for what draws it', () => {
+    expect(md('```mermaid\npie\n"a<b": 1\n```')).toBe('<pre class="diagram"><code>pie\n&quot;a&lt;b&quot;: 1</code></pre>');
+  });
+
   it('reads footnotes, and [^1] where there is one', () => {
     expect(md('So[^1] it is[^b][^c].\n\n[^1]: Because.\n[^b]: One\n\n    - two\nlazy')).toBe(
       '<p>So<sup>1</sup> it is<sup>b</sup>[^c].</p><div class="footnote" data-n="1"><p>Because.</p></div><div class="footnote" data-n="b"><p>One</p><ul><li>two<br>lazy</li></ul></div>',

@@ -46,3 +46,14 @@
 .mica-prose sup {
   line-height: 0;
 }
+
+/* A diagram is as big as it was drawn, or as wide as there's room for. */
+.mica-prose .diagram img {
+  display: block;
+  height: auto;
+  border-radius: 0;
+}
+.mica-prose pre.diagram:has(img) {
+  padding: 0;
+  background: none;
+}
