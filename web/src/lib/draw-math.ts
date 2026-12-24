@@ -27,6 +27,8 @@ export async function drawMath(el: HTMLElement, tex: string, large: boolean): Pr
   const draw = (k: Katex): string | null => {
     try {
       k.render(tex, el, { displayMode: large, throwOnError: true, strict: false });
+      // KaTeX writes the width of some shapes, like the arrow of \vec, as text, which the header stops.
+      for (const svg of el.querySelectorAll<SVGElement>('svg[style]')) svg.style.cssText = svg.getAttribute('style')!;
       return null;
     } catch (e) {
       el.textContent = tex;

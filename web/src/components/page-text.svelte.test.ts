@@ -117,6 +117,15 @@ describe('writing on the page', () => {
     expect(props.onsave).not.toHaveBeenCalled();
   });
 
+  it('sizes the arrow over a letter by script, as the security header stops a style in the text', async () => {
+    Object.defineProperty(document, 'compatMode', { value: 'CSS1Compat' });
+    const set = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set');
+    const el = document.createElement('div');
+    expect(await drawMath(el, '\\vec{x}', false)).toBeNull();
+    expect(set).toHaveBeenCalledWith(expect.stringMatching(/^width:0\.4/));
+    set.mockRestore();
+  });
+
   it('says what goes there while it is empty', () => {
     const { page, write, done } = setup('');
     expect(page.querySelector('.hint')?.getAttribute('data-hint')).toBe('Add a description…');
