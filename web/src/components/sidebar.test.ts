@@ -44,7 +44,7 @@ describe('sidebar', () => {
     const brand = target.querySelector('.brand')!;
     expect(brand.textContent?.trim()).toBe('slate');
     expect(brand.querySelector('[data-app-mark]')?.getAttribute('aria-hidden')).toBe('true');
-    expect(brand.querySelectorAll('svg path')).toHaveLength(2);
+    expect([...brand.querySelectorAll('svg path')].map((p) => p.getAttribute('fill'))).toEqual(['#2f74fa', '#fb9800']);
     expect(brand.compareDocumentPosition(button(target, 'New')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     unmount(comp);
   });
