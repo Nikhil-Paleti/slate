@@ -43,7 +43,6 @@ pub fn update_settings_schema() -> Value {
                 "maximum": MAX_ARCHIVE_DAYS,
                 "description": "Remove a picture once nothing has shown it for this many days. null keeps every one."
             },
-            "expand_subtasks": { "type": "boolean", "description": "Whether lists and boards show subtasks without opening their task first. false until it's set." },
             "theme_color": choice(THEME_COLORS, "The app's color on every device. null is blue.")
         },
         "additionalProperties": false
@@ -98,7 +97,7 @@ mod tests {
             &app,
             "update_settings",
             json!({"evening_at": "21:00", "week_start": 0, "open_in": "side",
-                   "topic_view": "list", "area_view": "tasks", "expand_subtasks": true,
+                   "topic_view": "list", "area_view": "tasks",
                    "theme_color": "green", "file_max_mb": 20, "remove_files_after_days": 30}),
         )
         .await;
@@ -107,8 +106,7 @@ mod tests {
             (&json!("21:00"), &json!(0), &json!("green"))
         );
         assert_eq!(
-            (&s["space_view"], &s["expand_subtasks"]),
-            (&json!("tasks"), &json!(true)),
+            s["space_view"], "tasks",
             "and by the name a space's view had"
         );
         assert_eq!(

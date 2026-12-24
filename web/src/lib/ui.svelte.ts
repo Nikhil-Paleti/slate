@@ -6,7 +6,7 @@ import { CALENDAR_VIEWS, type CalendarView } from './calendar';
 import type { Home } from './canvas';
 import { filtering, knownFilters, type Filters } from './filters';
 import type { SpaceView, Priority, TaskStatus, TopicView } from './types';
-import type { GroupBy, SubtaskMode } from './view';
+import type { GroupBy } from './view';
 
 const KEY = 'slate.ui';
 
@@ -60,7 +60,6 @@ interface Saved {
   settings?: SettingsSection | null;
   /** The space whose page shows. */
   space?: string | null;
-  subtasks: SubtaskMode;
   panelWidth: number;
   /** Spaces whose topics show in the sidebar, on this device. */
   unfolded?: string[];
@@ -150,8 +149,6 @@ export class Ui {
     this.#filters = filtering(filters) ? { ...rest, [page]: filters } : rest;
     this.save();
   }
-  /** Subtasks under their parent, or each on its own. */
-  subtasks = $state<SubtaskMode>('nested');
   page = $state<Page>('tasks');
   /** What a space's page shows: its lists, a board or its canvas. */
   get pageTab(): SpaceShown {
@@ -203,22 +200,11 @@ export class Ui {
   set selected(id: string | null) {
     this.#selected = id;
     this.#selectedAt = this.here;
-    this.#row = null;
     this.#byKeys = false;
   }
-  /** Which of the selected task's rows it's on, by key, where a list shows the task twice. */
-  #row = $state<string | null>(null);
-  get selectedRow(): string | null {
-    return this.#row;
-  }
-  selectRow(id: string, key: string): void {
+  /** Selects with the keyboard, which highlights its row. */
+  highlight(id: string | null): void {
     this.selected = id;
-    this.#row = key;
-  }
-  /** Selects with the keyboard, which highlights the row: `key` says which, where a list shows the task twice. */
-  highlight(id: string | null, key: string | null = null): void {
-    this.selected = id;
-    this.#row = key;
     this.#byKeys = true;
   }
   /**
@@ -237,7 +223,7 @@ export class Ui {
     return [this.page, this.topic, this.space, this.pageTab].join('|');
   }
   #open = $state<string | null>(null);
-  /** The tasks the open one was reached through (its parent, a task that links to it), the last one last. */
+  /** The tasks the open one was reached through (a task connected to it), the last one last. */
   #trail = $state<string[]>([]);
   /** The task open, in the side bar or as a page. Opening one from inside another keeps the way back. */
   get open(): string | null {
@@ -286,9 +272,8 @@ export class Ui {
     this.move(by > 0 ? 'next' : 'previous', id, () => {
       this.#trail = [];
       this.#open = id;
-      const same = this.selected === id;
-      if (byKeys) this.highlight(id, same ? this.#row : null);
-      else if (!same) this.selected = id;
+      if (byKeys) this.highlight(id);
+      else if (this.selected !== id) this.selected = id;
     });
   }
   /** How many tasks deep: 1 for one opened from the page, more from inside another, 0 with none open. */
@@ -358,7 +343,6 @@ export class Ui {
         // Only the tasks page shows a topic.
         if (this.page !== 'tasks') this.topic = null;
         this.#settings = saved.settings && SETTINGS_SECTIONS.includes(saved.settings) ? saved.settings : null;
-        this.subtasks = saved.subtasks ?? 'nested';
         this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
         this.hiddenAbouts = Array.isArray(saved.hiddenAbouts) ? saved.hiddenAbouts.filter((id) => typeof id === 'string') : [];
@@ -383,7 +367,6 @@ export class Ui {
       page: this.page,
       settings: this.#settings,
       space: this.page === 'space' ? this.space : null,
-      subtasks: this.subtasks,
       panelWidth: this.panelWidth,
       unfolded: this.unfolded,
       hiddenAbouts: this.hiddenAbouts,

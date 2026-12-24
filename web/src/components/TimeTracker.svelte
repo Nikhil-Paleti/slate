@@ -22,12 +22,6 @@
   let { screen, task }: { screen: Screen; task: Task } = $props();
   const replica = $derived(screen.session.replica);
   const entries = $derived(screen.timeEntriesOf(task));
-  /** Subtasks' time, as of the last minute tick. */
-  const fromKids = $derived.by(() => {
-    const t = screen.timeOf(task);
-    return t ? t.total - t.own : 0;
-  });
-
   const own = $derived(entries.reduce((sum, e) => sum + durationOf(e), 0));
   /** The part of it on entries agents added. */
   const byAgents = $derived(entries.reduce((sum, e) => sum + (e.agent ? durationOf(e) : 0), 0));
@@ -114,9 +108,9 @@
 <div class="time">
   <Subhead title="Time" level={3}>
     {#snippet actions()}
-      {#if own || fromKids}
+      {#if own}
         <span class="sum">
-          {formatLength(own)}{#if byAgents}<span class="of">{' · '}{formatLength(byAgents)} by agents</span>{/if}{#if fromKids}<span class="of">{' · '}{formatLength(own + fromKids)} with subtasks</span>{/if}
+          {formatLength(own)}{#if byAgents}<span class="of">{' · '}{formatLength(byAgents)} by agents</span>{/if}
         </span>
       {/if}
     {/snippet}
@@ -124,7 +118,7 @@
 
   {#if task.estimate !== null}
     <EstimateBar
-      value={Math.floor((own + fromKids) / 60_000)}
+      value={Math.floor(own / 60_000)}
       limit={task.estimate}
       label="Time on {titleOf(task)} against its estimate"
       format={(m) => formatDuration(m)}

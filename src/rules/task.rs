@@ -50,52 +50,6 @@ pub fn check(tx: &Transaction<'_>, id: &str, field: &str, value: &Value) -> Chec
         }
     }
 
-    // A note stands on its own: it is never a subtask and never holds any.
-    let note_subtask = |msg: &str| Ok(Err(Reject::new("note_subtask", msg)));
-    if field == "status" && value.is_null() {
-        let (has_parent, has_children): (bool, bool) = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND parent_id IS NOT NULL),
-                    EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        if has_parent {
-            return note_subtask("a subtask can't be a note; move it out of its parent first");
-        }
-        if has_children {
-            return note_subtask("a task with subtasks can't be a note");
-        }
-    }
-
-    if field == "parent_id" {
-        if let Some(parent) = value.as_str() {
-            if is_note(tx, id)? {
-                return note_subtask("a note can't be a subtask");
-            }
-            if is_note(tx, parent)? {
-                return note_subtask("a note can't hold subtasks");
-            }
-            let depth = |msg: &str| Ok(Err(Reject::new("subtask_depth", msg)));
-            if parent == id {
-                return depth("a task can't be its own parent");
-            }
-            let grandparent: Option<String> =
-                tx.query_row("SELECT parent_id FROM tasks WHERE id = ?1", [parent], |r| {
-                    r.get(0)
-                })?;
-            if grandparent.is_some() {
-                return depth("the parent is itself a subtask; subtasks go one level deep");
-            }
-            let has_children: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM tasks WHERE parent_id = ?1 AND deleted = 0)",
-                [id],
-                |r| r.get(0),
-            )?;
-            if has_children {
-                return depth("this task has subtasks, so it can't become one");
-            }
-        }
-    }
     Ok(Ok(()))
 }
 

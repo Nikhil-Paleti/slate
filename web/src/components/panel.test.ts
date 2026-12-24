@@ -2,9 +2,9 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { toISODate } from 'mica';
 import { describe, expect, it, vi } from 'vitest';
-import { addSubtask } from '../lib/actions';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
+import { labelColor } from '../lib/quickadd';
 import { Screen } from '../lib/screen.svelte';
 import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
@@ -138,7 +138,6 @@ describe('task panel', () => {
     expect(lastToast()?.text).toBe('“Profile the sweep” is a note now');
     for (const id of ['p-priority', 'p-due', 'p-day', 'p-estimate']) expect(target.querySelector(`#${id}`)).toBeNull();
     expect(target.textContent).toContain('This card is a note.');
-    expect(target.textContent).not.toContain('Add a subtask');
     expect(target.textContent).not.toContain('Add time');
 
     // It kept its plan, so there's nothing to ask.
@@ -194,31 +193,6 @@ describe('task panel', () => {
     unmount(comp);
   });
 
-  it('keeps a task with subtasks a task', async () => {
-    const { target, session, comp } = await setup();
-    addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep');
-    flushSync();
-    const status = () => target.querySelector<HTMLElement>('#p-status')!;
-    pick(status(), 'No status Note');
-    expect(session.replica.tasks.get('i1')!.status).toBe('todo');
-    expect(status().textContent).toContain('Todo');
-    expect(lastToast()?.text).toBe('A task with subtasks can’t be a note.');
-    unmount(comp);
-  });
-
-  it('adds a subtask, with no plan of its own', async () => {
-    const { target, session, comp } = await setup();
-    expect(target.querySelector('label[for="p-status"]')?.textContent?.trim()).toBe('Status');
-    const input = field(target, 'New subtask');
-    input.value = 'Run the sweep';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-    flushSync();
-    const kids = [...session.replica.tasks.values()].filter((i) => i.parent_id === 'i1');
-    expect(kids.map((k) => k.title)).toEqual(['Run the sweep']);
-    unmount(comp);
-  });
-
   it('edits the description and title in place', async () => {
     const { target, session, comp } = await setup();
     const page = target.querySelector<HTMLElement>('.description [contenteditable="true"]')!;
@@ -266,11 +240,31 @@ describe('task panel', () => {
     flushSync();
     choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.trim() === 'perf')!);
     expect(session.replica.tasks.get('i1')!.labels).toEqual(['perf']);
-    expect(target.querySelector('input[aria-label="Add label"]')).toBeNull();
 
     target.querySelector<HTMLButtonElement>('[aria-label="Remove perf"]')!.click();
     flushSync();
     expect(session.replica.tasks.get('i1')!.labels).toEqual([]);
+    unmount(comp);
+  });
+
+  it('makes a label by typing its name', async () => {
+    const { target, session, screen, comp } = await setup();
+    const type = (text: string) => {
+      const add = target.querySelector<HTMLInputElement>('input[aria-label="Add label"]')!;
+      add.click();
+      add.value = text;
+      add.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+      choose([...document.querySelectorAll<HTMLElement>('[role="option"]')].at(-1)!);
+    };
+    const names = () => screen.labelsOf(session.replica.tasks.get('i1')!).map((l) => l.name);
+    type('errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels.find((l) => l.name === 'errand')!.color).toBe(labelColor('errand'));
+    // One it has already isn't made twice.
+    type('Errand');
+    expect(names()).toEqual(['errand']);
+    expect(screen.labels).toHaveLength(2);
     unmount(comp);
   });
 
@@ -366,33 +360,6 @@ describe('task panel', () => {
     expect(task().estimate).toBe(70);
     expect(field().value).toBe('1h 10m');
     unmount(comp);
-  });
-
-  it('shows subtask progress, ticks one done and links back to the parent', async () => {
-    const { target, session, screen, comp } = await setup();
-    const kid = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Run the sweep')!;
-    const other = addSubtask(session.replica, session.replica.tasks.get('i1')!, 'Write it up')!;
-    flushSync();
-    expect(target.querySelector('[aria-label="Subtasks of Profile the sweep"]')).not.toBeNull();
-    expect(target.textContent).toContain('0 of 2 done');
-
-    target.querySelector<HTMLElement>('[role="checkbox"][aria-label="Run the sweep"]')!.click();
-    flushSync();
-    expect(session.replica.tasks.get(kid)!.status).toBe('done');
-    expect(target.textContent).toContain('1 of 2 done');
-
-    [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Write it up')!.click();
-    expect(screen.ui.open).toBe(other);
-    unmount(comp);
-
-    const child = document.createElement('div');
-    document.body.append(child);
-    const sub = mount(TaskPanel, { target: child, props: { screen, task: session.replica.tasks.get(kid)! } });
-    flushSync();
-    expect(sheet().textContent).not.toContain('Subtasks');
-    sheet().querySelector<HTMLButtonElement>('[aria-label="Subtask of Profile the sweep"]')!.click();
-    expect(screen.ui.open).toBe('i1');
-    unmount(sub);
   });
 
   it("undoes an agent's change, and history keeps it", async () => {

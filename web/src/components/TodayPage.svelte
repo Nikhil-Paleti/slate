@@ -89,20 +89,18 @@
         {/if}
       {/snippet}
       {#each section.tasks as task (task.id)}
-        {@const parent = phone ? undefined : screen.parentOf(task)}
         <TaskRow
           {task}
-          child={false}
           selected={ui.highlighted === task.id}
           labels={screen.labelsOf(task)}
           home={screen.homeOf(task)?.name}
-          progress={screen.progressOf(task)}
           checklist={screen.checklistProgressOf(task)}
           time={screen.timeOf(task)}
           onplan={() => askPlan(task)}
           now={screen.now}
-          parent={parent ? titleOf(parent) : null}
-          onopenparent={() => parent && (ui.open = parent.id)}
+          blockers={phone ? [] : screen.blockersOf(task)}
+          onopenblocker={(other) => (ui.open = other.id)}
+          related={screen.relatedOf(task)}
           onselect={() => (ui.selected = task.id)}
           onopen={() => (ui.open = task.id)}
           brief
@@ -148,7 +146,7 @@
   />
 
   {#if columns && sections.length}
-    <ListColumns columns={rowColumns(screen, sections.flatMap((s) => s.tasks.map((task) => ({ task }))), true)}>{@render groups()}</ListColumns>
+    <ListColumns columns={rowColumns(screen, sections.flatMap((s) => s.tasks), true)}>{@render groups()}</ListColumns>
   {:else}
     {@render groups()}
   {/if}

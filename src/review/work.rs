@@ -27,7 +27,6 @@ pub struct Work {
     pub do_until: Option<Date>,
     /// Minutes.
     pub estimate: Option<i64>,
-    pub parent: Option<String>,
     /// The agent that made it, or None for the owner.
     pub made_by: Option<String>,
     /// The agent that gave it the status it has.
@@ -69,7 +68,7 @@ pub fn load(c: &Connection) -> rusqlite::Result<HashMap<String, Work>> {
              SELECT task_id AS id, max(agent) AS agent FROM agent_changes
              WHERE field = 'made' GROUP BY 1)
          SELECT t.id, t.short_id, t.old_id, t.title, t.status IS NULL, t.status, t.created_at,
-                t.closed_at, t.do_on, t.estimate, t.parent_id, made.agent, ch.agent,
+                t.closed_at, t.do_on, t.estimate, made.agent, ch.agent,
                 coalesce(spent.ms, 0), t.do_until
          FROM tasks t
          LEFT JOIN spent ON spent.id = t.id
@@ -91,12 +90,11 @@ pub fn load(c: &Connection) -> rusqlite::Result<HashMap<String, Work>> {
                 .get::<_, Option<String>>(8)?
                 .and_then(|d| crate::habits::parse_date(&d)),
             estimate: r.get(9)?,
-            parent: r.get(10)?,
-            made_by: r.get(11)?,
-            set_by: r.get(12)?,
-            time_ms: r.get(13)?,
+            made_by: r.get(10)?,
+            set_by: r.get(11)?,
+            time_ms: r.get(12)?,
             do_until: r
-                .get::<_, Option<String>>(14)?
+                .get::<_, Option<String>>(13)?
                 .and_then(|d| crate::habits::parse_date(&d)),
         };
         Ok((work.id.clone(), work))

@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addSubtask,
   archiveTask,
   unarchiveTask,
   newTopic,
   moveCard,
-  makeNote,
   rename,
   planFor,
   planAt,
@@ -101,14 +99,6 @@ describe('actions', () => {
     expect([t().do_on, t().do_at]).toEqual([null, null]);
   });
 
-  it('makes subtasks only one level deep', () => {
-    const r = replica();
-    const kid = addSubtask(r, r.tasks.get('i')!, '  Kid  ')!;
-    expect(r.tasks.get(kid)).toMatchObject({ title: 'Kid', parent_id: 'i', topic_id: 'proj' });
-    expect(addSubtask(r, r.tasks.get(kid)!, 'Grandkid')).toBeNull();
-    expect(addSubtask(r, r.tasks.get('i')!, '   ')).toBeNull();
-  });
-
   it('skips edits that change nothing', () => {
     const r = replica();
     const before = r.outbox.length;
@@ -118,18 +108,11 @@ describe('actions', () => {
     expect(r.tasks.get('i')!.labels).toEqual(['any']);
   });
 
-  it('makes a task a note by taking its status, but not with subtasks or under a task', () => {
+  it('makes a task a note by taking its status, and keeps its plan', () => {
     const r = replica();
-    const kid = addSubtask(r, r.tasks.get('i')!, 'Kid')!;
-    expect(makeNote(r, r.tasks.get('i')!)).toContain('subtasks');
-    expect(makeNote(r, r.tasks.get(kid)!)).toContain('subtask');
     r.edit('task', 'b', { title: 'Read', status: 'backlog', estimate: 30, do_on: '2026-12-20' });
-    expect(makeNote(r, r.tasks.get('b')!)).toBeNull();
+    setStatus(r, r.tasks.get('b')!, null);
     expect(r.tasks.get('b')).toMatchObject({ status: null, estimate: 30, do_on: '2026-12-20' });
-    expect(addSubtask(r, r.tasks.get('b')!, 'Under a note')).toBeNull();
-    const before = r.outbox.length;
-    expect(makeNote(r, r.tasks.get('b')!)).toBeNull();
-    expect(r.outbox.length).toBe(before);
     setStatus(r, r.tasks.get('b')!, 'todo');
     expect(r.tasks.get('b')!.status).toBe('todo');
   });
@@ -149,7 +132,7 @@ describe('actions', () => {
   it('takes a card in and out of the notes by dragging it', () => {
     const r = replica();
     const col = (by: 'status' | 'priority', key: string) => boardColumns([...r.tasks.values()], by).find((c) => c.key === key)!;
-    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toBeNull();
+    moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0);
     expect(r.tasks.get('i')!.status).toBeNull();
     moveCard(r, col('status', 'backlog'), r.tasks.get('i')!, 0);
     expect(r.tasks.get('i')!.status).toBe('backlog');
@@ -157,10 +140,6 @@ describe('actions', () => {
     moveCard(r, col('priority', NOTES), r.tasks.get('i')!, 0);
     moveCard(r, col('priority', '1'), r.tasks.get('i')!, 0);
     expect(r.tasks.get('i')).toMatchObject({ status: 'todo', priority: 1 });
-    // One with subtasks stays where it was, and says why.
-    r.edit('task', 'kid', { title: 'kid', parent_id: 'i', status: 'todo' });
-    expect(moveCard(r, col('status', NOTES), r.tasks.get('i')!, 0)).toMatch(/subtask/);
-    expect(r.tasks.get('i')!.status).toBe('todo');
   });
 });
 
@@ -168,7 +147,7 @@ describe('time', () => {
   it('is never started or stopped by a status', () => {
     const r = replica();
     setStatus(r, r.tasks.get('i')!, 'in_progress');
-    const col = (key: string) => boardColumns([...r.tasks.values()], 'status', 'nested', ['todo', 'done']).find((c) => c.key === key)!;
+    const col = (key: string) => boardColumns([...r.tasks.values()], 'status', ['todo', 'done']).find((c) => c.key === key)!;
     moveCard(r, col('done'), r.tasks.get('i')!, 0);
     expect(r.tasks.get('i')!.status).toBe('done');
     expect(r.timeentries.size).toBe(0);
@@ -222,7 +201,7 @@ describe('notes', () => {
     for (const [id, position] of [['a', 'g'], ['b', 'n'], ['c', 'u']] as const) r.edit('task', id, { status: null, title: id, position });
     const notes = () => boardColumns([...r.tasks.values()], 'status')[0]!;
     const move = (id: string, index: number) => {
-      expect(moveCard(r, notes(), r.tasks.get(id)!, index)).toBeNull();
+      moveCard(r, notes(), r.tasks.get(id)!, index);
       return notes().tasks.map((t) => t.id);
     };
     expect(move('c', 0)).toEqual(['c', 'a', 'b']);

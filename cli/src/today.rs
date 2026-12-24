@@ -41,10 +41,8 @@ fn day(planned: Vec<Value>, due: Vec<Value>, today: Date) -> Day {
         (last(t).min(now.clone()), at.is_empty(), at)
     });
     let ids: HashSet<String> = planned.iter().map(|t| text(t, "id")).collect();
-    // A subtask's time is part of its parent's.
     let minutes = planned
         .iter()
-        .filter(|t| !ids.contains(&text(t, "parent_id")))
         .filter_map(|t| {
             let days = (t["do_on"].as_str(), t["do_until"].as_str());
             Some(slate_core::dates::share(
@@ -137,7 +135,7 @@ mod tests {
 
     #[test]
     fn late_today_and_due() {
-        let t = |id: &str, on: Option<&str>, at: Option<&str>, m: Option<i64>, up: Option<&str>| json!({"id": id, "do_on": on, "do_at": at, "estimate": m, "parent_id": up});
+        let t = |id: &str, on: Option<&str>, at: Option<&str>, m: Option<i64>| json!({"id": id, "do_on": on, "do_at": at, "estimate": m});
         let ids = |ts: &[Value]| -> Vec<String> {
             ts.iter()
                 .map(|t| t["id"].as_str().unwrap().to_owned())
@@ -146,26 +144,26 @@ mod tests {
         let today = jiff::civil::date(2026, 12, 23);
         let d = day(
             vec![
-                t("any", Some("2026-12-23"), None, Some(30), None),
-                t("three", Some("2026-12-23"), Some("15:00"), Some(60), None),
-                t("ten", Some("2026-12-23"), Some("10:00"), None, None),
-                t("sub", Some("2026-12-23"), None, Some(20), Some("three")),
-                t("lone", Some("2026-12-23"), None, Some(5), Some("other")),
-                t("old", Some("2026-12-21"), None, Some(15), None),
+                t("any", Some("2026-12-23"), None, Some(30)),
+                t("three", Some("2026-12-23"), Some("15:00"), Some(60)),
+                t("ten", Some("2026-12-23"), Some("10:00"), None),
+                t("sub", Some("2026-12-23"), None, Some(20)),
+                t("lone", Some("2026-12-23"), None, Some(5)),
+                t("old", Some("2026-12-21"), None, Some(15)),
             ],
             vec![
-                t("old", Some("2026-12-21"), None, Some(15), None),
-                t("later", Some("2026-12-30"), None, Some(45), None),
+                t("old", Some("2026-12-21"), None, Some(15)),
+                t("later", Some("2026-12-30"), None, Some(45)),
             ],
             today,
         );
         assert_eq!(ids(&d.late), ["old"]);
         assert_eq!(ids(&d.today), ["ten", "three", "any", "sub", "lone"]);
         assert_eq!(ids(&d.due), ["later"]);
-        assert_eq!(d.minutes, 30 + 60 + 5 + 15);
+        assert_eq!(d.minutes, 30 + 60 + 20 + 5 + 15);
 
         let days = |id: &str, on: &str, until: &str, at: Option<&str>| {
-            let mut t = t(id, Some(on), at, Some(180), None);
+            let mut t = t(id, Some(on), at, Some(180));
             t["do_until"] = json!(until);
             t
         };
@@ -174,7 +172,7 @@ mod tests {
                 days("last", "2026-12-21", "2026-12-23", None),
                 days("over", "2026-12-20", "2026-12-22", None),
                 days("first", "2026-12-23", "2026-12-25", Some("09:00")),
-                t("old", Some("2026-12-21"), None, Some(15), None),
+                t("old", Some("2026-12-21"), None, Some(15)),
             ],
             vec![],
             today,
