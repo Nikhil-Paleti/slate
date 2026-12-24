@@ -73,7 +73,7 @@
             <Icon name="search" />
           {/snippet}
         </Button>
-        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = 'tasks')}>
+        <Button variant="ghost" size="lg" label="Settings" onclick={() => (ui.settings = 'spaces')}>
           {#snippet icon()}
             <Icon name="settings" />
           {/snippet}

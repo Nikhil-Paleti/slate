@@ -6,7 +6,6 @@ import App from '../App.svelte';
 import { Api } from '../lib/api';
 import { MemoryStore } from '../lib/persist';
 import { Session } from '../lib/session.svelte';
-import { setOpenIn } from '../lib/settings';
 import { fakePast } from '../lib/test/fake-past';
 import { fakeServer } from '../lib/test/fake-server';
 import { lastToast, toastSettled } from '../lib/test/toast';
@@ -166,9 +165,8 @@ describe('a new card', () => {
     }
   });
 
-  it("starts in a board column's status, and opens over the page even with the side bar picked", async () => {
-    const { ui, r, made } = await setup();
-    setOpenIn(r, 'side');
+  it("starts in a board column's status, and opens over the page", async () => {
+    const { ui, made } = await setup();
     ui.showTopic('shed');
     ui.showAs('board');
     flushSync();

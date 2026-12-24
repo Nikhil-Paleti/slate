@@ -8,7 +8,7 @@ import { Session } from '../lib/session.svelte';
 import { fakeServer, hlc } from '../lib/test/fake-server';
 import { entriesOf, localParts } from '../lib/time';
 import { Ui } from '../lib/ui.svelte';
-import TaskPanel from './TaskPanel.svelte';
+import TaskPage from './TaskPage.svelte';
 import { lastToast } from '../lib/test/toast';
 
 const HOUR = 3_600_000;
@@ -36,9 +36,11 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(TaskPanel, {
+  const comp = mount(TaskPage, {
     target,
     props: {
+      place: null,
+      onstep: () => {},
       screen,
       get task() {
         return session.replica.tasks.get('i1')!;
@@ -48,7 +50,7 @@ async function setup() {
   flushSync();
   const entries = () => entriesOf(session.replica.timeentries.values(), 'i1');
   // mica's Sheet draws itself at the end of the page, not in the target.
-  const panel = document.querySelector<HTMLElement>('.task-panel')!;
+  const panel = document.querySelector<HTMLElement>('.task-page')!;
   const row = () => panel.querySelector<HTMLButtonElement>('[data-row="spent"] button');
   /** Unfolds the time on it. */
   row()!.click();

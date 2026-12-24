@@ -212,7 +212,7 @@ export interface Setting extends Base {
   week_start: number | null;
   /** Archive done or canceled work after this many days closed; never until set. */
   archive_after_days: number | null;
-  /** How a task or note opens: over the whole page, or in the bar beside the list; the page until set. */
+  /** Unused: a task or note always opens over the whole page. Kept so older apps still sync it. */
   open_in: OpenIn | null;
   /** The view a topic opens in until he switches it there; the canvas until set. */
   topic_view: TopicView | null;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Replica } from './replica.svelte';
 import { MemoryStore } from './persist';
-import { wholeOf, spaceViewOf, isClock, openInOf, setArchiveAfter, setSpaceView, setEveningAt, setOpenIn, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
+import { wholeOf, spaceViewOf, isClock, setArchiveAfter, setSpaceView, setEveningAt, setThemeColor, setTopicView, setWeekStart, settingsOf, themeColorOf, topicViewOf, weekStartOf } from './settings';
 
 function replica(): Replica {
   return new Replica(new MemoryStore(), 'mac');
@@ -53,18 +53,6 @@ describe('settings', () => {
     const r = replica();
     for (const bad of [7, -1, 1.5]) expect(setWeekStart(r, bad)).toBe(false);
     expect(r.outbox).toHaveLength(0);
-  });
-
-  it('open tasks as a full page until he picks the side bar, then keep his pick', () => {
-    const r = replica();
-    expect(settingsOf(r).open_in).toBeNull();
-    expect(openInOf(r)).toBe('page');
-    setOpenIn(r, 'side');
-    expect(openInOf(r)).toBe('side');
-    setOpenIn(r, 'side');
-    expect(r.outbox.map((o) => [o.entity, o.id, o.field, o.value])).toEqual([['setting', 'me', 'open_in', 'side']]);
-    setOpenIn(r, 'page');
-    expect(openInOf(r)).toBe('page');
   });
 
   it('open topics and spaces on the canvas until he picks a view', () => {

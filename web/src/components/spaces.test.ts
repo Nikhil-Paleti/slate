@@ -15,7 +15,7 @@ import { choose } from '../lib/test/pick';
 import { lastToast } from '../lib/test/toast';
 import WithDialogs from '../lib/test/WithDialogs.svelte';
 import HabitPanel from './HabitPanel.svelte';
-import TaskPanel from './TaskPanel.svelte';
+import TaskPage from './TaskPage.svelte';
 import Sidebar from './Sidebar.svelte';
 
 const HOUR = 60 * 60 * 1000;
@@ -177,8 +177,10 @@ describe('space pickers', () => {
     const shown = mount(WithDialogs, {
       target,
       props: {
-        page: TaskPanel,
+        page: TaskPage,
         screen,
+        place: null,
+        onstep: () => {},
         get task() {
           return session.replica.tasks.get(task)!;
         },

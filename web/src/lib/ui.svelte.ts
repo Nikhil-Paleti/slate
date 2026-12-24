@@ -21,8 +21,8 @@ export type View = Layout;
 export type Page = 'today' | 'upcoming' | 'calendar' | 'tasks' | 'notes' | 'habits' | 'spaces' | 'space' | 'sort' | 'archive' | 'review';
 const PAGES: readonly string[] = ['today', 'upcoming', 'calendar', 'tasks', 'notes', 'habits', 'spaces', 'space', 'sort', 'archive', 'review'];
 /** The sections of Settings, in their order there. */
-export type SettingsSection = 'tasks' | 'spaces' | 'day' | 'theme' | 'archive' | 'pictures' | 'device';
-const SETTINGS_SECTIONS: readonly string[] = ['tasks', 'spaces', 'day', 'theme', 'archive', 'pictures', 'device'];
+export type SettingsSection = 'spaces' | 'day' | 'theme' | 'archive' | 'pictures' | 'device';
+const SETTINGS_SECTIONS: readonly string[] = ['spaces', 'day', 'theme', 'archive', 'pictures', 'device'];
 /** The phone's tabs. A topic's page is under Spaces there. */
 export type Tab = 'today' | 'calendar' | 'tasks' | 'habits' | 'spaces';
 
@@ -60,7 +60,6 @@ interface Saved {
   settings?: SettingsSection | null;
   /** The space whose page shows. */
   space?: string | null;
-  panelWidth: number;
   /** Spaces whose topics show in the sidebar, on this device. */
   unfolded?: string[];
   /** Spaces and topics whose description is hidden, on this device. */
@@ -179,8 +178,6 @@ export class Ui {
     else this.layout = view;
     this.save();
   }
-  /** How wide the task or habit panel is when it sits beside the list (wide screens), in px. */
-  panelWidth = $state(560);
   /** The left menu is folded to its icons: [ or its menu button opens it out again. */
   menuCollapsed = $state(false);
   /** A task's page shows its text alone, without the details beside it: ] shows them again. */
@@ -295,7 +292,7 @@ export class Ui {
     this.settings = null;
     if (this.covered) this.show(null);
   }
-  /** The habit open in its panel. */
+  /** The habit open: a page over the whole window, or a phone's panel. */
   habit = $state<string | null>(null);
   /** The space whose page shows. */
   space = $state<string | null>(null);
@@ -351,7 +348,6 @@ export class Ui {
         // Only the tasks page shows a topic.
         if (this.page !== 'tasks') this.topic = null;
         this.#settings = saved.settings && SETTINGS_SECTIONS.includes(saved.settings) ? saved.settings : null;
-        this.panelWidth = saved.panelWidth ?? 560;
         this.unfolded = Array.isArray(saved.unfolded) ? saved.unfolded.filter((id) => typeof id === 'string') : [];
         this.hiddenAbouts = Array.isArray(saved.hiddenAbouts) ? saved.hiddenAbouts.filter((id) => typeof id === 'string') : [];
         if (saved.calendarView && CALENDAR_VIEWS.includes(saved.calendarView)) this.calendarView = saved.calendarView;
@@ -377,7 +373,6 @@ export class Ui {
       page: this.page,
       settings: this.#settings,
       space: this.page === 'space' ? this.space : null,
-      panelWidth: this.panelWidth,
       unfolded: this.unfolded,
       hiddenAbouts: this.hiddenAbouts,
       calendarView: this.calendarView,
