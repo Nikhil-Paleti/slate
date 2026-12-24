@@ -5,7 +5,7 @@
   // tracked. `compact` (a list column) writes time against the estimate as
   // text only, "6h 30m / 3h", red past it.
   import { Badge, EstimateBar, Icon, formatDuration } from 'mica';
-  import { formatLength, type TaskTime } from '../lib/time';
+  import { formatLength } from '../lib/time';
 
   let {
     time,
@@ -13,7 +13,8 @@
     label = 'Time',
     compact = false,
   }: {
-    time: TaskTime | null;
+    /** Time on it, in ms. */
+    time: number | null;
     /** The task's estimate in minutes, if it has one. */
     estimate?: number | null;
     /** What the bar is for, for screen readers: "Time on WRK-12". */
@@ -21,7 +22,7 @@
     /** Text only, no bar: for a narrow list column. */
     compact?: boolean;
   } = $props();
-  const ms = $derived(time?.total ?? 0);
+  const ms = $derived(time ?? 0);
   const over = $derived(estimate !== null && ms / 60_000 > estimate);
 </script>
 

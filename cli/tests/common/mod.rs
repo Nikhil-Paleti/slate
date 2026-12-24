@@ -142,10 +142,10 @@ impl Server {
     }
 
     /// Makes a task, planned for 30 minutes on Jan 2 2030 unless `fields`
-    /// says otherwise. A subtask or closed work isn't given a plan.
+    /// says otherwise. Closed work isn't given a plan.
     pub fn task(&self, mut fields: Value) -> Value {
         let closed = matches!(fields["status"].as_str(), Some("done" | "canceled"));
-        if !closed && fields["parent_id"].is_null() {
+        if !closed {
             for (k, v) in [("estimate", 30.into()), ("do_on", "2030-01-02".into())] {
                 if fields[k].is_null() {
                     fields[k] = v;

@@ -12,8 +12,8 @@ const isMath = (n: Node | null | undefined): boolean => !!n?.isText && !!marks.m
 
 /** What draws a block of code that isn't shown as code. */
 type Draw = (el: HTMLElement, source: string) => Promise<string | null>;
-const DRAW: Record<string, Draw> = { math: (el, tex) => drawMath(el, tex, true) };
-const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW[n.attrs.info as string] ?? null) : null);
+const DRAW = new Map<unknown, Draw>([['math', (el, tex) => drawMath(el, tex, true)]]);
+const drawOf = (n: Node): Draw | null => (n.type === nodes.code_block ? (DRAW.get(n.attrs.info) ?? null) : null);
 
 /** Whether he's writing: when he isn't, all of it is drawn. */
 const writing = new PluginKey<boolean>('writing');

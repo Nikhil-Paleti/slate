@@ -2,15 +2,13 @@
 //! (web/src/lib/today.ts). Each task shows once, in the first list that
 //! holds it.
 
-use std::collections::{HashMap, HashSet};
-
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde_json::{Value, json};
 use slate_core::dates::share;
 
 use super::names::Names;
-use super::read::{Filter, parent_key};
+use super::read::Filter;
 use super::tools::{Ctx, ToolError, ToolResult};
 use crate::habits::{parse_date, server_zone};
 use crate::rest::tasks::MAX_LIST;
@@ -66,12 +64,9 @@ fn timed(mut tasks: Vec<Value>) -> Vec<Value> {
 }
 
 /// What tasks add up to in a day, in minutes: one that takes several days
-/// counts an even share. A subtask's time is part of its parent's, when
-/// that's here too.
-fn minutes<'a>(tasks: impl Iterator<Item = &'a Value> + Clone) -> i64 {
-    let here: HashSet<&str> = tasks.clone().filter_map(|t| t["id"].as_str()).collect();
+/// counts an even share.
+fn minutes<'a>(tasks: impl Iterator<Item = &'a Value>) -> i64 {
     tasks
-        .filter(|t| t["parent_id"].as_str().is_none_or(|p| !here.contains(p)))
         .filter_map(|t| {
             let days = (t["do_on"].as_str(), t["do_until"].as_str());
             Some(share(t["estimate"].as_i64()?, days.0, days.1))
@@ -136,12 +131,12 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             if is_today {
                 out["needs_plan"] = json!(unplanned);
             }
-            let mut parents = HashMap::new();
             for (key, tasks) in &lists {
                 let mut shown = Vec::with_capacity(tasks.len());
                 for t in tasks {
-                    let parent = parent_key(c, &mut parents, &t["parent_id"])?;
-                    shown.push(names.task(t, parent.as_deref(), false));
+                    let mut task = names.task(t, false);
+                    super::links::show_blockers(c, t, &mut task)?;
+                    shown.push(task);
                 }
                 out[*key] = json!(shown);
             }
@@ -191,10 +186,6 @@ mod tests {
             args["title"] = json!(title);
             tool(&app, "create_task", args).await;
         }
-        let parent = tool(&app, "list_tasks", json!({"query": "three"})).await;
-        let part = json!({"title": "Part of three", "parent": parent["tasks"][0]["id"],
-                          "do_on": on(0), "estimate": 20});
-        tool(&app, "create_task", part).await;
         tool(
             &app,
             "create_task",
@@ -205,18 +196,12 @@ mod tests {
         let out = tool(&app, "today", json!({})).await;
         assert_eq!(out["date"], on(0));
         assert_eq!(titles(&out, "late"), ["Slipped"]);
-        assert_eq!(
-            titles(&out, "planned"),
-            ["At three", "Any time", "Part of three"]
-        );
+        assert_eq!(titles(&out, "planned"), ["At three", "Any time"]);
         // Groceries was due long ago and never planned.
         assert_eq!(titles(&out, "due"), ["Buy groceries", "Due but later"]);
         assert_eq!(titles(&out, "in_progress"), ["Under way"]);
         assert_eq!(titles(&out, "up_next"), ["Fix login bug"]);
-        assert_eq!(
-            out["minutes_planned"], 105,
-            "a subtask is part of its parent"
-        );
+        assert_eq!(out["minutes_planned"], 105);
 
         assert_eq!(out["needs_plan"], 2, "the two from before plans");
 

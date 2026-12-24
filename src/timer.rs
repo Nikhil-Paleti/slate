@@ -30,16 +30,7 @@ pub fn own_sql(task_col: &str) -> String {
     )
 }
 
-/// Time on a task's live subtasks, given the task's id column.
-pub fn children_sql(task_col: &str) -> String {
-    format!(
-        "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks c ON c.id = e.task_id
-          WHERE c.parent_id = {task_col} AND c.deleted = 0 AND {LIVE})",
-        duration_sql()
-    )
-}
-
-/// Time on a topic's live tasks (subtasks carry the topic too).
+/// Time on a topic's live tasks.
 pub fn topic_sql(topic_col: &str) -> String {
     format!(
         "(SELECT coalesce(sum({}), 0) FROM timeentries e JOIN tasks pi ON pi.id = e.task_id

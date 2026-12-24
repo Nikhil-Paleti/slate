@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedAt, ownArchived, topicArchived, taskArchived } from './archive';
+import { closedAt, topicArchived, taskArchived } from './archive';
 import { MemoryStore } from './persist';
 import { Replica } from './replica.svelte';
 import { hlc } from './test/fake-server';
@@ -16,7 +16,6 @@ function seed(): Replica {
   pull(r, 'space', 'rl', { name: 'RL', state: 'active' });
   pull(r, 'topic', 'ppo', { name: 'PPO', space_id: 'rl' });
   pull(r, 'task', 'a', { title: 'Tune', topic_id: 'ppo' });
-  pull(r, 'task', 'a1', { title: 'Clip ratio', topic_id: 'ppo', parent_id: 'a' });
   pull(r, 'task', 'b', { title: 'Read Sutton', space_id: 'rl' });
   pull(r, 'task', 'c', { title: 'Groceries' });
   return r;
@@ -27,20 +26,17 @@ const t = (r: Replica, id: string) => r.tasks.get(id)!;
 describe('archive', () => {
   it('starts live', () => {
     const r = seed();
-    for (const id of ['a', 'a1', 'b', 'c']) expect(taskArchived(t(r, id), r)).toBe(false);
+    for (const id of ['a', 'b', 'c']) expect(taskArchived(t(r, id), r)).toBe(false);
   });
 
-  it('hides a task with its parent, topic or space', () => {
+  it('hides a task by itself, or with its topic or space', () => {
     const r = seed();
     pull(r, 'task', 'a', { archived_at: 5 }, 2000);
-    expect(taskArchived(t(r, 'a1'), r)).toBe(true);
-    expect(ownArchived(t(r, 'a1'), r)).toBe(true);
+    expect(taskArchived(t(r, 'a'), r)).toBe(true);
     pull(r, 'task', 'a', { archived_at: null }, 3000);
 
     pull(r, 'topic', 'ppo', { archived_at: 5 }, 4000);
     expect(taskArchived(t(r, 'a'), r)).toBe(true);
-    expect(taskArchived(t(r, 'a1'), r)).toBe(true);
-    expect(ownArchived(t(r, 'a'), r)).toBe(false);
     expect(taskArchived(t(r, 'b'), r)).toBe(false);
     pull(r, 'topic', 'ppo', { archived_at: null }, 5000);
 

@@ -1,7 +1,6 @@
 //! What counts as archived. A task or note is archived when it is itself,
-//! or its topic is, or its parent task is (subtasks go with their
-//! parent), or every space it's in is (src/space_items.rs). A topic is
-//! archived when it is itself or every space it's in is. Archived work
+//! or its topic is, or every space it's in is (src/space_items.rs). A topic
+//! is archived when it is itself or every space it's in is. Archived work
 //! drops out of everyday lists but stays editable, searchable and counted.
 
 use crate::space_items;
@@ -22,11 +21,7 @@ pub fn task_put_away(t: &str) -> String {
     format!(
         "({t}.archived_at IS NOT NULL
           OR EXISTS (SELECT 1 FROM topics ap
-                     WHERE ap.id = {t}.topic_id AND ap.archived_at IS NOT NULL)
-          OR EXISTS (SELECT 1 FROM tasks at
-                     LEFT JOIN topics atp ON atp.id = at.topic_id
-                     WHERE at.id = {t}.parent_id
-                       AND (at.archived_at IS NOT NULL OR atp.archived_at IS NOT NULL)))"
+                     WHERE ap.id = {t}.topic_id AND ap.archived_at IS NOT NULL))"
     )
 }
 

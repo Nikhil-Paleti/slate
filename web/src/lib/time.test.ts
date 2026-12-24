@@ -41,25 +41,19 @@ describe('time tracking', () => {
     expect(entriesOf(r.timeentries.values(), 'i1').map((x) => x.id)).toEqual([id]);
   });
 
-  it('adds subtasks into parents and tasks into topics', () => {
+  it('adds up each task and topic', () => {
     const r = fresh();
-    const task = (id: string, parent_id: string | null, topic_id: string | null, deleted = false) =>
-      r.edit('task', id, { parent_id, topic_id, deleted });
-    task('parent', null, 'p1');
-    task('child', 'parent', 'p1');
-    task('gone', 'parent', 'p1', true);
-    task('other', null, null);
-    addEntry(r, 'parent', T, T + 10 * MIN, T + 99 * MIN);
-    addEntry(r, 'child', T, T + 20 * MIN, T + 99 * MIN);
-    addEntry(r, 'gone', T, T + 40 * MIN, T + 99 * MIN);
+    r.edit('task', 'one', { topic_id: 'p1' });
+    r.edit('task', 'two', { topic_id: 'p1' });
+    addEntry(r, 'one', T, T + 10 * MIN, T + 99 * MIN);
+    addEntry(r, 'one', T + 20 * MIN, T + 25 * MIN, T + 99 * MIN);
+    addEntry(r, 'two', T, T + 20 * MIN, T + 99 * MIN);
     // An entry whose end hasn't arrived yet doesn't count.
     r.edit('timeentry', 'half', { task_id: 'other', started_at: T });
 
-    const times = taskTimes(r.timeentries.values(), r.tasks.values());
-    expect(times.get('parent')).toEqual({ own: 10 * MIN, total: 30 * MIN });
-    expect(times.get('child')).toEqual({ own: 20 * MIN, total: 20 * MIN });
-    expect(times.get('other')).toBeUndefined();
-    expect(topicTimes(r.timeentries.values(), r.tasks).get('p1')).toBe(30 * MIN);
+    const times = taskTimes(r.timeentries.values());
+    expect([...times]).toEqual([['one', 15 * MIN], ['two', 20 * MIN]]);
+    expect(topicTimes(r.timeentries.values(), r.tasks).get('p1')).toBe(35 * MIN);
   });
 
   it('writes lengths the way the CLI does', () => {
