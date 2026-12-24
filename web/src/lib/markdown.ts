@@ -5,9 +5,9 @@
 // anything. Links must be http, https or mailto, and open in a new tab
 // without a referrer. One to github.com/… goes to https://github.com/….
 //
-// Covers: # to ###### headings, paragraphs, - and 1. lists and
-// lists in them, - [ ] task lists, > quotes,
-// ``` code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
+// Covers what GitHub does (gfm.test.ts goes through its standard): headings,
+// - and 1. lists with anything in them, - [ ] task lists, > quotes,
+// ``` and set-in code blocks, `code`, **bold**, *italic*, ~~strike~~, [links](https://…),
 // bare https:// and github.com/… links, --- rules, | tables | and ![pictures](slate-file:<id>)
 // kept in slate, and \ before a mark that's only itself. A picture has no
 // address here, only its id, for what draws it to look up; one on another
@@ -24,7 +24,6 @@ export type Inline =
 export interface ListItem {
   /** Whether its box is ticked, or null where it has none. */
   done: boolean | null;
-  lines: Inline[][];
   inside: Block[];
 }
 
@@ -32,8 +31,7 @@ export type Align = 'left' | 'center' | 'right' | null;
 
 export type Block =
   | { kind: 'heading'; level: number; text: Inline[] }
-  /** `deep`: nested too far to be drawn as what it is. */
-  | { kind: 'paragraph'; lines: Inline[][]; deep?: boolean }
+  | { kind: 'paragraph'; lines: Inline[][] }
   | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
   | { kind: 'quote'; inside: Block[] }
   | { kind: 'code'; info: string; text: string }
@@ -288,14 +286,22 @@ function plain(list: (Inline | Marks)[]): Inline[] {
 /** Three or more of one mark alone on a line: ---, *** or - - -. */
 export const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
-/** The line code starts on: three backticks or more, and what language it is. */
-const FENCE = /^\s*(`{3,})([^`]*)$/;
-
-/** Lines that start something other than a paragraph. */
-const BLOCK = /^\s*(#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
+/** The line code starts on: three backticks or tildes or more, and what language it is. */
+const FENCE = /^(`{3,})([^`]*)$|^(~{3,})(.*)$/;
+const HEADING = /^(#{1,6})(?:[ \t]+(.*?))??(?:[ \t]+#+)?[ \t]*$/;
+/** Under a paragraph, it makes that a heading. */
+const UNDERLINE = /^(?:=+|-+)[ \t]*$/;
+const BULLET = /^[-*+](?=[ \t]|$)/;
+const NUMBER = /^(\d{1,9})([.)])(?=[ \t]|$)/;
 
 /** Whether a line starts something other than a paragraph, whatever is under it. */
-export const startsBlock = (line: string): boolean => RULE.test(line) || BLOCK.test(line) || FENCE.test(line);
+export function startsBlock(line: string): boolean {
+  const l = line.trimStart();
+  return RULE.test(l) || HEADING.test(l) || FENCE.test(l) || l.startsWith('>') || BULLET.test(l) || NUMBER.test(l);
+}
+
+/** Whether a line under a paragraph makes that a heading. */
+export const isUnderline = (line: string): boolean => UNDERLINE.test(line.trim());
 
 /** A table row's cells; \| is a bar in the text, not an edge. */
 function cells(row: string): string[] {
@@ -311,124 +317,241 @@ export function columns(head: string, under: string | undefined): Align[] | null
   return marks.map((m) => (m.endsWith(':') ? (m.startsWith(':') ? 'center' : 'right') : m.startsWith(':') ? 'left' : null));
 }
 
-/** Whether a line goes on with the paragraph above it. */
-function isText(lines: string[], i: number): boolean {
-  const line = lines[i]!;
-  return !!line.trim() && !startsBlock(line) && !columns(line, lines[i + 1]);
-}
-
-/** A list item's line: how far in it is, its mark, and its text. */
-const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-
-/** How far in a line starts, a tab reaching the next fourth column. */
-function indent(line: string): number {
+/** How far in a line starts when it goes on from column `col`; a tab reaches the next fourth one. */
+function indent(line: string, col = 0): number {
   let n = 0;
   for (const c of line) {
-    if (c === '\t') n += 4 - (n % 4);
+    if (c === '\t') n += 4 - ((col + n) % 4);
     else if (c === ' ') n++;
     else break;
   }
   return n;
 }
 
-/** The line moved `by` columns toward the edge, or as far as it goes. */
-function outdent(line: string, by: number): string {
-  const n = indent(line);
-  return ' '.repeat(Math.max(0, n - by)) + line.replace(/^[ \t]*/, '');
+const unspaced = (line: string): string => line.replace(/^[ \t]+/, '');
+
+/** What's left of a line on its way through the quotes and items around it, and the column it goes on from. */
+class Line {
+  private col = 0;
+
+  constructor(public rest: string) {}
+
+  /** How far in it starts. */
+  get in(): number {
+    return indent(this.rest, this.col);
+  }
+
+  get blank(): boolean {
+    return !unspaced(this.rest);
+  }
+
+  /** Takes off this many columns of space, or as many as there are. */
+  space(n: number): void {
+    while (n > 0 && /^[ \t]/.test(this.rest)) {
+      const wide = this.rest[0] === ' ' ? 1 : 4 - (this.col % 4);
+      // What's left of a tab is as many spaces.
+      this.rest = ' '.repeat(Math.max(0, wide - n)) + this.rest.slice(1);
+      this.col += Math.min(wide, n);
+      n -= wide;
+    }
+  }
+
+  /** Takes off its first letters. */
+  take(n: number): void {
+    this.rest = this.rest.slice(n);
+    this.col += n;
+  }
 }
+
+/** The text itself, or a quote or an item in it that lines still go into. */
+interface Open {
+  kind: 'text' | 'quote' | 'item';
+  inside: Block[];
+  /** An item's: how far in its mark is, and its text. */
+  edge?: number;
+  offset?: number;
+  ordered?: boolean;
+}
+
+/** The paragraph, code or table that lines go into now. */
+type Leaf =
+  | { kind: 'paragraph'; into: Open; lines: string[] }
+  | { kind: 'fence'; into: Open; lines: string[]; info: string; end: RegExp; in: number }
+  | { kind: 'code'; into: Open; lines: string[] }
+  | { kind: 'table'; into: Open; align: Align[]; rows: Inline[][][] };
+
+/** Quotes and items this deep are no longer drawn, only their text. */
+const DEEPEST = 20;
 
 /** A text as the blocks it's made of. */
 export function readMarkdown(src: string): Block[] {
-  // The control character is what cells() holds places with.
-  return blocks(src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n'));
+  const doc: Open = { kind: 'text', inside: [] };
+  /** What lines go into now, outermost first, and the text that isn't in it yet. */
+  const now: { open: Open[]; leaf: Leaf | null } = { open: [doc], leaf: null };
+
+  const close = () => {
+    const { leaf } = now;
+    now.leaf = null;
+    if (!leaf || leaf.kind === 'table') return;
+    if (leaf.kind === 'paragraph') return void leaf.into.inside.push({ kind: 'paragraph', lines: leaf.lines.map((l) => readInline(l)) });
+    if (leaf.kind === 'code') while (!leaf.lines.at(-1)!.trim()) leaf.lines.pop();
+    leaf.into.inside.push({ kind: 'code', info: leaf.kind === 'fence' ? leaf.info : '', text: leaf.lines.join('\n') });
+  };
+
+  const read = (line: Line): void => {
+    const deep = matching(line, now);
+    const all = deep === now.open.length;
+
+    if (all && now.leaf?.kind === 'fence') {
+      if (line.in <= 3 && now.leaf.end.test(unspaced(line.rest))) close();
+      else {
+        line.space(now.leaf.in);
+        now.leaf.lines.push(line.rest);
+      }
+      return;
+    }
+    if (all && now.leaf?.kind === 'code' && (line.blank || line.in > 3)) {
+      line.space(4);
+      now.leaf.lines.push(line.rest);
+      return;
+    }
+
+    // Whatever this line isn't in ends once something new starts.
+    let isNew = false;
+    const start = (): Block[] => {
+      if (!isNew) {
+        close();
+        now.open.length = deep;
+      }
+      isNew = true;
+      return now.open.at(-1)!.inside;
+    };
+
+    while (!line.blank && !(now.leaf?.kind === 'paragraph' && line.in > 3)) {
+      const into = () => now.open.at(-1)!;
+      if (line.in > 3) {
+        start();
+        line.space(4);
+        now.leaf = { kind: 'code', into: into(), lines: [line.rest] };
+        return;
+      }
+      const rest = unspaced(line.rest);
+      const canOpen = now.open.length <= DEEPEST;
+      if (rest.startsWith('>') && canOpen) {
+        const inside: Block[] = [];
+        start().push({ kind: 'quote', inside });
+        now.open.push({ kind: 'quote', inside });
+        quoted(line);
+        continue;
+      }
+      const heading = HEADING.exec(rest);
+      if (heading) {
+        start().push({ kind: 'heading', level: heading[1]!.length, text: readInline(heading[2] ?? '') });
+        return;
+      }
+      const fence = FENCE.exec(rest);
+      if (fence) {
+        const mark = (fence[1] ?? fence[3])!;
+        start();
+        now.leaf = { kind: 'fence', into: into(), lines: [], info: (fence[2] ?? fence[4])!.trim(), end: new RegExp(`^${mark[0]}{${mark.length},}[ \\t]*$`), in: line.in };
+        return;
+      }
+      /** The paragraph this is right under. */
+      const above = all && !isNew && now.leaf?.kind === 'paragraph' ? now.leaf : null;
+      const align = above && columns(above.lines.at(-1)!, rest);
+      if (align) {
+        const rows = [row(above.lines.pop()!, align)];
+        if (!above.lines.length) now.leaf = null;
+        start().push({ kind: 'table', align, rows });
+        now.leaf = { kind: 'table', into: into(), align, rows };
+        return;
+      }
+      if (above && UNDERLINE.test(rest)) {
+        now.leaf = null;
+        start().push({ kind: 'heading', level: rest[0] === '=' ? 1 : 2, text: readInline(above.lines.map((l) => l.trim()).join(' ')) });
+        return;
+      }
+      // Before lists, since "- - -" starts like one.
+      if (RULE.test(rest)) {
+        start().push({ kind: 'rule' });
+        return;
+      }
+      const number = NUMBER.exec(rest);
+      const mark = number?.[0] ?? BULLET.exec(rest)?.[0];
+      if (!mark || !canOpen) break;
+      // In the middle of a paragraph, a number that isn't 1 is more often a year.
+      if (above && (!rest.slice(mark.length).trim() || (number && Number(number[1]) !== 1))) break;
+      const { open, hasBox } = itemIn(start(), line, mark, number ? Number(number[1]) : null);
+      now.open.push(open);
+      // After a box there's only text.
+      if (hasBox) break;
+    }
+
+    if (line.blank) start();
+    // Further out than the paragraph it's under, it still goes on with that.
+    else if (now.leaf?.kind === 'paragraph') now.leaf.lines.push(unspaced(line.rest));
+    else if (all && now.leaf?.kind === 'table') now.leaf.rows.push(row(line.rest, now.leaf.align));
+    else {
+      start();
+      now.leaf = { kind: 'paragraph', into: now.open.at(-1)!, lines: [unspaced(line.rest)] };
+    }
+  };
+
+  // The control characters are what cells() holds places with.
+  for (const text of src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n')) read(new Line(text));
+  close();
+  return doc.inside;
 }
 
-function blocks(lines: string[], depth = 0): Block[] {
-  // Lists and quotes this deep are no longer drawn, only their text.
-  if (depth > 20) return lines.some((l) => l.trim()) ? [{ kind: 'paragraph', lines: lines.map((l) => readInline(l)), deep: true }] : [];
-  const out: Block[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i]!;
-    const fence = FENCE.exec(line);
-    if (fence) {
-      const body: string[] = [];
-      const end = new RegExp(`^\\s*\`{${fence[1]!.length},}\\s*$`);
-      i++;
-      while (i < lines.length && !end.test(lines[i]!)) body.push(lines[i++]!);
-      i++;
-      out.push({ kind: 'code', info: fence[2]!.trim(), text: body.join('\n') });
-      continue;
+/** How many of the open quotes and items a line is in. Takes off what puts it there. */
+function matching(line: Line, { open, leaf }: { open: Open[]; leaf: Leaf | null }): number {
+  let deep = 1;
+  for (; deep < open.length; deep++) {
+    const o = open[deep]!;
+    if (o.kind === 'quote') {
+      if (line.in > 3 || !unspaced(line.rest).startsWith('>')) break;
+      quoted(line);
+    } else if (line.blank) {
+      // An item's text can start on the line under its mark, but no further down.
+      if (!o.inside.length && leaf?.into !== o) break;
+    } else {
+      // Under "1. a", two spaces are often enough for whoever wrote it.
+      if (o.ordered && line.in < o.offset! && line.in >= o.edge! + 2 && BULLET.test(unspaced(line.rest))) o.offset = line.in;
+      if (line.in < o.offset!) break;
+      line.space(o.offset!);
     }
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-    const h = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
-    if (h) {
-      out.push({ kind: 'heading', level: h[1]!.length, text: readInline(h[2]!) });
-      i++;
-      continue;
-    }
-    // Before lists, since "- - -" starts like one.
-    if (RULE.test(line)) {
-      out.push({ kind: 'rule' });
-      i++;
-      continue;
-    }
-    const align = columns(line, lines[i + 1]);
-    if (align) {
-      const row = (text: string) => {
-        const cs = cells(text);
-        return align.map((_, c) => readInline(cs[c] ?? ''));
-      };
-      const rows = [row(line)];
-      i += 2;
-      while (i < lines.length && lines[i]!.trim() && !startsBlock(lines[i]!)) rows.push(row(lines[i++]!));
-      out.push({ kind: 'table', align, rows });
-      continue;
-    }
-    if (/^\s*>/.test(line)) {
-      const body: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i]!)) body.push(lines[i++]!.replace(/^\s*>\s?/, ''));
-      out.push({ kind: 'quote', inside: blocks(body, depth + 1) });
-      continue;
-    }
-    const first = ITEM.exec(line);
-    if (first) {
-      const isOrdered = (mark: string) => /\d/.test(mark);
-      const ordered = isOrdered(first[2]!);
-      const edge = indent(line);
-      const items: ListItem[] = [];
-      for (let m: RegExpExecArray | null = first; m; ) {
-        const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[3]!);
-        const item: ListItem = {
-          done: task ? task[1] !== ' ' : null,
-          lines: [readInline(task ? task[2]! : m[3]!)],
-          inside: [],
-        };
-        i++;
-        // Two columns in from the item's mark is inside the item: more of its text, then anything else.
-        const within = () => i < lines.length && indent(lines[i]!) >= edge + 2;
-        while (within() && isText(lines, i)) item.lines.push(readInline(lines[i++]!.trim()));
-        const inside: string[] = [];
-        while (within() || (i < lines.length && !lines[i]!.trim())) inside.push(lines[i++]!);
-        const by = indent(inside.find((l) => l.trim()) ?? '');
-        item.inside = blocks(inside.map((l) => outdent(l, by)), depth + 1);
-        items.push(item);
-        m = i < lines.length && !RULE.test(lines[i]!) ? ITEM.exec(lines[i]!) : null;
-        if (m && isOrdered(m[2]!) !== ordered) m = null;
-      }
-      const mark = first[2]!.at(-1)!;
-      out.push({ kind: 'list', ordered, start: ordered ? parseInt(first[2]!, 10) : 1, mark, items });
-      continue;
-    }
-    // Always takes the line it's on, so nothing can hold the loop still.
-    const para = [readInline(lines[i++]!)];
-    while (i < lines.length && isText(lines, i)) para.push(readInline(lines[i++]!));
-    out.push({ kind: 'paragraph', lines: para });
   }
-  return out;
+  return deep;
+}
+
+/** Takes off a quote's mark, and the space after it. */
+function quoted(line: Line): void {
+  line.space(3);
+  line.take(1);
+  line.space(1);
+}
+
+/** The item that starts here, put in the list it goes on with or in a new one. */
+function itemIn(inside: Block[], line: Line, mark: string, number: number | null): { open: Open; hasBox: boolean } {
+  const edge = line.in;
+  line.space(edge);
+  line.take(mark.length);
+  // Five spaces or more after it: the item starts with code.
+  const gap = line.blank || line.in > 4 ? 1 : line.in;
+  line.space(gap);
+  const box = /^\[([ xX])\](?:[ \t]+|$)/.exec(line.rest);
+  if (box) line.take(box[0].length);
+  const item: ListItem = { done: box ? box[1] !== ' ' : null, inside: [] };
+  const [ordered, sign] = [number !== null, mark.at(-1)!];
+  const last = inside.at(-1);
+  if (last?.kind === 'list' && last.ordered === ordered && last.mark === sign) last.items.push(item);
+  else inside.push({ kind: 'list', ordered, start: number ?? 1, mark: sign, items: [item] });
+  return { open: { kind: 'item', inside: item.inside, edge, offset: edge + mark.length + gap, ordered }, hasBox: !!box };
+}
+
+function row(text: string, align: Align[]): Inline[][] {
+  const cs = cells(text);
+  return align.map((_, c) => readInline(cs[c] ?? ''));
 }
 
 const TAG = { strong: 'strong', em: 'em', strike: 'del' } as const;
@@ -466,7 +589,7 @@ function blocksHtml(list: Block[]): string {
           // mica's prose gives h1, h2 and h3 a size each, and h4 to h6 h3's.
           return `<h${b.level}>${inlineHtml(b.text)}</h${b.level}>`;
         case 'paragraph':
-          return b.deep ? lines(b.lines) : `<p>${lines(b.lines)}</p>`;
+          return `<p>${lines(b.lines)}</p>`;
         case 'rule':
           return '<hr>';
         case 'code':
@@ -489,6 +612,8 @@ function blocksHtml(list: Block[]): string {
 }
 
 function itemHtml(it: ListItem): string {
-  const text = it.lines.map(inlineHtml).join('<br>') + blocksHtml(it.inside);
+  // An item's own text is one with it.
+  const [first] = it.inside;
+  const text = first?.kind === 'paragraph' ? first.lines.map(inlineHtml).join('<br>') + blocksHtml(it.inside.slice(1)) : blocksHtml(it.inside);
   return it.done === null ? `<li>${text}</li>` : `<li class="task"><input type="checkbox" disabled${it.done ? ' checked' : ''}> ${text}</li>`;
 }

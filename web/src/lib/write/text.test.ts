@@ -83,6 +83,22 @@ let a = '\`';
 ![Gate](slate-file:f1)
 <https://a.b/c> and [ref][1]
 
+    set in
+    by four
+
+~~~ py
+tilde
+~~~
++ loose
+
++ # Head
+lazy
+
+Under it
+---
+> goes
+on
+
 
 The end.
 `;
@@ -119,6 +135,12 @@ describe('keeping what he did not touch', () => {
       ['let', 'const', "let a = '`';", "const a = '`';"],
       ['The end', 'Done', 'The end.', 'Done.'],
       ['uno', '1', '1) uno', '1) 1'],
+      ['by four', 'by 4', '    by four', '    by 4'],
+      ['tilde', 'wave', 'tilde', 'wave'],
+      ['loose', 'tight', '+ loose', '+ tight'],
+      ['Head', 'Top', '+ # Head', '+ # Top'],
+      ['lazy', 'busy', 'lazy', 'busy'],
+      ['Under', 'Over', 'Under it', 'Over it'],
     ] as const) {
       const out = edit(HIS, swap(find, words));
       expect(changed(HIS, out), find).toEqual({ gone: [line], new: [now] });

@@ -3,7 +3,7 @@
 // a note an agent wrote its own way isn't rewritten because he fixed a word.
 
 import { Fragment, type Mark, type Node } from 'prosemirror-model';
-import { RULE, bareLink, columns, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem } from '../markdown';
+import { RULE, bareLink, columns, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem } from '../markdown';
 import { lineDiff, weave } from '../merge';
 import { alignOf, marks, nodes, schema } from './schema';
 
@@ -37,8 +37,12 @@ function toNode(b: Block): Node {
   }
 }
 
-const toItem = (it: ListItem): Node =>
-  nodes.list_item.create({ done: it.done }, [nodes.paragraph.create(null, lines(it.lines)), ...it.inside.map(toNode)]);
+function toItem(it: ListItem): Node {
+  const inside = it.inside.map(toNode);
+  // A box is always beside a line of text, even an empty one.
+  if (!inside.length || (it.done !== null && inside[0]!.type !== nodes.paragraph)) inside.unshift(nodes.paragraph.create());
+  return nodes.list_item.create({ done: it.done }, inside);
+}
 
 function lines(ls: Inline[][]): Node[] {
   return ls.flatMap((l, i) => (i ? [nodes.hard_break.create(), ...line(l)] : line(l)));
@@ -93,7 +97,7 @@ function blockLines(parent: Node, skip = 0): string[] {
   parent.forEach((n, _, i) => {
     if (i < skip || isRoom(n)) return;
     // Two lists of a kind with nothing between them read as one.
-    const goesOn = last && isList(n) && last.type === n.type;
+    const goesOn = last && isList(n) && last.type === n.type && last.attrs.mark === n.attrs.mark;
     if (last && !goesOn) out.push('');
     if (!goesOn) [number, mark] = [(n.attrs.start as number) ?? 1, n.attrs.mark as string];
     out.push(...(isList(n) ? listLines(n, number, mark) : write(n)));
@@ -106,17 +110,20 @@ function blockLines(parent: Node, skip = 0): string[] {
 function write(n: Node): string[] {
   switch (n.type) {
     case nodes.heading:
-      return [`${'#'.repeat(n.attrs.level as number)} ${inlineText(n.content.content)}`];
+      // A # at its end would only close it.
+      return [`${'#'.repeat(n.attrs.level as number)} ${inlineText(n.content.content, { guard: (l) => l.replace(/(^|\s)(#+)$/, '$1\\$2') })}`];
     case nodes.paragraph:
-      return safeLines(textLines(n));
+      return textLines(n);
     case nodes.blockquote: {
       const inside = blockLines(n);
       return (inside.length ? inside : ['']).map((l) => (l ? `> ${l}` : '>'));
     }
     case nodes.code_block: {
-      const longest = Math.max(2, ...[...n.textContent.matchAll(/`+/g)].map((m) => m[0].length));
-      const fence = '`'.repeat(longest + 1);
-      return [fence + (n.attrs.info as string), ...n.textContent.split('\n'), fence];
+      const info = n.attrs.info as string;
+      const sign = info.includes('`') ? '~' : '`';
+      const longest = Math.max(2, ...[...n.textContent.matchAll(sign === '`' ? /`+/g : /~+/g)].map((m) => m[0].length));
+      const fence = sign.repeat(longest + 1);
+      return [fence + info, ...n.textContent.split('\n'), fence];
     }
     case nodes.horizontal_rule:
       return ['---'];
@@ -129,27 +136,28 @@ function listLines(list: Node, number: number, sign: string): string[] {
   const out: string[] = [];
   list.forEach((item, _, i) => {
     const mark = list.type === nodes.ordered_list ? `${number + i}${sign}` : sign;
-    const pad = ' '.repeat(mark.length + 1);
+    const pad = (l: string) => (l ? ' '.repeat(mark.length + 1) + l : '');
     const box = item.attrs.done === null ? '' : item.attrs.done ? '[x] ' : '[ ] ';
-    const [first = '', ...more] = textLines(item.firstChild!);
-    let head = `${mark} ${box}${first}`;
+    let from = 0;
+    while (from < item.childCount - 1 && isRoom(item.child(from))) from++;
+    const first = item.child(from);
+    const isText = first.type === nodes.paragraph;
     // Text that would read as a box or a rule is only text.
-    if (!box && (/^\[[ xX]\]\s/.test(first) || RULE.test(head))) head = `${mark} \\${first}`;
-    out.push(head, ...safeLines(more).map((l) => pad + l));
-    const inside = blockLines(item, 1);
-    if (!inside.length) return;
-    const next = firstFilled(item);
-    // A list sits right under its item's text; anything else gets a line between.
-    if (!isList(next)) out.push('');
-    out.push(...inside.map((l) => (l ? pad + l : '')));
+    const isOther = (l: string) => (box ? false : startsBlock(l) || /^\[[ xX]\](?:\s|$)/.test(l) || RULE.test(`${mark} ${l}`));
+    const [text = '', ...more] = isText ? textLines(first, isOther) : [];
+    const inside = blockLines(item, isText ? from + 1 : from);
+    if (!isText && !box) {
+      // Anything but text starts beside the mark too, unless they'd read as a rule together.
+      const beside = !RULE.test(`${mark} ${inside[0]}`);
+      out.push(beside ? `${mark} ${inside.shift()!}` : mark, ...inside.map(pad));
+      return;
+    }
+    out.push(`${mark} ${box}${text}`, ...more.map(pad));
+    // A list sits right under its item's text where it can; anything else gets a line between.
+    if (inside.length && text && !/^(?:[-*+]|1[.)]) ./.test(inside[0]!)) out.push('');
+    out.push(...inside.map(pad));
   });
   return out;
-}
-
-function firstFilled(item: Node): Node {
-  let i = 1;
-  while (isRoom(item.child(i))) i++;
-  return item.child(i);
 }
 
 function tableLines(table: Node): string[] {
@@ -162,48 +170,50 @@ function tableLines(table: Node): string[] {
   return [rows[0]!, `| ${under.join(' | ')} |`, ...rows.slice(1)];
 }
 
-const cellText = (cell: Node): string => inlineText(cell.content.content, true);
+const cellText = (cell: Node): string => inlineText(cell.content.content, { cell: true });
 
-/** What's in a paragraph, a text for each of its lines. Blank ones at either end, and between, don't last. */
-function textLines(p: Node): string[] {
+/**
+ * What's in a paragraph, a text for each of its lines, with a \ before what
+ * would start something else. Blank lines at either end, and between, don't last.
+ */
+function textLines(p: Node, startsOther: (line: string) => boolean = startsBlock): string[] {
   const parts: Node[][] = [[]];
   p.forEach((n) => (n.type === nodes.hard_break ? parts.push([]) : parts.at(-1)!.push(n)));
-  return parts.map((ns) => inlineText(ns)).filter((l, i) => l || (i === 0 && parts.length === 1));
+  const out: string[] = [];
+  for (const part of parts) {
+    const above = out.at(-1);
+    const isOther = (l: string) => (above === undefined ? startsOther(l) : startsBlock(l) || !!columns(above, l) || isUnderline(l));
+    const l = inlineText(part, { guard: (l) => (isOther(l) ? asText(l) : l) });
+    if (l) out.push(l);
+  }
+  return out.length ? out : [''];
 }
 
-/** A paragraph's lines with a \ before what would start something else. */
-function safeLines(ls: string[]): string[] {
-  const out: string[] = [];
-  ls.forEach((l) => {
-    const above = out.at(-1);
-    if (startsBlock(l) || (above !== undefined && columns(above, l))) l = l.replace(/^(\d+)?/, '$1\\');
-    out.push(l);
-  });
-  return out;
-}
+/** A line that would start something, as text. */
+const asText = (l: string): string => (/^([`~*_])\1/.test(l) ? l.replace(/^[`~*_]+/, (run) => run.replace(/./g, '\\$&')) : l.replace(/^(\d+)?/, '$1\\'));
 
 /** How text can be written: with a \ before its marks or not, italics with either mark, and a link's address bare. */
 const WAYS = [true, false].flatMap((bare) => [false, true].flatMap((esc) => (['*', '_'] as const).map((em) => ({ bare, esc, em }))));
 type Way = (typeof WAYS)[number];
 
 /** A line of text and pictures as Markdown: the plainest that reads back as the same. */
-function inlineText(content: readonly Node[], cell = false): string {
+function inlineText(content: readonly Node[], { cell = false, guard = (s) => s }: { cell?: boolean; guard?: (s: string) => string } = {}): string {
   const all = settle(trim(Fragment.from(content as Node[])));
   if (!all.length) return '';
   // A bar in a cell is written \|, which cells() takes off before anything else.
-  const inCell = (s: string) => (cell ? s.replace(/\|/g, '\\|') : s);
+  const put = (s: string) => guard(cell ? s.replace(/\|/g, '\\|') : s);
   const outCell = (s: string) => (cell ? s.replace(/\\\|/g, '|') : s);
-  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:]|\.[a-z]/i.test(n.text!))) return inCell(all.map((n) => n.text).join(''));
+  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:]|\.[a-z]/i.test(n.text!))) return put(all.map((n) => n.text).join(''));
   // Markdown can't say every mix of marks, like italics for half a word: what it can't goes, and the words stay.
   for (const gone of [[], ['em'], ['em', 'strike', 'strong'], ['em', 'strike', 'strong', 'code', 'link']]) {
     const list = gone.length ? settle(join(all.map((n) => n.mark(n.marks.filter((m) => !gone.includes(m.type.name)))))) : all;
     const want = reading(list);
     for (const way of WAYS) {
-      const s = inCell(inlineIn(list, way));
+      const s = put(inlineIn(list, way));
       if (reads(want, line(readInline(outCell(s))))) return s;
     }
   }
-  return inCell(inlineIn(join(all.map((n) => n.mark([]))), { bare: false, esc: true, em: '*' }));
+  return put(inlineIn(join(all.map((n) => n.mark([]))), { bare: false, esc: true, em: '*' }));
 }
 
 /** The same text with a space's marks only where the words on both sides have them, so no mark starts or ends on one. */
@@ -315,7 +325,7 @@ const pictureIn = (n: Node): string => `![${(n.attrs.alt as string).replace(/\n/
 // ---- Keeping his own way of writing it
 
 /** What a line says, whichever way it's written, so his and writeDoc's are matched up. */
-const gist = (l: string): string => l.toLowerCase().replace(/[\s\\]/g, '').replace(/_/g, '*').replace(/-+/g, '-');
+const gist = (l: string): string => l.toLowerCase().replace(/[\s\\]/g, '').replace(/_/g, '*').replace(/-+/g, '-').replace(/^(#+[^#]+)#+$/, '$1');
 
 /**
  * The text for the page as it is now. `text` is what it was read from or
