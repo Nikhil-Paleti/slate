@@ -22,6 +22,9 @@ pub struct Work {
     pub closed_at: Option<i64>,
     /// The day it's planned for now, YYYY-MM-DD.
     pub do_on: Option<Date>,
+    /// The last day, for one that takes several, as it's kept: it means
+    /// nothing unless it's after `do_on`.
+    pub do_until: Option<Date>,
     /// Minutes.
     pub estimate: Option<i64>,
     pub parent: Option<String>,
@@ -67,7 +70,7 @@ pub fn load(c: &Connection) -> rusqlite::Result<HashMap<String, Work>> {
              WHERE field = 'made' GROUP BY 1)
          SELECT t.id, t.short_id, t.old_id, t.title, t.status IS NULL, t.status, t.created_at,
                 t.closed_at, t.do_on, t.estimate, t.parent_id, made.agent, ch.agent,
-                coalesce(spent.ms, 0)
+                coalesce(spent.ms, 0), t.do_until
          FROM tasks t
          LEFT JOIN spent ON spent.id = t.id
          LEFT JOIN made ON made.id = t.id
@@ -92,6 +95,9 @@ pub fn load(c: &Connection) -> rusqlite::Result<HashMap<String, Work>> {
             made_by: r.get(11)?,
             set_by: r.get(12)?,
             time_ms: r.get(13)?,
+            do_until: r
+                .get::<_, Option<String>>(14)?
+                .and_then(|d| crate::habits::parse_date(&d)),
         };
         Ok((work.id.clone(), work))
     })?
