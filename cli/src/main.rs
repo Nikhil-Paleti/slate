@@ -204,8 +204,9 @@ enum Command {
         #[arg(short, long)]
         kind: Option<String>,
     },
-    /// Show the notes on a topic (-t) or a space (-s): links, ideas
-    /// and references that aren't tasks.
+    /// Show your notes, the links, ideas and references that aren't tasks:
+    /// all of them in the Notes page's order, or a topic's (-t) or a
+    /// space's (-s).
     Notes(notes::Whose),
     /// Add notes to a topic or a space.
     #[command(subcommand)]

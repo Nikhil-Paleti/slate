@@ -2,7 +2,8 @@
 //! space, for links, ideas and references that aren't work to do. A note
 //! is a task with no status, so the task commands work on it by its id:
 //! `slate archive 7k3m`, `slate edit 7k3m --status todo -e 1h --on fri`.
-//! Name the topic with -t or the space with -s.
+//! Name the topic with -t or the space with -s; `slate notes` alone shows
+//! every note, in the Notes page's order.
 
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
@@ -11,7 +12,8 @@ use crate::out::{Done, Fail, Style};
 use crate::resolve::{enc, pick_topic, topics};
 use crate::{Ctx, spaces};
 
-/// Whose notes: a topic or a space.
+/// Whose notes: a topic or a space. `slate notes` with neither shows them
+/// all; `slate note add` needs one.
 #[derive(Debug, Args)]
 pub struct Whose {
     /// A topic's name, or the start of it.
@@ -20,8 +22,7 @@ pub struct Whose {
         long,
         alias = "project",
         short_alias = 'p',
-        conflicts_with = "space",
-        required_unless_present = "space"
+        conflicts_with = "space"
     )]
     topic: Option<String>,
     /// A space's name, or the start of it.
@@ -146,9 +147,36 @@ pub fn print(ctx: &Ctx, owner: &Owner) {
     });
 }
 
-/// `slate notes -t launch`.
+/// `slate notes -t launch`, or `slate notes` for all of them.
 pub fn list(ctx: &Ctx, whose: Whose) -> Done {
+    if whose.topic.is_none() && whose.space.is_none() {
+        return all(ctx);
+    }
     print(ctx, &owner(ctx, &whose)?);
+    Ok(())
+}
+
+/// Every note that isn't archived, in the Notes page's order, each named by
+/// its topic.
+fn all(ctx: &Ctx) -> Done {
+    let found = ctx.api.get("/api/v2/tasks?notes=only&sort=notes")?;
+    let mut notes = found["tasks"].as_array().cloned().unwrap_or_default();
+    if notes.iter().any(|n| n["topic_id"].is_string()) {
+        let topics = topics(ctx)?;
+        for n in &mut notes {
+            if let Some(t) = topics.iter().find(|t| t["id"] == n["topic_id"]) {
+                n["topic"] = t["name"].clone();
+            }
+        }
+    }
+    let st = ctx.style;
+    ctx.out.show(&json!({ "notes": notes }), || {
+        if notes.is_empty() {
+            "No notes yet: slate note add -t <topic> <notes>".to_owned()
+        } else {
+            text(st, &notes)
+        }
+    });
     Ok(())
 }
 
