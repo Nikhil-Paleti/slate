@@ -18,8 +18,6 @@ export interface FrameKeys {
 }
 /** The value a filter has for work with none of a kind: no label, no space, no topic, no date, no status. */
 export const NONE = 'none';
-/** Subtasks under their parent (the default), or each on its own like any task. */
-export type SubtaskMode = 'nested' | 'separate';
 
 /** The key of the notes' group in a list, and of their column on a board. */
 export const NOTES = 'notes';
@@ -217,25 +215,6 @@ function rank(p: Priority): number {
   return PRIORITY_ORDER.indexOf(p);
 }
 
-export interface ListRow {
-  /** Its name in the list: the task's id, or for a copy, that and its group. */
-  key: string;
-  task: Task;
-  /**
-   * A parent named again over its closed subtasks, in their group and not
-   * its own. It's a label: it isn't counted, and pressing it opens the parent.
-   */
-  copy: boolean;
-  /** A subtask shown under its parent. */
-  child: boolean;
-  /** The key of the row it sits under, for a child. */
-  under?: string;
-  /** How many subtasks sit under it, folded or not; 0 when none do. */
-  kids: number;
-  /** A subtask shown away from its parent, so its row names the parent. */
-  away: boolean;
-}
-
 export interface Group {
   key: string;
   name: string;
@@ -247,75 +226,28 @@ export interface Group {
   frame?: string | null;
   /** The topic its tasks are in, or null for the ones in none. */
   topic?: Topic | null;
-  rows: ListRow[];
-  /** Tasks in the group, not counting subtasks beside their parent, or a parent's copy. */
-  count: number;
+  tasks: Task[];
 }
 
 /**
- * Whether a subtask leaves its parent by status: one that's done or canceled
- * goes with the rest that are, though its parent isn't.
- */
-function leaves(kid: Task, parent: Task): boolean {
-  return isClosed(kid) && kid.status !== parent.status;
-}
-
-/**
- * Groups tasks for the list. Nested: a subtask sits under its parent
- * when the parent is in the list too, and never also on its own;
- * otherwise it stands alone, away from its parent. By status, a done or
- * canceled one goes to its own status's group instead, under a copy of its
- * parent. Separate: every task is its own row. Subtasks of a row that isn't
- * open are left out. Empty groups are left out. Notes have a group of their
- * own, by status before the closed ones and by priority last; under a topic
- * or a frame they come after its tasks. By frame, the frames come in their
- * canvas's reading order and the tasks in no frame last; without `frames`
- * (off a topic's page) it groups by status.
+ * Groups tasks for the list, leaving empty groups out. Notes have a group of
+ * their own, by status before the closed ones and by priority last; under a
+ * topic or a frame they come after its tasks. By frame, the frames come in
+ * their canvas's reading order and the tasks in no frame last; without
+ * `frames` (off a topic's page) it groups by status.
  */
 export function groupTasks(
   tasks: Task[],
   by: GroupBy,
-  mode: SubtaskMode = 'nested',
-  /** Whether a row's subtasks show, by its key. */
-  isOpen: (key: string) => boolean = () => true,
   frames?: FrameKeys,
   /** A space's topics, in order. One with nothing to do still shows, so it can take a task. */
   topics?: readonly Topic[],
 ): Group[] {
-  const byStatus = by !== 'priority' && !(by === 'frame' && frames) && !(by === 'topic' && topics);
-  const byId = new Map(tasks.map((i) => [i.id, i]));
-  /** Subtasks by the key of the row they sit under. */
-  const children = new Map<string, Task[]>();
-  const top: Task[] = [];
-  /** By status, the parents named again there. */
-  const copies = new Map<TaskStatus, Set<Task>>();
-  const copyKey = (task: Task, status: TaskStatus) => `${task.id}:${status}`;
-  for (const i of tasks) {
-    const parent = mode === 'nested' && i.parent_id ? byId.get(i.parent_id) : undefined;
-    if (!parent) {
-      top.push(i);
-      continue;
-    }
-    let under = parent.id;
-    if (byStatus && leaves(i, parent)) {
-      const status = i.status!;
-      under = copyKey(parent, status);
-      copies.set(status, (copies.get(status) ?? new Set()).add(parent));
-    }
-    children.set(under, [...(children.get(under) ?? []), i]);
-  }
-  const rowOf = (key: string, task: Task, copy: boolean): ListRow[] => {
-    const kids = (children.get(key) ?? []).sort(compareChildren);
-    const row = { key, task, copy, child: false, kids: kids.length, away: !copy && task.parent_id !== null };
-    if (!isOpen(key)) return [row];
-    return [row, ...kids.map((c) => ({ key: c.id, task: c, copy: false, child: true, under: key, kids: 0, away: false }))];
-  };
-  const rowsOf = (inGroup: Task[]) => inGroup.flatMap((task) => rowOf(task.id, task, false));
-  const notes = top.filter(isNote).sort(compareChildren);
-  const work = top.filter((i) => !isNote(i));
-  const noteGroup: Group[] = notes.length ? [{ key: NOTES, name: 'Notes', note: true, rows: rowsOf(notes), count: notes.length }] : [];
+  const notes = tasks.filter(isNote).sort(byOrder);
+  const work = tasks.filter((i) => !isNote(i)).sort(compareTasks);
+  const noteGroup: Group[] = notes.length ? [{ key: NOTES, name: 'Notes', note: true, tasks: notes }] : [];
   /** The tasks a test picks, in order, then the notes it does. */
-  const picked = (test: (i: Task) => boolean) => [...work.filter(test).sort(compareTasks), ...notes.filter(test)];
+  const picked = (test: (i: Task) => boolean) => [...work, ...notes].filter(test);
   if (by === 'frame' && frames) {
     const known = new Set(frames.frames.map((f) => f.id));
     const frameOf = (t: Task) => {
@@ -327,7 +259,7 @@ export function groupTasks(
       // An empty frame still shows, so a row can be dragged into it; No frame shows only with rows.
       if (!inGroup.length && f.id === null) return [];
       const name = f.id === null ? f.name : f.name || 'Untitled frame';
-      return [{ key: f.id ?? 'no-frame', name, frame: f.id, rows: rowsOf(inGroup), count: inGroup.length }];
+      return [{ key: f.id ?? 'no-frame', name, frame: f.id, tasks: inGroup }];
     });
   }
   if (by === 'topic' && topics) {
@@ -335,50 +267,33 @@ export function groupTasks(
     return [...topics, null].flatMap((topic) => {
       const inGroup = picked((i) => (i.topic_id && known.has(i.topic_id) ? i.topic_id : null) === (topic?.id ?? null));
       if (!inGroup.length && (!topic || topic.status === 'done' || topic.status === 'canceled')) return [];
-      return [{ key: topic?.id ?? 'no-topic', name: topic?.name ?? 'No topic', topic, rows: rowsOf(inGroup), count: inGroup.length }];
+      return [{ key: topic?.id ?? 'no-topic', name: topic?.name ?? 'No topic', topic, tasks: inGroup }];
     });
   }
-  if (!byStatus) {
-    const byPriority = PRIORITY_ORDER.flatMap((priority) => {
-      const inGroup = work.filter((i) => i.priority === priority).sort(compareTasks);
-      if (!inGroup.length) return [];
-      return [{ key: String(priority), name: PRIORITY_NAMES[priority], priority, rows: rowsOf(inGroup), count: inGroup.length }];
-    });
-    return [...byPriority, ...noteGroup];
+  if (by === 'priority') {
+    const byPriority = PRIORITY_ORDER.map((priority) => ({
+      key: String(priority),
+      name: PRIORITY_NAMES[priority],
+      priority,
+      tasks: work.filter((i) => i.priority === priority),
+    }));
+    return [...byPriority.filter((g) => g.tasks.length), ...noteGroup];
   }
-  const byStatusOf = (status: TaskStatus): Group[] => {
-    const own = work.filter((i) => i.status === status);
-    const named = copies.get(status) ?? new Set();
-    const inGroup = [...own, ...named].sort(compareTasks);
-    if (!inGroup.length) return [];
-    const rows = inGroup.flatMap((task) => (named.has(task) ? rowOf(copyKey(task, status), task, true) : rowOf(task.id, task, false)));
-    const moved = [...named].reduce((n, task) => n + children.get(copyKey(task, status))!.length, 0);
-    return [{ key: status, name: STATUS_NAMES[status], status, rows, count: own.length + moved }];
-  };
-  const [open, closed] = [STATUS_ORDER.filter((s) => !closedStatus(s)), STATUS_ORDER.filter(closedStatus)];
-  return [...open.flatMap(byStatusOf), ...noteGroup, ...closed.flatMap(byStatusOf)];
+  const byStatus = (statuses: readonly TaskStatus[]) =>
+    statuses
+      .map((status) => ({ key: status, name: STATUS_NAMES[status], status, tasks: work.filter((i) => i.status === status) }))
+      .filter((g) => g.tasks.length);
+  return [...byStatus(STATUS_ORDER.filter((s) => !closedStatus(s))), ...noteGroup, ...byStatus(STATUS_ORDER.filter(closedStatus))];
 }
 
-/** Subtasks and notes: in the person's order, then oldest first. */
-function compareChildren(a: Task, b: Task): number {
+/** Notes: in the person's order, then oldest first. */
+function byOrder(a: Task, b: Task): number {
   return cmp(a.position, b.position) || a.created - b.created || cmp(a.id, b.id);
 }
 
 export interface Progress {
   done: number;
   total: number;
-}
-
-/** Subtasks done out of all, canceled ones left out. */
-export function subProgress(parent: Task, tasks: Iterable<Task>): Progress | null {
-  let done = 0;
-  let total = 0;
-  for (const i of tasks) {
-    if (i.deleted || i.parent_id !== parent.id || i.status === 'canceled') continue;
-    total++;
-    if (i.status === 'done') done++;
-  }
-  return total ? { done, total } : null;
 }
 
 /** A topic's tasks done out of all, canceled left out. */
@@ -466,19 +381,10 @@ const BOARD_ORDER: readonly TaskStatus[] = [...BOARD_STATUSES, 'done', 'canceled
 /**
  * Columns for the board, the notes first, then by status or priority: open tasks only (done and canceled stay on the
  * list, unless a status filter picks them), every column shown even when empty so it can take a drop. Cards
- * follow the person's own order, then the list's. Nested: a subtask
- * whose parent has a card rides inside that card, not in a column too,
- * unless it's done or canceled and the board has a column for that.
+ * follow the person's own order, then the list's.
  */
-export function boardColumns(tasks: Task[], by: GroupBy, mode: SubtaskMode = 'nested', statuses?: readonly string[]): Column[] {
-  let open = statuses?.length ? tasks : tasks.filter((i) => !isClosed(i));
-  if (mode === 'nested') {
-    const carded = new Map(open.map((i) => [i.id, i]));
-    open = open.filter((i) => {
-      const parent = i.parent_id ? carded.get(i.parent_id) : undefined;
-      return !parent || (by !== 'priority' && leaves(i, parent));
-    });
-  }
+export function boardColumns(tasks: Task[], by: GroupBy, statuses?: readonly string[]): Column[] {
+  const open = statuses?.length ? tasks : tasks.filter((i) => !isClosed(i));
   const sort = (xs: Task[]) => xs.sort((a, b) => cmp(a.position, b.position) || compareTasks(a, b));
   // A status filter without "no status" leaves notes out, column and all.
   const notes: Column[] =

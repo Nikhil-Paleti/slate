@@ -361,7 +361,7 @@ pub fn place_new_near(
         Value::String(kind) if LINK_KINDS.contains(&kind.as_str()) => {
             crate::links::save_in(w, &id_of(&n), task, kind)?;
         }
-        _ => return Err(ToolError("link is blocks, relates or source".into())),
+        _ => return Err(ToolError("link is blocks or relates".into())),
     }
     Ok(())
 }
@@ -550,43 +550,15 @@ mod tests {
     async fn an_agent_s_new_work_goes_on_its_home_canvas() {
         let app = TestApp::new().await;
         seed(&app).await;
-        tool(
-            &app,
-            "create_task",
-            json!({"title": "Plan the demo", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "create_task",
-            json!({"title": "Book the room", "topic": "Launch", "parent": "00000004"}),
-        )
-        .await;
+        let mut ids = Vec::new();
+        for title in ["Plan the demo", "Book the room"] {
+            let new = json!({"title": title, "topic": "Launch"});
+            let made = tool(&app, "create_task", new).await;
+            ids.push(made["uid"].as_str().unwrap().to_owned());
+        }
         let r = rects(&app).await;
-        let row = |id: &str| -> Vec<i64> {
-            let id = r
-                .keys()
-                .find(|k| k.as_str() == id)
-                .cloned()
-                .unwrap_or_default();
-            r[&id].split(',').map(|n| n.parse().unwrap()).collect()
-        };
-        let ids: Vec<String> = app
-            .engine
-            .db
-            .call(|c| {
-                let mut s = c.prepare("SELECT id FROM tasks WHERE title IN ('Plan the demo', 'Book the room') ORDER BY title DESC")?;
-                let ids = s.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
-                Ok(ids)
-            })
-            .await
-            .unwrap();
-        let (parent, sub) = (row(&ids[0]), row(&ids[1]));
-        assert_eq!(
-            sub[0], parent[0],
-            "the subtask sits under its parent: {r:?}"
-        );
-        assert!(sub[1] > parent[1], "{r:?}");
+        assert!(ids.iter().all(|id| r.contains_key(id)), "{r:?}");
+        assert_ne!(r[&ids[0]], r[&ids[1]], "each has its own place");
     }
 
     #[tokio::test]
@@ -610,57 +582,6 @@ mod tests {
         assert!(e.contains("give a topic or a space"), "{e}");
         let e = tool_error(&app, "get_canvas", json!({"topic": "Lanch"})).await;
         assert!(e.contains("Launch"), "suggests the right one: {e}");
-    }
-
-    #[tokio::test]
-    async fn subtasks_follow_their_parent_and_go_on_under_it() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        task(
-            &app,
-            json!({"id": "a1", "title": "Repro on Safari", "topic_id": "launch", "parent_id": "a"}),
-        )
-        .await;
-        task(&app, json!({"id": "a2", "title": "Patch the cookie", "topic_id": "launch", "parent_id": "a"})).await;
-        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
-        let keys: Vec<&str> = out["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["task"].as_str().unwrap())
-            .collect();
-        assert_eq!(keys, ["00000001", "00000004", "00000005", "00000002"]);
-        assert_eq!(out["cards"][0]["subtasks"], "0/2");
-        assert_eq!(out["cards"][1]["parent"], "00000001");
-
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000001", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000004", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000005", "topic": "Launch"}),
-        )
-        .await;
-        let r = rects(&app).await;
-        let row = |id: &str| -> Vec<i64> { r[id].split(',').map(|n| n.parse().unwrap()).collect() };
-        let (parent, first, second) = (row("a"), row("a1"), row("a2"));
-        assert_eq!(first[0], parent[0], "under it: {r:?}");
-        assert!(first[1] > parent[1], "{r:?}");
-        assert_eq!(second[0], parent[0], "{r:?}");
-        assert!(
-            second[1] > first[1],
-            "the next one goes further down: {r:?}"
-        );
     }
 
     #[tokio::test]
@@ -741,7 +662,7 @@ mod tests {
         assert_eq!(
             out["links"],
             json!([
-                {"from": "00000004", "kind": "source", "to": "00000001"},
+                {"from": "00000004", "kind": "relates", "to": "00000001"},
                 {"from": "00000001", "kind": "blocks", "to": "00000003", "off_canvas": true}
             ])
         );
@@ -984,8 +905,8 @@ mod tests {
         // One put in Home too, by hand, has a card on both.
         patch("/api/v2/tasks/a", json!({"spaces": ["home"]})).await;
         assert_eq!(on(&app, json!({"space": "home"})).await, ["00000001"]);
-        // As has one in two spaces and no topic; its subtask goes with it
-        // only where it was put itself, and stands on its own there.
+        // As has one in two spaces and no topic, and what is related to it
+        // stays where it was put itself.
         patch(
             "/api/v2/tasks/c",
             json!({"spaces": ["rust", "home"], "estimate": 30, "do_on": "2026-12-18"}),
@@ -1083,7 +1004,7 @@ mod tests {
         assert_eq!(out["cards"].as_array().unwrap().len(), 4, "{out}");
         assert_eq!(
             out["links"],
-            json!([{"from": "00000004", "kind": "source", "to": "00000005"}])
+            json!([{"from": "00000004", "kind": "relates", "to": "00000005"}])
         );
     }
 
@@ -1240,12 +1161,12 @@ mod tests {
             &app,
             "create_task",
             json!({"title": "Borrowing rules", "kind": "note", "spaces": ["Rust"],
-                   "near": "00000004", "link": "source"}),
+                   "near": "00000004", "link": "relates"}),
         )
         .await;
         assert_eq!(
             next["links"],
-            json!([{"role": "came_from", "task": "00000004", "title": "Ownership chapter"}])
+            json!([{"role": "relates", "task": "00000004", "title": "Ownership chapter", "status": "note"}])
         );
         let out = tool(&app, "get_canvas", json!({"space": "Rust"})).await;
         assert_eq!(
@@ -1257,7 +1178,7 @@ mod tests {
         );
         assert_eq!(
             out["links"],
-            json!([{"from": "00000004", "kind": "source", "to": "00000005"}])
+            json!([{"from": "00000004", "kind": "relates", "to": "00000005"}])
         );
         assert_eq!(rects(&app).await.len(), 2);
 

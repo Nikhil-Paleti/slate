@@ -85,7 +85,7 @@ enum Command {
     /// and when you're busiest. Any other stretch works too:
     /// slate review 2026, slate review --last 6m, slate review --from mon
     Review(review::ReviewArgs),
-    /// Show one task: details, description, checklist, links and subtasks.
+    /// Show one task: details, description, checklist and links.
     Show {
         /// Its id, like 7k3m9x2q, or the start of it.
         task: String,
@@ -147,7 +147,7 @@ enum Command {
         tasks: Vec<String>,
     },
     /// Archive tasks or notes: they leave lists but stay editable and
-    /// searchable. Their subtasks go with them.
+    /// searchable.
     Archive {
         /// Ids, like 7k3m9x2q, or the start of each.
         #[arg(required = true)]
@@ -176,25 +176,25 @@ enum Command {
     /// Add, tick, change, move or remove checklist items on a task.
     #[command(subcommand)]
     Check(checklist::Command),
-    /// Link two tasks: slate link 7k3m blocks q4vn
+    /// Link two tasks or notes: slate link 7k3m blocks q4vn
     ///
-    /// The kind is blocks (the first blocks the second), relates, or source
-    /// (the first led to the second, like a note and the task it started).
+    /// They're related, or one blocks the other. Two have one link, so this
+    /// takes the place of the one they had.
     Link {
         /// The first task, like 7k3m.
         from: String,
-        /// blocks, relates or source.
+        /// related, blocks or blocked-by.
         kind: String,
         /// The second task, like q4vn.
         to: String,
     },
-    /// Remove the links between two tasks: slate unlink 7k3m q4vn
+    /// Remove the link between two tasks: slate unlink 7k3m q4vn
     Unlink {
         /// One task, like 7k3m.
         one: String,
         /// The other, like q4vn.
         other: String,
-        /// Only links of this kind: blocks, relates or source.
+        /// Only a link of this kind: related or blocks.
         #[arg(short, long)]
         kind: Option<String>,
     },

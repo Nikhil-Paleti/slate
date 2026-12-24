@@ -370,7 +370,10 @@ pub async fn batch(ctx: &Ctx<'_>, args: Value) -> ToolResult {
         let mut results = Vec::with_capacity(made.len());
         let mut tasks: Vec<Value> = Vec::new();
         for (i, (m, step)) in made.iter().zip(&steps).enumerate() {
-            let item = view(w.tx(), &names, m).map_err(anyhow::Error::new)?;
+            let mut item = view(w.tx(), &names, m).map_err(anyhow::Error::new)?;
+            if step.tool.ends_with("e_task") {
+                links::say_related(&step.args, &mut item);
+            }
             let touched = match m {
                 Made::Task(_) => Some(item.clone()),
                 Made::Time(Logged { task: id, .. }) => {
@@ -443,8 +446,9 @@ mod tests {
         assert_eq!(steps[1]["item"]["labels"], json!(["cuda"]));
         // Every item shows as it ended up, after later steps.
         assert_eq!(steps[1]["item"]["checklist"][0]["done"], true);
-        assert_eq!(steps[1]["item"]["children"][0]["id"], "00000005");
-        assert_eq!(steps[2]["item"]["parent"], "00000004");
+        assert_eq!(steps[1]["item"]["links"][0]["task"], "00000005");
+        assert_eq!(steps[2]["item"]["links"][0]["task"], "00000004");
+        assert!(steps[2]["item"]["note"].is_string(), "{out}");
         assert_eq!(items(&out, "tasks").len(), 3, "00000004 counted once");
         assert!(out.get("dry_run").is_none());
     }

@@ -3,7 +3,7 @@
 // progress, asks for both first (components/PlanBox.svelte). Anything else
 // changes at once. The API asks the same with needs_plan.
 
-import { makeNote, moveCard, setStatus } from './actions';
+import { moveCard, setStatus } from './actions';
 import { reopenHome } from './closing';
 import { quoted } from './names';
 import { needsPlan, startOn } from './plan';
@@ -34,7 +34,7 @@ export function asksForPlan(task: Task, status: TaskStatus | null): boolean {
  * Gives a task this status, or null to make it a note. `apply` makes the
  * change where it's more than that, like a card dropped at a place in a
  * column. Asks for a plan first when it takes one, and does nothing if he
- * cancels. False when it didn't change there and then: it asks, or it can't.
+ * cancels. False when it didn't change there and then, since it asks.
  */
 export function changeStatus(
   screen: Screen,
@@ -48,14 +48,8 @@ export function changeStatus(
   }
   const replica = screen.session.replica;
   if (status === null) {
-    let why: string | null = null;
-    const undo = replica.withUndo(() => {
-      why = makeNote(replica, task);
-      if (!why) apply();
-    });
-    if (why) screen.ui.say(why);
-    else screen.ui.say(`${quoted(task)} is a note now`, undo);
-    return why === null;
+    screen.ui.say(`${quoted(task)} is a note now`, replica.withUndo(apply));
+    return true;
   }
   if (asksForPlan(task, status)) {
     planning.asked = { id: task.id, status, apply };
@@ -76,7 +70,7 @@ export function dropCard(screen: Screen, col: Column, task: Task, index: number)
   const replica = screen.session.replica;
   // By priority, a note becomes a task to do.
   const status = col.note ? null : (col.status ?? (isNote(task) && col.priority !== undefined ? 'todo' : task.status));
-  changeStatus(screen, task, status, () => void moveCard(replica, col, replica.tasks.get(task.id)!, index));
+  changeStatus(screen, task, status, () => moveCard(replica, col, replica.tasks.get(task.id)!, index));
 }
 
 /** Does what was asked, now that there's an estimate and a day. */

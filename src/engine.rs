@@ -575,8 +575,14 @@ pub fn apply(
 ) -> anyhow::Result<Outcome> {
     let merged = match (entity, field) {
         (Entity::Task, "labels") => merged_labels(tx, value)?,
+        // Subtasks are related tasks now, but an app or a command from
+        // before can still send a parent.
+        (Entity::Task, "parent_id") if value.is_string() => Some(Value::Null),
         _ => None,
     };
+    let parent = value
+        .as_str()
+        .filter(|_| entity == Entity::Task && field == "parent_id");
     let value = merged.as_ref().unwrap_or(value);
     // Stamped just after, as slate's own, so the device takes it back.
     let after = merged.is_some().then(|| stamp.just_after(SERVER_NODE));
@@ -760,7 +766,44 @@ pub fn apply(
             (Writer::Server, author),
         )?;
     }
+    if let Some(parent) = parent {
+        relate_to_parent(tx, id, parent, stamp, author)?;
+    }
     Ok(Outcome::Accepted)
+}
+
+/// Relates a task to the one an old app put it under, unless the two are
+/// linked already. Stamped as that change was, so a link taken away after
+/// it stays away.
+fn relate_to_parent(
+    tx: &Transaction<'_>,
+    id: &str,
+    parent: &str,
+    stamp: &Hlc,
+    author: &Author,
+) -> anyhow::Result<()> {
+    let there: bool = tx
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND id <> ?2)")?
+        .query_row([parent, id], |r| r.get(0))?;
+    if !there || crate::links::connected(tx, id, parent)? {
+        return Ok(());
+    }
+    let link = crate::links::link_id(id, parent, "relates");
+    let (from, to) = if id < parent {
+        (id, parent)
+    } else {
+        (parent, id)
+    };
+    for (field, value) in [
+        ("from_id", from.into()),
+        ("to_id", to.into()),
+        ("kind", "relates".into()),
+        ("deleted", false.into()),
+    ] {
+        let who = (Writer::Server, author);
+        apply(tx, Entity::Link, &link, field, &value, stamp, who)?;
+    }
+    Ok(())
 }
 
 /// A task's labels with the one that's left in place of any that joined it
@@ -1626,66 +1669,6 @@ mod tests {
             node: "phone".into(),
         };
         assert!(hlc > phone.to_string(), "{hlc}");
-    }
-
-    #[test]
-    fn subtasks_go_one_level_deep() {
-        let mut c = conn();
-        let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
-        push(&mut c, "mac", &[t("a"), t("b"), t("c"), t("d")]);
-        let parent = |id: &str, p: &str, ms| change("task", id, "parent_id", json!(p), ms, "mac");
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                parent("b", "a", WALL + 1), // b under a
-                parent("c", "b", WALL + 1), // c under b: too deep
-                parent("a", "d", WALL + 1), // a has children: can't move under d
-                parent("d", "d", WALL + 1), // own parent
-                parent("c", "a", WALL + 2), // c under a: fine
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            [
-                "ok",
-                "subtask_depth",
-                "subtask_depth",
-                "subtask_depth",
-                "ok"
-            ]
-        );
-    }
-
-    #[test]
-    fn notes_stay_out_of_subtasks() {
-        let mut c = conn();
-        let t = |id: &str| change("task", id, "title", json!(id), WALL, "mac");
-        let note = |id: &str| change("task", id, "status", json!(null), WALL + 1, "mac");
-        let parent = |id: &str, p: &str| change("task", id, "parent_id", json!(p), WALL + 2, "mac");
-        push(&mut c, "mac", &[t("n"), t("a"), t("b"), t("c")]);
-        push(&mut c, "mac", &[note("n"), parent("b", "a")]);
-        let out = push(
-            &mut c,
-            "mac",
-            &[
-                parent("n", "a"), // a note under a task
-                parent("c", "n"), // a task under a note
-                note("b"),        // a subtask becoming a note
-                note("a"),        // a parent becoming a note
-                note("c"),        // a plain task becoming a note: fine
-            ],
-        );
-        assert_eq!(
-            codes(out),
-            [
-                "note_subtask",
-                "note_subtask",
-                "note_subtask",
-                "note_subtask",
-                "ok"
-            ]
-        );
     }
 
     #[test]

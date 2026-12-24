@@ -251,10 +251,10 @@ describe('canvas layout', () => {
     const links = linksOf(r.links.values(), r.tasks, 'a');
     expect(links.map((l) => [l.role, l.other.id])).toEqual([['relates', 'b']]);
     expect(target.querySelectorAll('.mica-canvas-connector').length).toBe(1);
-    expect(target.querySelector('.mica-canvas-connector.relates')?.textContent).toContain('relates');
+    expect(target.querySelector('.mica-canvas-connector.relates')).not.toBeNull();
 
     // The new line is picked; Delete removes the link, and Undo brings it back.
-    expect(ui.selected).not.toBe(links[0]!.link.id);
+    expect(ui.selected).not.toBe(links[0]!.links[0]!.id);
     target.querySelector('.mica-canvas-surface')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     flushSync();
     expect(linksOf(r.links.values(), r.tasks, 'a')).toEqual([]);
@@ -322,32 +322,15 @@ describe('canvas layout', () => {
     unmount(comp);
   });
 
-  it('hangs a subtask under its parent by a fixed line that can’t be picked', async () => {
-    const { target, comp, r } = await setup();
-    r.edit('task', 'c', { topic_id: 'p', title: 'Tile it', status: 'todo', parent_id: 'b' });
-    flushSync();
-    const at = new Map(cardsOn(r, canvasId('p')).map((c) => [c.task.id, c.rect]));
-    expect(at.get('c')).toMatchObject({ x: at.get('b')!.x });
-    expect(at.get('c')!.y).toBeGreaterThan(at.get('b')!.y);
-    const line = target.querySelector('.mica-canvas-connector.parent-line')!;
-    expect(line).not.toBeNull();
-    // Only drawn: no button to select it, so Delete never reaches it.
-    expect(line.querySelector('[role="button"]')).toBeNull();
-    expect(line.closest('[data-weight]')?.getAttribute('data-weight')).toBe('heavy');
-    unmount(comp);
-  });
-
-  it('shows a card’s labels, subtasks, time and the site its notes point to', async () => {
+  it('shows a card’s labels, estimate and the site its notes point to', async () => {
     const { target, comp, r } = await setup();
     r.edit('label', 'l', { name: 'paper a week', color: 'purple' });
     r.edit('task', 'b', { estimate: 120, labels: ['l'] });
-    r.edit('task', 'c', { topic_id: 'p', title: 'Tile it', status: 'done', parent_id: 'b' });
     r.edit('task', 'a', { description: 'Read https://www.arxiv.org/abs/2210.02747 first' });
     flushSync();
     const card = (id: string) => text(target.querySelector(`.mica-canvas-item[data-id="${id}"]`));
     expect(card('b')).toContain('paper a week');
     expect(card('b')).toContain('2h');
-    expect(card('b')).toMatch(/1\s*\/\s*1/);
     expect(card('a')).toContain('arxiv.org');
     unmount(comp);
   });
