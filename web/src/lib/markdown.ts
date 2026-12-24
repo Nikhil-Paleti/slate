@@ -17,8 +17,9 @@ export type Inline =
   | { kind: 'text'; text: string }
   | { kind: 'code'; text: string }
   | { kind: 'strong' | 'em' | 'strike'; inside: Inline[] }
-  /** `bare`: an address on its own in the text. */
-  | { kind: 'link'; href: string; inside: Inline[]; bare?: boolean }
+  /** `bare`: an address on its own in the text. `picture`: written as one, but it isn't kept in slate. */
+  | { kind: 'link'; href: string; title?: string; inside: Inline[]; bare?: boolean; picture?: boolean }
+  | { kind: 'break' }
   | { kind: 'picture'; file: string; alt: string };
 
 export interface ListItem {
@@ -31,7 +32,9 @@ export type Align = 'left' | 'center' | 'right' | null;
 
 export type Block =
   | { kind: 'heading'; level: number; text: Inline[] }
-  | { kind: 'paragraph'; lines: Inline[][] }
+  | { kind: 'paragraph'; text: Inline[] }
+  /** [words]: https://… says where [words] go. `text` is all of it. */
+  | { kind: 'definition'; text: string }
   | { kind: 'list'; ordered: boolean; start: number; mark: string; items: ListItem[] }
   | { kind: 'quote'; inside: Block[] }
   | { kind: 'code'; info: string; text: string }
@@ -56,12 +59,16 @@ const SITES = 'com|org|net|edu|gov|io|dev|ai|app|co|uk|eu';
 const SITES_WITH_PAGE = `${SITES}|rs|sh|me|gg|fm|tv|us|ca|de|fr|it|es|nl|ch|se|no|pl|be|at|in|jp|au|nz|xyz|so|to|cc|ly|gl|gle|info|blog|page|pub|wiki|news|tech|cloud|site|online|store|shop|design|tools|studio|team|work|space|world|live|video|chat|social|systems|network|computer|science|academy|school|edu|mil|int`;
 const HOST = '(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+';
 /** An address without its https://, where it can only be one. */
-const SITE = new RegExp(`(?:www\\.${HOST}[a-z]{2,}|${HOST}(?:${SITES})|${HOST}(?:${SITES_WITH_PAGE})(?=[:\\d]*/[^\\s/]))(?![\\w@-]|\\.\\w)(?::\\d+)?(?:[/?#][^\\s<>"'()\`]*)?`, 'iy');
+const SITE = new RegExp(`(?:www\\.${HOST}[a-z]{2,}|${HOST}(?:${SITES})|${HOST}(?:${SITES_WITH_PAGE})(?=[:\\d]*/[^\\s/]))(?![\\w@-]|\\.\\w)(?::\\d+)?(?:[/?#][^\\s<\`]*)?`, 'iy');
 /** The same where [words](…) already say it's a link: any name with a dot that isn't a file's. */
 const NAMED_SITE = new RegExp(`^${HOST}(?!(?:md|rs|py|js|ts|jsx|tsx|json|txt|html?|css|sh|toml|ya?ml|csv|pdf|png|jpe?g|gif|svg|webp|zip|mov|mp4|cc|cpp|java|sql|log|lock|svelte)$)[a-z]{2,}(?::\\d+)?(?:[/?#][^\\s<>"']*)?$`, 'i');
 
+/** An address with what can't be in one written the way browsers do. */
+const encoded = (url: string): string => url.replace(/[\s"'<>]/g, (c) => (c === "'" ? '%27' : encodeURIComponent(c)));
+
 /** Where [words](to) lead, or null where they can't. */
 export function linkTo(to: string): string | null {
+  to = encoded(to.trim());
   return safeUrl(to) ?? (NAMED_SITE.test(to) ? `https://${to}` : null);
 }
 
@@ -82,19 +89,45 @@ export function filesIn(text: string): string[] {
 }
 
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
-const PICTURE = /!\[((?:\\.|[^\\\]\n])*)\]\(([^)\s]+)\)/y;
-/** Its words can hold a picture and code; its address, brackets in pairs. */
-const LINK = /\[((?:\\.|`[^`\n]+`|!\[(?:\\.|[^\\\]\n])*\]\([^)\s]+\)|[^\\\]\n])+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/y;
 const TICKS = /`+/y;
-const ADDRESS = /https?:\/\/[^\s<>"'()`]+/y;
+const ADDRESS = /https?:\/\/[^\s<`]+/iy;
+const MAIL = /[\w.+-]+@[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.[a-z0-9_-]*[a-z0-9](?![\w@-])/iy;
+/** <https://…> and <someone@…>. */
+const ANGLED = /<(?:([a-z][a-z0-9+.-]{1,31}:[^\s<>]*)|([\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*))>/iy;
+/** An HTML tag or comment. It's only text, with nothing in it read as marks. */
+const HTML = /<(?:\/?[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*\/?|!--(?!-?>)[\s\S]*?--)>/iy;
+const ENTITY = /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]*));/iy;
 
 function at(re: RegExp, s: string, i: number): RegExpExecArray | null {
   re.lastIndex = i;
   return re.exec(s);
 }
 
-/** The last place a link or picture could still end: past it, a [ is only a [. */
-const lastLink = (s: string): number => Math.min(s.lastIndexOf(']('), s.lastIndexOf(')'));
+/** Text without the \ before its marks, and with what its &…; stand for. */
+const unescaped = (s: string): string =>
+  s.replace(/\\([!-/:-@[-`{-~])|&(?:#\w+|\w+);/g, (all, mark?: string) => mark ?? entity(at(ENTITY, all, 0)) ?? all);
+
+function entity(m: RegExpExecArray | null): string | null {
+  if (!m) return null;
+  if (m[3]) return ENTITIES[m[3]] ?? null;
+  const code = m[1] ? Number(m[1]) : parseInt(m[2]!, 16);
+  return code && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '\ufffd';
+}
+
+/** The names &…; can have, as HTML had them first: Latin-1's in order, then the rest. */
+const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml';
+const OTHERS = 'quot"amp&lt<gt>apos\'ensp\u2002emsp\u2003thinsp\u2009ndash–mdash—lsquo‘rsquo’sbquo‚ldquo“rdquo”bdquo„dagger†Dagger‡bull•hellip…permil‰prime′Prime″lsaquo‹rsaquo›euro€trade™larr←uarr↑rarr→darr↓harr↔lArr⇐rArr⇒hArr⇔forall∀part∂exist∃empty∅nabla∇isin∈notin∉ni∋prod∏sum∑minus−radic√infin∞and∧or∨cap∩cup∪int∫there4∴sim∼cong≅asymp≈ne≠equiv≡le≤ge≥sub⊂sup⊃sube⊆supe⊇oplus⊕otimes⊗perp⊥sdot⋅lceil⌈rceil⌉lfloor⌊rfloor⌋loz◊spades♠clubs♣hearts♥diams♦OElig\u0152oelig\u0153Scaron\u0160scaron\u0161Yuml\u0178fnof\u0192Alpha\u0391Beta\u0392Gamma\u0393Delta\u0394Epsilon\u0395Zeta\u0396Eta\u0397Theta\u0398Iota\u0399Kappa\u039aLambda\u039bMu\u039cNu\u039dXi\u039eOmicron\u039fPi\u03a0Rho\u03a1Sigma\u03a3Tau\u03a4Upsilon\u03a5Phi\u03a6Chi\u03a7Psi\u03a8Omega\u03a9alpha\u03b1beta\u03b2gamma\u03b3delta\u03b4epsilon\u03b5zeta\u03b6eta\u03b7theta\u03b8iota\u03b9kappa\u03balambda\u03bbmu\u03bcnu\u03bdxi\u03beomicron\u03bfpi\u03c0rho\u03c1sigmaf\u03c2sigma\u03c3tau\u03c4upsilon\u03c5phi\u03c6chi\u03c7psi\u03c8omega\u03c9';
+const ENTITIES: Record<string, string> = Object.fromEntries([
+  ...LATIN.split(' ').map((name, i) => [name, String.fromCharCode(160 + i)]),
+  ...[...OTHERS.matchAll(/([a-z]+\d*)([^a-z\d])/gi)].map((m) => [m[1]!, m[2]!]),
+]);
+
+/** What [words] lead to where a text says so further on, by their label. */
+export type Targets = ReadonlyMap<string, { href: string; title: string }>;
+const NONE: Targets = new Map();
+
+/** A label as they're compared: any case, and one space for any. */
+const labelOf = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase().toUpperCase();
 
 /** Marks found but not matched yet: `**`, `*`, `_` or `~~`, as many as are left. */
 interface Marks {
@@ -105,19 +138,33 @@ interface Marks {
   closes: boolean;
 }
 
-/** One line of raw text as what it says. */
-export function readInline(s: string, links = true): Inline[] {
-  const out: (Inline | Marks)[] = [];
+/** A [ or ![ that a link or a picture may start with. */
+interface Bracket {
+  kind: 'bracket';
+  picture: boolean;
+  /** Where its words start. */
+  from: number;
+  /** A link can't be in another. */
+  off?: boolean;
+}
+
+type Found = Inline | Marks | Bracket;
+
+/** Raw text as what it says. It may be several lines, with a break between them. */
+export function readInline(s: string, targets: Targets = NONE): Inline[] {
+  const out: Found[] = [];
   let text = '';
   /** Runs of backticks with no other as long after them, so they're looked for once. */
   const lone = new Set<number>();
-  const last = lastLink(s);
+  const lastTag = s.lastIndexOf('>');
+  /** Where the open brackets are in `out`. */
+  const brackets: number[] = [];
   /** Right after a mark with a \, where no address starts. */
   let past = -1;
-  const push = (x: Inline | Marks) => {
+  const push = (...xs: Found[]) => {
     if (text) out.push({ kind: 'text', text });
     text = '';
-    out.push(x);
+    out.push(...xs);
   };
   let i = 0;
   while (i < s.length) {
@@ -128,14 +175,21 @@ export function readInline(s: string, links = true): Inline[] {
       if (s[i - 1] !== '(') past = i;
       continue;
     }
+    if (c === '\n' || (c === '\\' && s[i + 1] === '\n')) {
+      text = text.replace(/[ \t]+$/, '');
+      push({ kind: 'break' });
+      i += c === '\n' ? 1 : 2;
+      while (s[i] === ' ' || s[i] === '\t') i++;
+      continue;
+    }
     if (c === '`') {
       const run = at(TICKS, s, i)![0];
       const end = lone.has(run.length) ? -1 : closing(s, i + run.length, run.length);
       if (end < 0) lone.add(run.length);
       if (end > i + run.length) {
-        const code = s.slice(i + run.length, end);
-        // Spaces inside both ends are only there to keep a ` off the marks.
-        push({ kind: 'code', text: /^ .*[^ ].* $|^ [^ ] $/.test(code) && run.length > 1 ? code.slice(1, -1) : code });
+        const code = s.slice(i + run.length, end).replace(/\n/g, ' ');
+        // A space inside both ends is only there to keep a ` off the marks.
+        push({ kind: 'code', text: /^ .*[^ ].* $/.test(code) || /^ [^ ] $/.test(code) ? code.slice(1, -1) : code });
         i = end + run.length;
       } else {
         text += run;
@@ -143,27 +197,69 @@ export function readInline(s: string, links = true): Inline[] {
       }
       continue;
     }
-    if (c === '!' && i < last) {
-      const found = picture(s, i);
-      if (found) {
-        push(found.what);
-        i = found.end;
+    if (c === '<' && i < lastTag) {
+      const m = at(ANGLED, s, i);
+      const href = m && safeUrl(m[2] ? `mailto:${m[2]}` : encoded(m[1]!));
+      if (m && href) push({ kind: 'link', href, inside: [{ kind: 'text', text: m[1] ?? m[2]! }] });
+      const all = m ?? at(HTML, s, i);
+      if (all) {
+        // What's in it isn't read, but a line in it still ends.
+        if (!href)
+          all[0].split('\n').forEach((l, n) => {
+            if (n) push({ kind: 'break' });
+            text += l;
+          });
+        i += all[0].length;
         continue;
       }
     }
-    if (links && c === '[' && i < last) {
-      const m = at(LINK, s, i);
-      const href = m && linkTo(m[2]!);
-      if (m && href) {
-        push({ kind: 'link', href, inside: readInline(m[1]!, false) });
-        i += m[0].length;
+    if (c === '&') {
+      const m = at(ENTITY, s, i);
+      const is = entity(m);
+      if (is !== null) {
+        text += is;
+        i += m![0].length;
         continue;
       }
     }
-    if (links && i !== past && /[a-z0-9]/i.test(c) && (i === 0 || /[\s(*_~]/.test(s[i - 1]!))) {
-      const url = address(s, i);
+    if (c === '[' || (c === '!' && s[i + 1] === '[')) {
+      const picture = c === '!';
+      i += picture ? 2 : 1;
+      push({ kind: 'bracket', picture, from: i });
+      brackets.push(out.length - 1);
+      continue;
+    }
+    if (c === ']' && brackets.length) {
+      const start = brackets.pop()!;
+      const open = out[start] as Bracket;
+      const to = open.off ? null : target(s, i + 1, s.slice(open.from, i), targets);
+      const found = to && (open.picture ? pictureAt(to, plainText(s.slice(open.from, i), targets)) : linkAt(to));
+      if (!found) {
+        text += ']';
+        i++;
+        continue;
+      }
+      push();
+      const inside = pair(out.splice(start + 1));
+      out.pop();
+      if (found.kind === 'link' && !open.picture) {
+        // An address on its own among the words is only text.
+        found.inside = plain(inside.flatMap((x) => (x.kind === 'link' && x.bare ? x.inside : [x])));
+        // Marks are taken in pairs inside the words, and no link is in another.
+        for (let k = brackets.length - 1; k >= 0; k--) {
+          const b = out[brackets[k]!] as Bracket;
+          if (b.off) break;
+          if (!b.picture) b.off = true;
+        }
+      }
+      out.push(found);
+      i = to.end;
+      continue;
+    }
+    if (i !== past && /[a-z0-9]/i.test(c) && (i === 0 || /[\s(*_~]/.test(s[i - 1]!))) {
+      const url = address(s, i, brackets.length > 0);
       if (url) {
-        push({ kind: 'link', href: safeUrl(url) ?? `https://${url}`, inside: [{ kind: 'text', text: url }], bare: true });
+        push({ kind: 'link', href: hrefOf(url), inside: [{ kind: 'text', text: url }], bare: true });
         i += url.length;
         continue;
       }
@@ -180,7 +276,7 @@ export function readInline(s: string, links = true): Inline[] {
     text += c;
     i++;
   }
-  if (text) out.push({ kind: 'text', text });
+  push();
   return pair(out);
 }
 
@@ -192,30 +288,80 @@ function closing(s: string, from: number, n: number): number {
   return -1;
 }
 
-function picture(s: string, i: number): { what: Inline; end: number } | null {
-  const m = at(PICTURE, s, i);
-  if (!m) return null;
-  const alt = m[1]!.replace(/\\([!-/:-@[-`{-~])|`([^`\n]+)`/g, (_, mark?: string, code?: string) => mark ?? code!);
-  const file = /^slate-file:([\w-]{1,64})$/.exec(m[2]!);
-  const end = i + m[0].length;
-  if (file) return { what: { kind: 'picture', file: file[1]!, alt }, end };
-  const href = safeUrl(m[2]!);
-  return href ? { what: { kind: 'link', href, inside: [{ kind: 'text', text: alt || href }] }, end } : null;
+interface Target {
+  to: string;
+  title: string;
+  end: number;
 }
 
+const DESTINATION = /<((?:\\.|[^<>\\\n])*)>|(?!<)((?:\\.|[^\s()\\]|\\(?=\s|$))*(?:\((?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))*\)(?:\\.|[^\s()\\])*)*)/y;
+const TITLE = /"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|\(((?:\\[\s\S]|[^()\\])*)\)/y;
+const GAP = /[ \t]*(?:\n[ \t]*)?/y;
+const LABEL = /\[((?:\\[\s\S]|[^[\]\\]){0,999})\]/y;
+
+/** Where a link or picture goes, by what comes after its words: (address "title"), [label], [] or nothing. */
+function target(s: string, i: number, words: string, targets: Targets): Target | null {
+  const inline = s[i] === '(' ? addressed(s, i) : null;
+  if (inline || !targets.size) return inline;
+  const label = at(LABEL, s, i);
+  const by = label?.[1]!.trim() ? label[1]! : words;
+  const found = by.length < 1000 && targets.get(labelOf(by));
+  return found ? { to: found.href, title: found.title, end: label ? i + label[0].length : i } : null;
+}
+
+/** (address "title") */
+function addressed(s: string, i: number): Target | null {
+  const from = i + 1 + at(GAP, s, i + 1)![0].length;
+  const m = at(DESTINATION, s, from);
+  if (!m) return null;
+  let end = from + m[0].length;
+  const gap = at(GAP, s, end)![0].length;
+  const title = gap ? at(TITLE, s, end + gap) : null;
+  if (title) end = title.index + title[0].length;
+  end += at(GAP, s, end)![0].length;
+  if (s[end] !== ')') return null;
+  return { to: unescaped(m[1] ?? m[2]!), title: title ? unescaped(title[1] ?? title[2] ?? title[3]!) : '', end: end + 1 };
+}
+
+const linkAt = ({ to, title }: Target): Extract<Inline, { kind: 'link' }> | null => {
+  const href = linkTo(to);
+  return href ? { kind: 'link', href, ...(title && { title }), inside: [] } : null;
+};
+
+/** A picture kept in slate, or a link to one that isn't. */
+function pictureAt(to: Target, alt: string): Inline | null {
+  const file = /^slate-file:([\w-]{1,64})$/.exec(to.to);
+  if (file) return { kind: 'picture', file: file[1]!, alt };
+  const link = linkAt(to);
+  return link && { ...link, picture: true, inside: [{ kind: 'text', text: alt || link.href }] };
+}
+
+/** What a text says without its marks, for a picture's words. */
+function plainText(s: string, targets: Targets): string {
+  const words = (list: Inline[]): string => list.map((x) => ('inside' in x ? words(x.inside) : x.kind === 'break' ? ' ' : x.kind === 'picture' ? x.alt : x.text)).join('');
+  return words(readInline(s, targets));
+}
+
+/** Where an address on its own in a text leads. */
+const hrefOf = (url: string): string => (/^https?:/i.test(url) ? encoded(url) : /^[^/]+@/.test(url) ? `mailto:${url}` : `https://${url}`);
+
 /** The address written at `i`, without the full stop or bracket that ends the sentence, or a link glued to it. */
-function address(s: string, i: number): string | null {
-  const m = at(ADDRESS, s, i) ?? at(SITE, s, i);
+function address(s: string, i: number, inBrackets: boolean): string | null {
+  const m = at(ADDRESS, s, i) ?? at(MAIL, s, i) ?? at(SITE, s, i);
   if (!m) return null;
   let url = m[0];
-  const last = lastLink(s) - i;
-  for (let k = url.indexOf('['); k >= 0 && k < last; k = url.indexOf('[', k + 1)) {
-    if (!at(LINK, s, i + k)) continue;
-    url = url.slice(0, url[k - 1] === '!' ? k - 1 : k);
-    break;
+  const glued = /!?\[[^[\]]*\](?:\(|\[)/.exec(url);
+  if (glued) url = url.slice(0, glued.index);
+  const end = inBrackets ? url.indexOf(']') : -1;
+  if (end >= 0 && !url.slice(0, end).includes('[')) url = url.slice(0, end);
+  for (;;) {
+    const was = url;
+    url = url.replace(/[.,;:!?*_~'"]+$/, '').replace(/&[a-z\d]+;$/i, '');
+    // A bracket that opened before it closes after it.
+    if (url.endsWith(')') && url.split(')').length > url.split('(').length) url = url.slice(0, -1);
+    if (url === was) break;
   }
-  url = url.replace(/[.,;:!?*_~]+$/, '');
-  return /^https?:\/\/$/.test(url) ? null : url;
+  return /^https?:\/\/$|^https?:?\/?$/i.test(url) ? null : url;
 }
 
 const isSpace = (c: string | undefined): boolean => c === undefined || /\s/.test(c);
@@ -223,7 +369,7 @@ const isMark = (c: string | undefined): boolean => c !== undefined && /[\p{P}\p{
 
 /** Whether marks can open or close what they're around, by what's beside them; null when neither. */
 function marksAt(s: string, i: number, char: string, n: number): Marks | null {
-  if (char === '~' && n !== 2) return null;
+  if (char === '~' && n > 2) return null;
   const before = s[i - 1];
   const after = s[i + n];
   // Two or more can sit right against a word: "**Note:**this". One is more often just a star.
@@ -236,8 +382,8 @@ function marksAt(s: string, i: number, char: string, n: number): Marks | null {
 }
 
 /** Matches opening marks to closing ones, nearest first, the way CommonMark does. */
-function pair(list: (Inline | Marks)[]): Inline[] {
-  const out: (Inline | Marks)[] = [];
+function pair(list: Found[]): Inline[] {
+  const out: Found[] = [];
   const both = (m: Marks) => m.opens && m.closes;
   /** Where to stop looking for what opens a mark, once nothing before it did. */
   const seen: Record<string, number> = {};
@@ -253,7 +399,9 @@ function pair(list: (Inline | Marks)[]): Inline[] {
       for (; k >= stop; k--) {
         const o = out[k]!;
         if (o.kind !== 'marks' || o.char !== x.char || !o.opens || !o.left) continue;
-        if ((both(o) || both(x)) && (o.left + x.left) % 3 === 0 && (o.left % 3 || x.left % 3)) continue;
+        // ~ goes with ~, and ~~ with ~~.
+        if (o.char === '~' && o.left !== x.left) continue;
+        if (o.char !== '~' && (both(o) || both(x)) && (o.left + x.left) % 3 === 0 && (o.left % 3 || x.left % 3)) continue;
         break;
       }
       if (k < stop) seen[key] = out.length;
@@ -271,11 +419,11 @@ function pair(list: (Inline | Marks)[]): Inline[] {
   return plain(out);
 }
 
-/** What's left of marks that matched nothing is text. */
-function plain(list: (Inline | Marks)[]): Inline[] {
+/** What's left of marks and brackets that matched nothing is text. */
+function plain(list: Found[]): Inline[] {
   const out: Inline[] = [];
   for (const x of list) {
-    const now: Inline = x.kind === 'marks' ? { kind: 'text', text: x.char.repeat(x.left) } : x;
+    const now: Inline = x.kind === 'marks' ? { kind: 'text', text: x.char.repeat(x.left) } : x.kind === 'bracket' ? { kind: 'text', text: x.picture ? '![' : '[' } : x;
     const last = out.at(-1);
     if (now.kind === 'text' && last?.kind === 'text') out[out.length - 1] = { kind: 'text', text: last.text + now.text };
     else out.push(now);
@@ -389,11 +537,34 @@ export function readMarkdown(src: string): Block[] {
   /** What lines go into now, outermost first, and the text that isn't in it yet. */
   const now: { open: Open[]; leaf: Leaf | null } = { open: [doc], leaf: null };
 
+  /** Words are read once every [label]: … is known. */
+  const targets = new Map<string, { href: string; title: string }>();
+  const later: (() => void)[] = [];
+  const words = (text: string): Inline[] => {
+    const out: Inline[] = [];
+    later.push(() => out.push(...readInline(text, targets)));
+    return out;
+  };
+  /** A paragraph without the definitions it starts with, which go in before it. */
+  const defined = ({ into, lines }: { into: Open; lines: string[] }): string => {
+    let text = lines.join('\n').trimEnd();
+    for (let d = definition(text); d; d = definition(text)) {
+      if (!targets.has(d.label)) targets.set(d.label, d);
+      into.inside.push({ kind: 'definition', text: text.slice(0, d.end).trim().replace(/\s*\n\s*/g, ' ') });
+      text = text.slice(d.end);
+    }
+    return text;
+  };
+
   const close = () => {
     const { leaf } = now;
     now.leaf = null;
     if (!leaf || leaf.kind === 'table') return;
-    if (leaf.kind === 'paragraph') return void leaf.into.inside.push({ kind: 'paragraph', lines: leaf.lines.map((l) => readInline(l)) });
+    if (leaf.kind === 'paragraph') {
+      const text = defined(leaf);
+      if (text) leaf.into.inside.push({ kind: 'paragraph', text: words(text) });
+      return;
+    }
     if (leaf.kind === 'code') while (!leaf.lines.at(-1)!.trim()) leaf.lines.pop();
     leaf.into.inside.push({ kind: 'code', info: leaf.kind === 'fence' ? leaf.info : '', text: leaf.lines.join('\n') });
   };
@@ -446,7 +617,7 @@ export function readMarkdown(src: string): Block[] {
       }
       const heading = HEADING.exec(rest);
       if (heading) {
-        start().push({ kind: 'heading', level: heading[1]!.length, text: readInline(heading[2] ?? '') });
+        start().push({ kind: 'heading', level: heading[1]!.length, text: words(heading[2] ?? '') });
         return;
       }
       const fence = FENCE.exec(rest);
@@ -460,16 +631,22 @@ export function readMarkdown(src: string): Block[] {
       const above = all && !isNew && now.leaf?.kind === 'paragraph' ? now.leaf : null;
       const align = above && columns(above.lines.at(-1)!, rest);
       if (align) {
-        const rows = [row(above.lines.pop()!, align)];
+        const rows = [row(above.lines.pop()!, align, words)];
         if (!above.lines.length) now.leaf = null;
         start().push({ kind: 'table', align, rows });
         now.leaf = { kind: 'table', into: into(), align, rows };
         return;
       }
       if (above && UNDERLINE.test(rest)) {
+        const text = defined(above);
+        above.lines = text ? [text] : [];
         now.leaf = null;
-        start().push({ kind: 'heading', level: rest[0] === '=' ? 1 : 2, text: readInline(above.lines.map((l) => l.trim()).join(' ')) });
-        return;
+        // Only definitions were there: this starts a paragraph.
+        if (!text && rest[0] === '=') break;
+        if (text) {
+          start().push({ kind: 'heading', level: rest[0] === '=' ? 1 : 2, text: words(text.replace(/[ \t]*\n/g, ' ')) });
+          return;
+        }
       }
       // Before lists, since "- - -" starts like one.
       if (RULE.test(rest)) {
@@ -490,7 +667,7 @@ export function readMarkdown(src: string): Block[] {
     if (line.blank) start();
     // Further out than the paragraph it's under, it still goes on with that.
     else if (now.leaf?.kind === 'paragraph') now.leaf.lines.push(unspaced(line.rest));
-    else if (all && now.leaf?.kind === 'table') now.leaf.rows.push(row(line.rest, now.leaf.align));
+    else if (all && now.leaf?.kind === 'table') now.leaf.rows.push(row(line.rest, now.leaf.align, words));
     else {
       start();
       now.leaf = { kind: 'paragraph', into: now.open.at(-1)!, lines: [unspaced(line.rest)] };
@@ -498,8 +675,9 @@ export function readMarkdown(src: string): Block[] {
   };
 
   // The control characters are what cells() holds places with.
-  for (const text of src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').split('\n')) read(new Line(text));
+  for (const text of src.replace(/[\u0000-\u0002]/g, '').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')) read(new Line(text));
   close();
+  for (const read of later) read();
   return doc.inside;
 }
 
@@ -549,9 +727,28 @@ function itemIn(inside: Block[], line: Line, mark: string, number: number | null
   return { open: { kind: 'item', inside: item.inside, edge, offset: edge + mark.length + gap, ordered }, hasBox: !!box };
 }
 
-function row(text: string, align: Align[]): Inline[][] {
+function row(text: string, align: Align[], words: (text: string) => Inline[]): Inline[][] {
   const cs = cells(text);
-  return align.map((_, c) => readInline(cs[c] ?? ''));
+  return align.map((_, c) => words(cs[c] ?? ''));
+}
+
+/** The [label]: address "title" a text starts with, and where it ends. */
+export function definition(text: string): { label: string; href: string; title: string; end: number } | null {
+  if (text[0] !== '[' || text[1] === '^') return null;
+  const label = at(LABEL, text, 0);
+  if (!label?.[1]!.trim() || text[label[0].length] !== ':') return null;
+  const from = label[0].length + 1;
+  const m = at(DESTINATION, text, from + at(GAP, text, from)![0].length);
+  const href = m && linkTo(unescaped(m[1] ?? m[2]!));
+  if (!m || !href) return null;
+  const to = m.index + m[0].length;
+  const lineEnd = (i: number) => at(/[ \t]*(?:\n|$)/y, text, i);
+  const gap = at(GAP, text, to)![0].length;
+  const title = gap ? at(TITLE, text, to + gap) : null;
+  const after = title && lineEnd(title.index + title[0].length);
+  if (after) return { label: labelOf(label[1]!), href, title: unescaped(title[1] ?? title[2] ?? title[3]!), end: after.index + after[0].length };
+  const end = lineEnd(to);
+  return end && { label: labelOf(label[1]!), href, title: '', end: end.index + end[0].length };
 }
 
 const TAG = { strong: 'strong', em: 'em', strike: 'del' } as const;
@@ -564,10 +761,12 @@ function inlineHtml(list: Inline[]): string {
           return escapeHtml(x.text);
         case 'code':
           return `<code>${escapeHtml(x.text)}</code>`;
+        case 'break':
+          return '<br>';
         case 'picture':
           return `<img data-file="${x.file}" alt="${escapeHtml(x.alt)}">`;
         case 'link':
-          return `<a href="${escapeHtml(x.href)}" target="_blank" rel="noopener noreferrer">${inlineHtml(x.inside)}</a>`;
+          return `<a href="${escapeHtml(x.href)}"${x.title ? ` title="${escapeHtml(x.title)}"` : ''} target="_blank" rel="noopener noreferrer">${inlineHtml(x.inside)}</a>`;
         default:
           return `<${TAG[x.kind]}>${inlineHtml(x.inside)}</${TAG[x.kind]}>`;
       }
@@ -581,7 +780,6 @@ export function renderMarkdown(src: string): string {
 }
 
 function blocksHtml(list: Block[]): string {
-  const lines = (ls: Inline[][]) => ls.map(inlineHtml).join('<br>');
   return list
     .map((b) => {
       switch (b.kind) {
@@ -589,7 +787,9 @@ function blocksHtml(list: Block[]): string {
           // mica's prose gives h1, h2 and h3 a size each, and h4 to h6 h3's.
           return `<h${b.level}>${inlineHtml(b.text)}</h${b.level}>`;
         case 'paragraph':
-          return `<p>${lines(b.lines)}</p>`;
+          return `<p>${inlineHtml(b.text)}</p>`;
+        case 'definition':
+          return '';
         case 'rule':
           return '<hr>';
         case 'code':
@@ -614,6 +814,6 @@ function blocksHtml(list: Block[]): string {
 function itemHtml(it: ListItem): string {
   // An item's own text is one with it.
   const [first] = it.inside;
-  const text = first?.kind === 'paragraph' ? first.lines.map(inlineHtml).join('<br>') + blocksHtml(it.inside.slice(1)) : blocksHtml(it.inside);
+  const text = first?.kind === 'paragraph' ? inlineHtml(first.text) + blocksHtml(it.inside.slice(1)) : blocksHtml(it.inside);
   return it.done === null ? `<li>${text}</li>` : `<li class="task"><input type="checkbox" disabled${it.done ? ' checked' : ''}> ${text}</li>`;
 }

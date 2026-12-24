@@ -3,7 +3,7 @@
 // a note an agent wrote its own way isn't rewritten because he fixed a word.
 
 import { Fragment, type Mark, type Node } from 'prosemirror-model';
-import { RULE, bareLink, columns, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem } from '../markdown';
+import { RULE, bareLink, columns, definition, isUnderline, readInline, readMarkdown, startsBlock, type Block, type Inline, type ListItem, type Targets } from '../markdown';
 import { lineDiff, weave } from '../merge';
 import { alignOf, marks, nodes, schema } from './schema';
 
@@ -18,7 +18,9 @@ function toNode(b: Block): Node {
     case 'heading':
       return nodes.heading.create({ level: b.level }, line(b.text));
     case 'paragraph':
-      return nodes.paragraph.create(null, lines(b.lines));
+      return nodes.paragraph.create(null, lines(b.text));
+    case 'definition':
+      return nodes.definition.create(null, schema.text(b.text));
     case 'quote':
       return nodes.blockquote.create(null, b.inside.length ? b.inside.map(toNode) : [nodes.paragraph.create()]);
     case 'code':
@@ -44,8 +46,18 @@ function toItem(it: ListItem): Node {
   return nodes.list_item.create({ done: it.done }, inside);
 }
 
-function lines(ls: Inline[][]): Node[] {
-  return ls.flatMap((l, i) => (i ? [nodes.hard_break.create(), ...line(l)] : line(l)));
+function lines(text: Inline[]): Node[] {
+  // What goes on over a line's end is marked on both lines.
+  const split = (list: Inline[]): Inline[][] => {
+    const out: Inline[][] = [[]];
+    for (const x of list) {
+      if (x.kind === 'break') out.push([]);
+      else if ('inside' in x) split(x.inside).forEach((inside, i) => (i ? out.push([{ ...x, inside }]) : out.at(-1)!.push({ ...x, inside })));
+      else out.at(-1)!.push(x);
+    }
+    return out;
+  };
+  return split(text).flatMap((l, i) => (i ? [nodes.hard_break.create(), ...line(l)] : line(l)));
 }
 
 /** A line's text and pictures, without the spaces around it. */
@@ -57,7 +69,8 @@ function line(list: Inline[]): Node[] {
         if (x.text) out.push(schema.text(x.text, on));
       } else if (x.kind === 'code') out.push(schema.text(x.text, marks.code.create().addToSet(on)));
       else if (x.kind === 'picture') out.push(nodes.picture.create({ file: x.file, alt: x.alt }, null, on));
-      else add(x.inside, (x.kind === 'link' ? marks.link.create({ href: x.href }) : marks[x.kind].create()).addToSet(on));
+      else if (x.kind === 'link') add(x.inside, marks.link.create({ href: x.href, title: (x.title ?? '').replace(/\s+/g, ' ').trim(), picture: !!x.picture }).addToSet(on));
+      else if (x.kind !== 'break') add(x.inside, marks[x.kind].create().addToSet(on));
     }
   };
   add(list, []);
@@ -80,14 +93,24 @@ function trim(content: Fragment): Node[] {
 
 // ---- Writing
 
+/** Where the [words] go that the page being written says so of. */
+let targets: Targets = new Map();
+
 /** The page as Markdown, all of it written one way. */
 export function writeDoc(doc: Node): string {
+  const found = new Map<string, { href: string; title: string }>();
+  doc.descendants((n) => {
+    const d = n.type === nodes.definition ? definition(n.textContent) : null;
+    if (d && !found.has(d.label)) found.set(d.label, d);
+    return !n.isTextblock;
+  });
+  targets = found;
   return blockLines(doc).join('\n');
 }
 
 const isList = (n: Node): boolean => n.type === nodes.bullet_list || n.type === nodes.ordered_list;
 /** An empty line on the page is only room to write in. */
-const isRoom = (n: Node): boolean => n.type === nodes.paragraph && !n.textContent.trim() && !n.content.content.some((k) => k.type === nodes.picture);
+const isRoom = (n: Node): boolean => (n.type === nodes.paragraph || n.type === nodes.definition) && !n.textContent.trim() && !n.content.content.some((k) => k.type === nodes.picture);
 
 function blockLines(parent: Node, skip = 0): string[] {
   const out: string[] = [];
@@ -98,7 +121,9 @@ function blockLines(parent: Node, skip = 0): string[] {
     if (i < skip || isRoom(n)) return;
     // Two lists of a kind with nothing between them read as one.
     const goesOn = last && isList(n) && last.type === n.type && last.attrs.mark === n.attrs.mark;
-    if (last && !goesOn) out.push('');
+    // Definitions are kept together, as people write them.
+    const isNext = last?.type === nodes.definition && n.type === nodes.definition;
+    if (last && !goesOn && !isNext) out.push('');
     if (!goesOn) [number, mark] = [(n.attrs.start as number) ?? 1, n.attrs.mark as string];
     out.push(...(isList(n) ? listLines(n, number, mark) : write(n)));
     if (isList(n)) number += n.childCount;
@@ -114,6 +139,10 @@ function write(n: Node): string[] {
       return [`${'#'.repeat(n.attrs.level as number)} ${inlineText(n.content.content, { guard: (l) => l.replace(/(^|\s)(#+)$/, '$1\\$2') })}`];
     case nodes.paragraph:
       return textLines(n);
+    case nodes.definition: {
+      const text = n.textContent.trim();
+      return definition(text)?.end === text.length ? [text] : textLines(n);
+    }
     case nodes.blockquote: {
       const inside = blockLines(n);
       return (inside.length ? inside : ['']).map((l) => (l ? `> ${l}` : '>'));
@@ -179,13 +208,24 @@ const cellText = (cell: Node): string => inlineText(cell.content.content, { cell
 function textLines(p: Node, startsOther: (line: string) => boolean = startsBlock): string[] {
   const parts: Node[][] = [[]];
   p.forEach((n) => (n.type === nodes.hard_break ? parts.push([]) : parts.at(-1)!.push(n)));
-  const out: string[] = [];
-  for (const part of parts) {
-    const above = out.at(-1);
-    const isOther = (l: string) => (above === undefined ? startsOther(l) : startsBlock(l) || !!columns(above, l) || isUnderline(l));
-    const l = inlineText(part, { guard: (l) => (isOther(l) ? asText(l) : l) });
-    if (l) out.push(l);
-  }
+  const write = (strict: boolean, marked = true): string[] => {
+    const out: string[] = [];
+    for (const part of marked ? parts : parts.map((ns) => ns.map((n) => n.mark([])))) {
+      const above = out.at(-1);
+      const isOther = (l: string) => (above === undefined ? startsOther(l) || !!definition(l) : startsBlock(l) || !!columns(above, l) || isUnderline(l));
+      const l = inlineText(part, { guard: (l) => (isOther(l) ? asText(l) : l), strict });
+      if (l) out.push(l);
+    }
+    // One can start on a line and go on on the next.
+    if (out.length > 1 && definition(out.join('\n'))) out[0] = asText(out[0]!);
+    return out;
+  };
+  // Each line reads right on its own; together, a mark on one could go with a mark on another.
+  const together = (ls: string[]) => {
+    const alone = ls.flatMap((l, i) => [...(i ? [nodes.hard_break.create()] : []), ...line(readInline(l, targets))]);
+    return JSON.stringify(reading(lines(readInline(ls.join('\n'), targets)))) === JSON.stringify(reading(alone));
+  };
+  const out = [false, true].map((strict) => write(strict)).find((ls) => ls.length < 2 || together(ls)) ?? write(true, false);
   return out.length ? out : [''];
 }
 
@@ -197,20 +237,21 @@ const WAYS = [true, false].flatMap((bare) => [false, true].flatMap((esc) => (['*
 type Way = (typeof WAYS)[number];
 
 /** A line of text and pictures as Markdown: the plainest that reads back as the same. */
-function inlineText(content: readonly Node[], { cell = false, guard = (s) => s }: { cell?: boolean; guard?: (s: string) => string } = {}): string {
+function inlineText(content: readonly Node[], { cell = false, guard = (s) => s, strict = false }: { cell?: boolean; guard?: (s: string) => string; strict?: boolean } = {}): string {
   const all = settle(trim(Fragment.from(content as Node[])));
   if (!all.length) return '';
   // A bar in a cell is written \|, which cells() takes off before anything else.
   const put = (s: string) => guard(cell ? s.replace(/\|/g, '\\|') : s);
   const outCell = (s: string) => (cell ? s.replace(/\\\|/g, '|') : s);
-  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:]|\.[a-z]/i.test(n.text!))) return put(all.map((n) => n.text).join(''));
+  if (all.every((n) => n.isText && !n.marks.length && !/[\\`*_~[\]:<&@]|\.[a-z]/i.test(n.text!))) return put(all.map((n) => n.text).join(''));
   // Markdown can't say every mix of marks, like italics for half a word: what it can't goes, and the words stay.
   for (const gone of [[], ['em'], ['em', 'strike', 'strong'], ['em', 'strike', 'strong', 'code', 'link']]) {
     const list = gone.length ? settle(join(all.map((n) => n.mark(n.marks.filter((m) => !gone.includes(m.type.name)))))) : all;
     const want = reading(list);
     for (const way of WAYS) {
+      if (strict && !way.esc) continue;
       const s = put(inlineIn(list, way));
-      if (reads(want, line(readInline(outCell(s))))) return s;
+      if (reads(want, line(readInline(outCell(s), targets)))) return s;
     }
   }
   return put(inlineIn(join(all.map((n) => n.mark([]))), { bare: false, esc: true, em: '*' }));
@@ -245,7 +286,7 @@ function join(list: readonly Node[]): Node[] {
 
 /** Each letter and picture with its marks, to compare. Marks on a space don't show, so they don't count. */
 function reading(list: readonly Node[]): { text: string; on: string }[] {
-  const names = (n: Node, all: boolean) => n.marks.filter((m) => all || m.type === marks.link || m.type === marks.code).map((m) => m.type.name + (m.attrs.href ?? '')).join();
+  const names = (n: Node, all: boolean) => n.marks.filter((m) => all || m.type === marks.link || m.type === marks.code).map((m) => m.type.name + (m.type === marks.link ? JSON.stringify(m.attrs) : '')).join();
   const out: { text: string; on: string }[] = [];
   const add = (text: string, on: string) => {
     const last = out.at(-1);
@@ -253,7 +294,8 @@ function reading(list: readonly Node[]): { text: string; on: string }[] {
     else out.push({ text, on });
   };
   for (const n of list) {
-    if (!n.isText) add(`\u0000${n.attrs.file as string}/${n.attrs.alt as string}\u0000`, names(n, true));
+    if (n.type === nodes.hard_break) add('\n', '');
+    else if (!n.isText) add(`\u0000${n.attrs.file as string}/${n.attrs.alt as string}\u0000`, names(n, true));
     else for (const [part] of n.text!.matchAll(/\s+|\S+/g)) add(part, names(n, !!part.trim()));
   }
   return out;
@@ -274,12 +316,12 @@ function inlineIn(list: readonly Node[], way: Way): string {
   const close = (to: number) => {
     while (open.length > to) {
       const m = open.pop()!;
-      out += m.type === marks.link ? `](${m.attrs.href as string})` : sign[m.type.name];
+      out += m.type === marks.link ? `](${addressIn(m)})` : sign[m.type.name];
     }
   };
   list.forEach((n, i) => {
     const text = n.isText ? n.text! : '';
-    const bare = way.bare && n.marks.some((m) => m.type === marks.link && m.attrs.href === bareLink(text)) && !sameLink(list[i - 1], n) && !sameLink(list[i + 1], n);
+    const bare = way.bare && n.marks.some((m) => m.type === marks.link && m.attrs.href === bareLink(text) && !m.attrs.title && !m.attrs.picture) && !sameLink(list[i - 1], n) && !sameLink(list[i + 1], n);
     const on = n.marks.filter((m) => m.type !== marks.code && !(bare && m.type === marks.link));
     let keep = 0;
     while (keep < open.length && open[keep]!.isInSet(on)) keep++;
@@ -292,7 +334,7 @@ function inlineIn(list: readonly Node[], way: Way): string {
       return m === link ? Infinity : k;
     };
     for (const m of on.filter((m) => !m.isInSet(open)).sort((a, b) => (end(a) === end(b) ? 0 : end(b) - end(a)))) {
-      out += m.type === marks.link ? '[' : sign[m.type.name];
+      out += m.type === marks.link ? (m.attrs.picture ? '![' : '[') : sign[m.type.name];
       open.push(m);
     }
     out += !n.isText ? pictureIn(n) : marks.code.isInSet(n.marks) ? codeText(text) : escaped(text, way.esc && !bare);
@@ -306,21 +348,32 @@ const sameLink = (a: Node | undefined, b: Node): boolean => {
   return !!a && !!m && m.isInSet(a.marks);
 };
 
+/** What's in a link's brackets: where it goes, and its title. */
+function addressIn(m: Mark): string {
+  const { href, title } = m.attrs as { href: string; title: string };
+  let to = href.replace(/\\/g, '\\\\').replace(/&(?=#?\w+;)/g, '\\&');
+  // Brackets in it have to be in pairs, and not many deep.
+  if (!/^(?:[^()]|\([^()]*\))*$/.test(to)) to = `<${to}>`;
+  return title ? `${to} "${title.replace(/["\\]|&(?=#?\w+;)/g, '\\$&')}"` : to;
+}
+
 function escaped(text: string, all: boolean): string {
   if (!all) return text;
-  // A ! right before a link would make it a picture.
-  const out = text.replace(/[\\`*_~[\]]|!$/g, '\\$&').replace(/(https?):(?=\/\/)/g, '$1\\:');
-  return out.replace(/(^|[\s(])([^\s(]+)/g, (all, before: string, word: string) => (bareLink(word) || /^\S+\.\S/.test(word) && readInline(word)[0]?.kind === 'link' ? before + word.replace('.', '\\.') : all));
+  // A ! right before a link would make it a picture, a < could start a tag, and an & could be &copy;.
+  const out = text.replace(/[\\`*_~[\]]|!$|<(?=[a-z/!?])|&(?=#?\w+;)/gi, '\\$&');
+  // An address that isn't a link.
+  return out.replace(/(^|[\s(])([^\s(]+)/g, (as, before: string, word: string) => (readInline(word)[0]?.kind === 'link' ? before + word.replace(/:(?=\/\/)|[.@]/, '\\$&') : as));
 }
 
 function codeText(text: string): string {
   const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
-  if (!longest) return `\`${text}\``;
+  // A space at both ends would be taken for one that isn't its own.
+  if (!longest) return /^ .*[^ ].* $/.test(text) ? `\` ${text} \`` : `\`${text}\``;
   const run = '`'.repeat(longest + 1);
   return `${run} ${text} ${run}`;
 }
 
-const pictureIn = (n: Node): string => `![${(n.attrs.alt as string).replace(/\n/g, ' ').replace(/[\\`[\]]/g, '\\$&')}](slate-file:${n.attrs.file as string})`;
+const pictureIn = (n: Node): string => `![${(n.attrs.alt as string).replace(/\n/g, ' ').replace(/[\\`*_~<&[\]]/g, '\\$&')}](slate-file:${n.attrs.file as string})`;
 
 // ---- Keeping his own way of writing it
 
