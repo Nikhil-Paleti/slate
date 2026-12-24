@@ -16,8 +16,5 @@ export function quoted(t: Pick<Task, 'title'>): string {
   return `“${title.length > SHORT ? `${title.slice(0, SHORT - 1).trimEnd()}…` : title}”`;
 }
 
-/** A parent line without the parent's id: what a screen reader says. */
-export const PARENT_WORDS = { name: (_: string, title: string) => `Subtask of ${title}` };
-
 /** A line that says it all in its title, like "Blocked by Buy new hinges". */
 export const PLAIN_WORDS = { name: (_: string, title: string) => title };
