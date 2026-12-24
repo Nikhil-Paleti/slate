@@ -57,3 +57,26 @@
   padding: 0;
   background: none;
 }
+
+/* Code by its language (lib/color-code.ts). */
+.mica-prose .code-keyword {
+  color: var(--mica-primary);
+}
+.mica-prose .code-type {
+  color: var(--mica-tertiary);
+}
+.mica-prose .code-name {
+  color: var(--mica-label-purple-text);
+}
+.mica-prose .code-string {
+  color: var(--mica-label-green-text);
+}
+.mica-prose .code-number {
+  color: var(--mica-label-amber-text);
+}
+.mica-prose .code-comment {
+  color: var(--mica-on-surface-variant);
+}
+.mica-prose .code-removed {
+  color: var(--mica-label-red-text);
+}
