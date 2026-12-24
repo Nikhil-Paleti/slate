@@ -105,10 +105,13 @@
     padding-left: var(--mica-space-4);
   }
 
+  /* The logo stands in the column of the icons below. */
   .brand {
     display: flex;
     align-items: center;
     gap: var(--mica-space-2);
+    height: var(--mica-space-12);
+    padding: 0 var(--mica-space-4);
     font: var(--mica-type-title-medium);
     letter-spacing: var(--mica-tracking-title-medium);
   }
