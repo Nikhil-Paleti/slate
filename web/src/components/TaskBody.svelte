@@ -1,6 +1,6 @@
 <script lang="ts">
   // A task or note itself: its title and description, its properties, and
-  // what hangs off it (checklist, links, time, subtasks, history). In the
+  // what hangs off it (checklist, relations, time, subtasks, history). In the
   // side bar it is one column. As a page the text has a column of its own
   // and the rest sits in a pane beside it, or under it where there's no
   // room. The title and description come first either way.
@@ -13,8 +13,9 @@
   import type { AgentChanges } from '../lib/api';
   import { addedSpaces, removeSpace, topicSpaces } from '../lib/space-items';
   import type { Screen } from '../lib/screen.svelte';
-  import { PARENT_WORDS, titleOf } from '../lib/names';
+  import { PARENT_WORDS, PLAIN_WORDS, titleOf } from '../lib/names';
   import { planSpan } from '../lib/plan';
+  import { blockedText } from '../lib/relations';
   import { changeStatus, planning } from '../lib/planning.svelte';
   import { isNote, TASK_STATUSES, type Space, type Task, type TaskStatus } from '../lib/types';
   import {
@@ -27,7 +28,7 @@
     today,
   } from '../lib/view';
   import Checklist from './Checklist.svelte';
-  import Links from './Links.svelte';
+  import Relations from './Relations.svelte';
   import EstimateField from './EstimateField.svelte';
   import PageText from './PageText.svelte';
   import PlanBox from './PlanBox.svelte';
@@ -58,6 +59,8 @@
   const parent = $derived(task.parent_id ? replica.tasks.get(task.parent_id) : undefined);
   const children = $derived(screen.childrenOf(task));
   const progress = $derived(screen.progressOf(task));
+  /** What's in its way, named under its title. */
+  const blockers = $derived(screen.blockersOf(task));
   /** The server's list of what agents changed here, once it has come. */
   let agentList = $state.raw<{ task: string; list: AgentChanges } | null>(null);
   const offline = $derived(screen.session.sync.connection === 'offline');
@@ -269,6 +272,10 @@
     {/if}
   </div>
 
+  {#if blockers.length}
+    <ParentLine tag="" labels={PLAIN_WORDS} title={blockedText(blockers)!} maxWidth={480} onclick={() => (ui.open = blockers[0]!.id)} />
+  {/if}
+
   {#if phone && fresh?.kind !== 'habit'}
     <div class="quick">
       {@render statusPick('q-status')}
@@ -453,10 +460,8 @@
   {/if}
 {/snippet}
 
-<!-- Its links and the time on it. -->
+<!-- The time on it. -->
 {#snippet spent()}
-  <Links {screen} {task} />
-
   {#if !note}
     <TimeTracker {screen} {task} />
   {/if}
@@ -533,7 +538,10 @@
     <div {@attach fresh ? undefined : (el) => el.setAttribute('autofocus', '')} class="text" role="group" aria-label={titleOf(task)} tabindex="-1">
       <div class="column">
         {@render words()}
-        {#if fresh?.kind !== 'habit'}<Checklist {screen} {task} />{/if}
+        {#if fresh?.kind !== 'habit'}
+          <Checklist {screen} {task} />
+          <Relations {screen} {task} />
+        {/if}
         {@render subtasks()}
       </div>
     </div>
@@ -558,6 +566,7 @@
     {@render words()}
     {@render details()}
     <Checklist {screen} {task} />
+    <Relations {screen} {task} />
     {@render spent()}
     {@render subtasks()}
     {@render history()}
