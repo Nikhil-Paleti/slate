@@ -4,25 +4,23 @@ use common::Server;
 use serde_json::json;
 
 #[test]
-fn shows_an_task_with_its_subtasks() {
+fn shows_a_task() {
     let s = Server::new();
     s.task(json!({"id": "a", "title": "Ship v1", "description": "Notes here", "priority": 2}));
-    s.task(json!({"id": "a1", "title": "Write tests", "parent_id": "a"}));
+    s.task(json!({"id": "a1", "title": "Write tests", "status": "todo"}));
+    s.slate(&["link", "task-001", "related", "task-002"]).ok();
 
     let out = s.slate(&["show", "task-001"]).ok();
     assert_eq!(
         out,
         format!(
             "task-001  Ship v1\n{}/t/task-001\n○ Todo · High · do on Jan 2 2030 · est 30m\n\n\
-             Notes here\n\nSubtasks 0/1\n  task-002  ◌ Backlog  ·  Write tests\n",
+             Notes here\n\nLinks\n  related to  task-002  ○ Todo  Write tests\n",
             s.url
         )
     );
-    let out = s.slate(&["show", "task-002"]).ok();
-    assert!(out.contains("Subtask of task-001 Ship v1"), "{out}");
-
     let json = s.slate(&["show", "task-001", "--json"]).json();
-    assert_eq!(json["children"][0]["short_id"], "task-002");
+    assert_eq!(json["links"][0]["task"]["short_id"], "task-002");
 
     let run = s.slate(&["show", "task-009"]);
     assert_eq!(run.code(), 1);

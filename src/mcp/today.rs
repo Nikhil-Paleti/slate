@@ -193,11 +193,6 @@ mod tests {
             args["title"] = json!(title);
             tool(&app, "create_task", args).await;
         }
-        let parent = tool(&app, "list_tasks", json!({"query": "three"})).await;
-        let parent = tool(&app, "get_task", json!({"id": parent["tasks"][0]["id"]})).await;
-        let part = json!({"title": "Part of three", "parent_id": parent["uid"],
-                          "do_on": on(0), "estimate": 20});
-        app.post("/api/v2/tasks", part).await;
         tool(
             &app,
             "create_task",
@@ -208,18 +203,12 @@ mod tests {
         let out = tool(&app, "today", json!({})).await;
         assert_eq!(out["date"], on(0));
         assert_eq!(titles(&out, "late"), ["Slipped"]);
-        assert_eq!(
-            titles(&out, "planned"),
-            ["At three", "Any time", "Part of three"]
-        );
+        assert_eq!(titles(&out, "planned"), ["At three", "Any time"]);
         // Groceries was due long ago and never planned.
         assert_eq!(titles(&out, "due"), ["Buy groceries", "Due but later"]);
         assert_eq!(titles(&out, "in_progress"), ["Under way"]);
         assert_eq!(titles(&out, "up_next"), ["Fix login bug"]);
-        assert_eq!(
-            out["minutes_planned"], 105,
-            "a subtask is part of its parent"
-        );
+        assert_eq!(out["minutes_planned"], 105);
 
         assert_eq!(out["needs_plan"], 2, "the two from before plans");
 

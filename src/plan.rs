@@ -213,9 +213,8 @@ mod tests {
         let plan = json!({"id": "a", "title": "x", "estimate": 30, "do_on": "2026-12-24"});
         let (_, out) = send(&app, None, plan).await;
         assert_eq!(out["status"], "todo");
-        // What needs none: a subtask, a note, and work that's over.
+        // What needs none: a note, and work that's over.
         for body in [
-            json!({"title": "x", "parent_id": "a", "status": "todo"}),
             json!({"title": "x", "status": null}),
             json!({"title": "x", "status": "done"}),
         ] {

@@ -494,7 +494,7 @@ mod tests {
         assert_eq!((dry.checkins, dry.checkitems, dry.timeentries), (1, 1, 1));
         assert_eq!(
             (dry.links, dry.canvases, dry.placements, dry.frames),
-            (1, 1, 2, 1)
+            (2, 1, 2, 1)
         );
         assert_eq!(dry.spaceitems, 3, "with the other task's place in it");
         assert!(dry.changes > 0);

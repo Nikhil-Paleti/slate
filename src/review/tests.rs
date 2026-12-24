@@ -357,22 +357,19 @@ async fn sets_time_beside_estimates() {
     let mut w = Week::new().await;
     let sunday = at(3, 12);
     w.task("roof", sunday, json!({"estimate": 60})).await;
-    w.task("step", sunday, json!({"estimate": 15, "parent_id": "roof"}))
-        .await;
     w.task("spot-on", sunday, json!({"estimate": 30})).await;
     w.task("guessless", sunday, json!({})).await;
     w.task("untimed", sunday, json!({"estimate": 30})).await;
-    w.spend("roof", at(4, 10), 60).await;
-    w.spend("step", at(4, 12), 40).await;
+    w.spend("roof", at(4, 10), 100).await;
     w.spend("spot-on", at(4, 14), 30).await;
     w.spend("guessless", at(4, 16), 30).await;
-    for id in ["step", "roof", "spot-on", "guessless", "untimed"] {
+    for id in ["roof", "spot-on", "guessless", "untimed"] {
         w.set(id, at(5, 20), json!({"status": "done"})).await;
     }
     let r = w.the_week().await;
     let e = &r["estimates"];
     assert_eq!((&e["tasks"], &e["estimate"]), (&json!(2), &json!(90)));
-    assert_eq!(e["time_ms"], 130 * 60_000, "a subtask's time counts once");
+    assert_eq!(e["time_ms"], 130 * 60_000);
     assert_eq!(titles(&e["furthest_off"]), ["roof"]);
     assert_eq!(e["furthest_off"][0]["time_ms"], 100 * 60_000);
     assert_eq!(r["done_untimed"], 1);

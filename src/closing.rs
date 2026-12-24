@@ -327,18 +327,9 @@ mod tests {
         assert_eq!(t["reopened"], json!(["Home"]));
         assert_eq!(states(&app).await, ["active", "active"]);
 
-        // A subtask counts, but not under an archived parent.
+        // One an old app puts under a task goes in that one's topic.
         patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
         let t = add(&app, json!({"parent_id": "roof"})).await;
         assert_eq!(t["reopened"], json!(["Shed"]));
-        patch(&app, "/api/v2/topics/shed", json!({"closed": true})).await;
-        patch(
-            &app,
-            "/api/v2/tasks/roof",
-            json!({"archived_at": 1_800_000_000_000_i64}),
-        )
-        .await;
-        let t = add(&app, json!({"parent_id": "roof"})).await;
-        assert!(t.get("reopened").is_none(), "{t}");
     }
 }
