@@ -164,7 +164,7 @@ export class Screen {
   filterKinds(view: View): FilterKind[] {
     const kinds: FilterKind[] = ['status', 'priority', 'day', 'due', 'label'];
     if (this.topic || view === 'canvas') return kinds;
-    return [...kinds, this.space ? 'topic' : 'space'];
+    return this.space ? [...kinds, 'topic'] : [...kinds, 'space', 'repeats'];
   }
 
   /** What a filter offers in a view of the page showing, with how much each value would show. */

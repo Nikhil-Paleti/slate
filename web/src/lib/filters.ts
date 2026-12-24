@@ -1,16 +1,17 @@
 // What a list can be narrowed to: some statuses, priorities, days, due dates,
-// labels, and spaces (on the Inbox) or topics (on a space's page). Values of
+// labels, and spaces and repeats (on the Inbox) or topics (on a space's page). Values of
 // one kind add up, "Urgent or High"; kinds narrow each other, "and due
 // today". Plain functions, so every page filters the same way.
 
 import { inNothing, taskSpaces, type SpaceRows } from './space-items';
 import { needsPlan, planSpan, type Span } from './plan';
+import { isRepeating } from './repeat';
 import { isNote, type Label, type Topic, type Task } from './types';
 import { NONE, PRIORITY_NAMES, PRIORITY_ORDER, STATUS_NAMES, STATUS_ORDER, daysBetween, isClosed, today } from './view';
 
 export { NONE };
 
-export const FILTER_KINDS = ['status', 'priority', 'day', 'due', 'label', 'space', 'topic'] as const;
+export const FILTER_KINDS = ['status', 'priority', 'day', 'due', 'label', 'space', 'topic', 'repeats'] as const;
 export type FilterKind = (typeof FILTER_KINDS)[number];
 
 /** The values picked of each kind. A kind left out, or with none, lets everything through. */
@@ -20,6 +21,9 @@ export type Filters = Partial<Record<FilterKind, readonly string[]>>;
 export const DAY_NAMES = { late: 'Late', today: 'Today', week: 'Next 7 days', unplanned: 'Needs a plan' } as const;
 export const DUE_NAMES = { late: 'Overdue', today: 'Today', week: 'Next 7 days', none: 'No date' } as const;
 
+/** Every repeat there is, or those of one length. */
+export const REPEAT_NAMES = { any: 'All repeating', week: 'Weekly', month: 'Monthly', year: 'Yearly' } as const;
+
 export const FILTER_NAMES: Record<FilterKind, string> = {
   status: 'Status',
   priority: 'Priority',
@@ -28,6 +32,7 @@ export const FILTER_NAMES: Record<FilterKind, string> = {
   label: 'Label',
   space: 'Space',
   topic: 'Topic',
+  repeats: 'Repeating',
 };
 
 /** Days ahead in "Next 7 days", today included. */
@@ -40,7 +45,7 @@ export interface FilterRows extends SpaceRows {
 }
 
 /** What only work to do has. A note has none of them, so one of these filters leaves it out, but for "No status". */
-const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'day', 'due'];
+const TASK_KINDS: readonly FilterKind[] = ['status', 'priority', 'day', 'due', 'repeats'];
 
 /** Whether a task has this value of a kind. */
 function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date): boolean {
@@ -65,6 +70,8 @@ function has(t: Task, kind: FilterKind, value: string, r: FilterRows, now: Date)
       return value === NONE ? inNothing(t, r) : taskSpaces(t, r).some((a) => a.id === value);
     case 'topic':
       return value === NONE ? !isLive(topicOf(t, r)) : t.topic_id === value;
+    case 'repeats':
+      return isRepeating(t) && (value === 'any' || t.repeats.every === value);
   }
 }
 
@@ -115,7 +122,8 @@ export interface FilterOption {
 /**
  * What a kind offers over these tasks. Statuses, priorities and dates are
  * always all there, so they keep their places. Labels, spaces and topics are
- * the ones in use here, and any picked one, so it can be taken out.
+ * the ones in use here, and any picked one, so it can be taken out. Repeats
+ * are there once something here does.
  */
 export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters: Filters, r: FilterRows, now: Date): FilterOption[] {
   const picked = filters[kind] ?? [];
@@ -147,6 +155,8 @@ export function filterOptions(kind: FilterKind, tasks: readonly Task[], filters:
       return named(r.spaces, tasks.flatMap((t) => taskSpaces(t, r).filter((a) => a.state !== 'archived').map((a) => a.id)), 'No space');
     case 'topic':
       return named(r.topics, tasks.flatMap((t) => t.topic_id ?? []), 'No topic');
+    case 'repeats':
+      return picked.length || tasks.some(isRepeating) ? Object.entries(REPEAT_NAMES).map(([value, name]) => option(value, name)) : [];
   }
 }
 
