@@ -1,6 +1,7 @@
 //! `/api/v2/settings`: his settings for planning a day, one row for all his
 //! devices. Every field is null until he sets it, or false for a switch;
-//! slate has no defaults.
+//! slate has no defaults. `open_in` is still taken, from older apps, and
+//! not shown: a task or note always opens as a full page.
 
 use axum::extract::State;
 use axum::routing::get;
@@ -29,7 +30,6 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
                     "evening_at": r.get::<_, Option<String>>("evening_at")?,
                     "week_start": r.get::<_, Option<i64>>("week_start")?,
                     "archive_after_days": r.get::<_, Option<i64>>("archive_after_days")?,
-                    "open_in": r.get::<_, Option<String>>("open_in")?,
                     "topic_view": r.get::<_, Option<String>>("topic_view")?,
                     "space_view": r.get::<_, Option<String>>("space_view")?,
                     "theme_color": r.get::<_, Option<String>>("theme_color")?,
@@ -42,7 +42,7 @@ pub fn read(c: &Connection) -> rusqlite::Result<Value> {
     Ok(row.unwrap_or_else(|| {
         json!({
             "evening_at": null, "week_start": null, "archive_after_days": null,
-            "open_in": null, "topic_view": null, "space_view": null, "theme_color": null,
+            "topic_view": null, "space_view": null, "theme_color": null,
             "file_max_mb": null, "remove_files_after_days": null,
         })
     }))
@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             s,
-            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "open_in": null, "topic_view": null, "space_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null})
+            json!({"evening_at": null, "week_start": null, "archive_after_days": null, "topic_view": null, "space_view": null, "theme_color": null, "file_max_mb": null, "remove_files_after_days": null})
         );
 
         let (status, s) = app
@@ -173,22 +173,17 @@ mod tests {
             .await;
         assert_eq!(s["archive_after_days"], json!(null));
 
-        let (_, s) = app
+        // An older app or command still sets open_in, which nothing reads
+        // now: a task always opens as a full page.
+        let (status, s) = app
             .request(
                 Method::PATCH,
                 "/api/v2/settings",
                 Some(json!({"open_in": "side"})),
             )
             .await;
-        assert_eq!(s["open_in"], "side");
-        let (status, _) = app
-            .request(
-                Method::PATCH,
-                "/api/v2/settings",
-                Some(json!({"open_in": "popup"})),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, StatusCode::OK);
+        assert!(s.get("open_in").is_none(), "{s}");
 
         let views = json!({"topic_view": "list", "space_view": "tasks"});
         let (_, s) = app
@@ -198,7 +193,7 @@ mod tests {
             (&s["topic_view"], &s["space_view"]),
             (&json!("list"), &json!("tasks"))
         );
-        assert_eq!(s["open_in"], "side", "the rest stay");
+        assert_eq!(s["archive_after_days"], json!(null), "the rest stay");
 
         let theme = json!({"theme_color": "green"});
         let (_, s) = app

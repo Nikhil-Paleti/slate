@@ -59,7 +59,7 @@ setting.archive_after_days | update_settings.archive_after_days
 setting.deleted | - settings are never deleted
 setting.evening_at | update_settings.evening_at
 setting.file_max_mb | update_settings.file_max_mb
-setting.open_in | update_settings.open_in
+setting.open_in | - nothing reads it: a task or note always opens as a full page
 setting.remove_files_after_days | update_settings.remove_files_after_days
 setting.space_view | update_settings.space_view
 setting.theme_color | update_settings.theme_color

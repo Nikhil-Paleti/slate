@@ -78,7 +78,7 @@ setting.space_view | settings --space-view
 setting.file_max_mb | settings --file-max-mb
 setting.remove_files_after_days | settings --remove-files-after
 setting.evening_at | settings --evening
-setting.open_in | settings --open-in
+setting.open_in | - nothing reads it: a task or note always opens as a full page
 setting.theme_color | settings --theme
 setting.topic_view | settings --topic-view
 setting.week_start | settings --week-start
