@@ -487,25 +487,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_task_shows_description_parent_and_children() {
+    async fn get_task_shows_the_whole_task() {
         let app = TestApp::new().await;
         seed(&app).await;
         app.post(
             "/api/v2/tasks",
-            json!({"id": "a1", "title": "Reproduce it", "parent_id": "a",
-                   "description": "Steps"}),
+            json!({"id": "a1", "title": "Reproduce it", "description": "Steps"}),
         )
         .await;
         let a = tool(&app, "get_task", json!({"id": "00000001"})).await;
         assert_eq!(a["id"], "00000001");
         assert_eq!(a["uid"], "a");
         assert_eq!(a["description"], "");
-        assert_eq!(a["children"][0]["id"], "00000004");
-        assert_eq!(a["subtasks"]["total"], 1);
-        let child = tool(&app, "get_task", json!({"id": "00000004"})).await;
-        assert_eq!(child["parent"], "00000001");
-        assert_eq!(child["description"], "Steps");
-        assert_eq!(ids(&app, json!({"parent": "00000001"})).await, ["00000004"]);
+        let new = tool(&app, "get_task", json!({"id": "00000004"})).await;
+        assert_eq!(new["description"], "Steps");
         let msg = tool_error(&app, "get_task", json!({"id": "WRK-99"})).await;
         assert!(msg.contains("no task"), "{msg}");
     }

@@ -35,6 +35,7 @@ pub mod search;
 pub mod space_items;
 pub mod space_moves;
 pub mod spaces;
+mod subtask_move;
 pub mod sync;
 pub mod task_home;
 #[cfg(test)]

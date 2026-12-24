@@ -585,57 +585,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn subtasks_follow_their_parent_and_go_on_under_it() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        task(
-            &app,
-            json!({"id": "a1", "title": "Repro on Safari", "topic_id": "launch", "parent_id": "a"}),
-        )
-        .await;
-        task(&app, json!({"id": "a2", "title": "Patch the cookie", "topic_id": "launch", "parent_id": "a"})).await;
-        let out = tool(&app, "get_canvas", json!({"topic": "Launch"})).await;
-        let keys: Vec<&str> = out["cards"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["task"].as_str().unwrap())
-            .collect();
-        assert_eq!(keys, ["00000001", "00000004", "00000005", "00000002"]);
-        assert_eq!(out["cards"][0]["subtasks"], "0/2");
-        assert_eq!(out["cards"][1]["parent"], "00000001");
-
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000001", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000004", "topic": "Launch"}),
-        )
-        .await;
-        tool(
-            &app,
-            "place_on_canvas",
-            json!({"task": "00000005", "topic": "Launch"}),
-        )
-        .await;
-        let r = rects(&app).await;
-        let row = |id: &str| -> Vec<i64> { r[id].split(',').map(|n| n.parse().unwrap()).collect() };
-        let (parent, first, second) = (row("a"), row("a1"), row("a2"));
-        assert_eq!(first[0], parent[0], "under it: {r:?}");
-        assert!(first[1] > parent[1], "{r:?}");
-        assert_eq!(second[0], parent[0], "{r:?}");
-        assert!(
-            second[1] > first[1],
-            "the next one goes further down: {r:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn archived_work_is_off_the_canvas_until_it_is_back() {
         let app = TestApp::new().await;
         seed(&app).await;

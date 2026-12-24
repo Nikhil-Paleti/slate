@@ -208,26 +208,4 @@ mod tests {
             assert!(msg.contains(want), "{want}: {msg}");
         }
     }
-
-    #[tokio::test]
-    async fn subtasks_move_among_their_siblings() {
-        let app = TestApp::new().await;
-        seed(&app).await;
-        for title in ["Milk", "Eggs"] {
-            let parent = tool(&app, "get_task", json!({"id": "00000003"})).await;
-            let new = json!({"title": title, "parent_id": parent["uid"]});
-            app.post("/api/v2/tasks", new).await;
-        }
-        let out = json!({"id": "00000005", "before": "00000004"});
-        tool(&app, "update_task", out).await;
-        let parent = tool(&app, "get_task", json!({"id": "00000003"})).await;
-        assert_eq!(parent["children"][0]["id"], "00000005", "{parent}");
-        let msg = tool_error(
-            &app,
-            "update_task",
-            json!({"id": "00000005", "after": "00000003"}),
-        )
-        .await;
-        assert!(msg.contains("aren't in the same list"), "{msg}");
-    }
 }

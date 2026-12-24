@@ -543,7 +543,7 @@ mod tests {
             ("task", "a", json!({"title": "Fix login bug", "priority": 1, "labels": ["bug"], "topic_id": "launch", "position": "b"})),
             ("task", "b", json!({"title": "Write launch post", "status": "in_progress", "priority": 3, "due": "2026-12-10", "topic_id": "launch", "position": "a", "estimate": 90, "do_on": "2026-12-09"})),
             ("task", "c", json!({"title": "Buy groceries", "space_id": "p", "due": "2026-12-07", "do_on": "2026-12-12"})),
-            ("task", "a1", json!({"title": "Reproduce login bug", "parent_id": "a", "space_id": "w", "status": "done"})),
+            ("task", "a1", json!({"title": "Reproduce login bug", "space_id": "w", "status": "done"})),
             ("task", "gone", json!({"title": "Old", "deleted": true})),
         ])
         .await;
@@ -604,16 +604,16 @@ mod tests {
             (json!(true), at.clone())
         );
 
-        // A topic takes its tasks, their subtasks and its notes with it.
+        // A topic takes its tasks and its notes with it.
         seed(&app, &[("topic", "launch", json!({"archived_at": at}))]).await;
-        assert_eq!(ids(&app, "").await, Vec::<String>::new());
+        assert_eq!(ids(&app, "").await, ["a1"]);
         assert_eq!(
             ids(&app, "?archived=only&notes=include").await,
-            ["a", "b", "c", "a1", "r", "n"]
+            ["a", "b", "c", "r", "n"]
         );
-        let (_, a1) = app.get("/api/v2/tasks/a1").await;
+        let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(
-            (a1["archived"].clone(), a1["archived_at"].clone()),
+            (a["archived"].clone(), a["archived_at"].clone()),
             (json!(true), Value::Null)
         );
         let (_, p) = app.get("/api/v2/topics?archived=only").await;
@@ -625,10 +625,6 @@ mod tests {
         // archived on its own.
         seed(&app, &[("topic", "launch", json!({"archived_at": null}))]).await;
         assert_eq!(ids(&app, "").await, ["a", "b", "a1"]);
-
-        // A subtask goes with its parent.
-        seed(&app, &[("task", "a", json!({"archived_at": at}))]).await;
-        assert_eq!(ids(&app, "").await, ["b"]);
 
         let (status, _) = app.get("/api/v2/tasks?archived=maybe").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -675,8 +671,7 @@ mod tests {
             "All view, by priority"
         );
         assert_eq!(ids(&app, "?space=p").await, ["c"]);
-        assert_eq!(ids(&app, "?space=w&parent=none").await, ["a", "b"]);
-        assert_eq!(ids(&app, "?parent=a").await, ["a1"]);
+        assert_eq!(ids(&app, "?space=w").await, ["a", "b", "a1"]);
         assert_eq!(ids(&app, "?status=in_progress,done").await, ["b", "a1"]);
         assert_eq!(ids(&app, "?label=bug").await, ["a"]);
         assert_eq!(ids(&app, "?topic=launch&sort=manual").await, ["b", "a"]);
@@ -1022,14 +1017,23 @@ mod tests {
     #[tokio::test]
     async fn write_rules_apply() {
         let app = setup().await;
-        let (status, body) = app
-            .post(
-                "/api/v2/tasks",
-                json!({"title": "Too deep", "parent_id": "a1"}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body["error"]["code"], "subtask_depth");
+        // A command from before still says parent_id, and gets a related task.
+        let new = json!({"title": "Find the cookie", "parent_id": "a", "status": "done"});
+        let (status, body) = app.post("/api/v2/tasks", new).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["parent_id"], Value::Null);
+        assert_eq!(body["topic_id"], "launch");
+        let uri = format!("/api/v2/tasks/{}", body["id"].as_str().unwrap());
+        let link = &app.get(&uri).await.1["links"][0];
+        assert_eq!(
+            (&link["role"], &link["task"]["id"]),
+            (&json!("relates"), &json!("a"))
+        );
+        assert_eq!(
+            ids(&app, "?parent=a").await.len(),
+            1,
+            "and it can list them"
+        );
 
         let (status, body) = app
             .request(
@@ -1111,13 +1115,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn get_by_id_or_short_id_with_children() {
+    async fn get_by_id_or_short_id() {
         let app = setup().await;
         let (_, a) = app.get("/api/v2/tasks/a").await;
         assert_eq!(a["short_id"], "00000001");
         assert_eq!(a["labels"], json!(["bug"]));
-        assert_eq!(a["subtasks"], json!({"total": 1, "done": 1}));
-        assert_eq!(a["children"][0]["id"], "a1");
 
         let (status, by_key) = app.get("/api/v2/tasks/00000001").await;
         assert_eq!(status, StatusCode::OK);
