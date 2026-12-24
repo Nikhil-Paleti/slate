@@ -103,7 +103,8 @@ pub const TOOLS: &[Tool] = &[
         title: "Create a task",
         description: "Creates a task and returns it in full with its new short id. A \
         task needs a title, an estimate (how long it should take, like 45m or 1h30) and do_on \
-        (the day to do it); ask the owner for the last two when you don't know them. Something that \
+        (the day to do it); ask the owner for the last two when you don't know them. One that takes \
+        several days has do_until too, the last of them. Something that \
         isn't to be done yet is a note: status none, which needs neither. A subtask needs neither \
         too: it's part of its parent's plan. Put it in a topic or in spaces when you know where it \
         belongs. Status defaults to todo, priority to none. If an open \
@@ -123,11 +124,11 @@ pub const TOOLS: &[Tool] = &[
         name: "update_task",
         title: "Update a task",
         description: "Changes a task by its short id: title, description, kind (task or note), \
-        status, priority, estimate, due date, do_on (the day to work on it) and do_at (its time \
+        status, priority, estimate, due date, do_on (the day to work on it), do_until (the last day, when it takes several) and do_at (its time \
         that day), topic, spaces (replace with spaces, or add_spaces / remove_spaces), parent, labels (replace with labels, or add_labels / \
         remove_labels; new_labels makes missing ones), and its checklist \
         (checklist_edits, add_checklist), and its place in the owner's order (before or after another task), all in one call. Send only what changes; null clears \
-        estimate, due, do_on, do_at, topic, spaces or parent. Mark work \
+        estimate, due, do_on, do_until, do_at, topic, spaces or parent. Mark work \
         finished with status done, dropped with canceled. A task that moves to todo or in_progress, and a note that gets a status, need an \
         estimate and a do_on day, already there or sent in the same call; an open task that has \
         both keeps both. Status none makes it a note, and keeps them for later. archived true archives it (it leaves lists \

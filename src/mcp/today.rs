@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde_json::{Value, json};
+use slate_core::dates::share;
 
 use super::names::Names;
 use super::read::{Filter, parent_key};
@@ -50,22 +51,31 @@ fn take(open: &mut Vec<Value>, test: impl Fn(&Value) -> bool) -> Vec<Value> {
     taken
 }
 
-/// By day, then by time, what has no time last. What ties keeps its order.
+/// The last day a task is planned for: its only one, for most.
+fn last_day(t: &Value) -> Option<&str> {
+    t["do_until"].as_str().or(t["do_on"].as_str())
+}
+
+/// By time, what has no time last. What ties keeps its order.
 fn timed(mut tasks: Vec<Value>) -> Vec<Value> {
     tasks.sort_by_key(|t| {
-        let text = |k: &str| t[k].as_str().unwrap_or_default().to_owned();
-        (text("do_on"), t["do_at"].is_null(), text("do_at"))
+        let at = t["do_at"].as_str().unwrap_or_default().to_owned();
+        (at.is_empty(), at)
     });
     tasks
 }
 
-/// What tasks add up to in minutes. A subtask's time is part of its
-/// parent's, when that's here too.
+/// What tasks add up to in a day, in minutes: one that takes several days
+/// counts an even share. A subtask's time is part of its parent's, when
+/// that's here too.
 fn minutes<'a>(tasks: impl Iterator<Item = &'a Value> + Clone) -> i64 {
     let here: HashSet<&str> = tasks.clone().filter_map(|t| t["id"].as_str()).collect();
     tasks
         .filter(|t| t["parent_id"].as_str().is_none_or(|p| !here.contains(p)))
-        .filter_map(|t| t["estimate"].as_i64())
+        .filter_map(|t| {
+            let days = (t["do_on"].as_str(), t["do_until"].as_str());
+            Some(share(t["estimate"].as_i64()?, days.0, days.1))
+        })
         .sum()
 }
 
@@ -87,19 +97,26 @@ pub async fn today(ctx: &Ctx<'_>, args: Value) -> ToolResult {
             };
             let unplanned = open.iter().filter(|t| crate::plan::is_missing(t)).count();
             let day = on.to_string();
-            let planned_on = |t: &Value| t["do_on"].as_str().map(str::to_owned);
+            let day = day.as_str();
             // Planned after it's due, or never.
-            let unplanned_by = |t: &Value| planned_on(t).is_none_or(|d| d > day);
+            let unplanned_by = |t: &Value| t["do_on"].as_str().is_none_or(|d| d > day);
+            let is_late = |t: &Value| last_day(t).is_some_and(|d| d < day);
             let is_today = on == now;
             let late = match is_today {
-                true => timed(take(&mut open, |t| planned_on(t).is_some_and(|d| d < day))),
+                true => {
+                    let mut late = timed(take(&mut open, is_late));
+                    // The longest late first.
+                    late.sort_by_key(|t| last_day(t).map(str::to_owned));
+                    late
+                }
                 false => Vec::new(),
             };
-            let planned = timed(take(&mut open, |t| planned_on(t).as_deref() == Some(&*day)));
+            let planned = take(&mut open, |t| !unplanned_by(t) && !is_late(t));
+            let planned = timed(planned);
             let due = take(&mut open, |t| {
                 t["due"]
                     .as_str()
-                    .is_some_and(|d| if is_today { d <= &*day } else { d == day })
+                    .is_some_and(|d| if is_today { d <= day } else { d == day })
                     && unplanned_by(t)
             });
             let mut lists = vec![("planned", planned), ("due", due)];
@@ -210,6 +227,32 @@ mod tests {
             (&json!(on(1)), &json!(45))
         );
         assert!(out.get("late").is_none(), "{out}");
+        // One that takes three days is on each of them, for a third of it,
+        // and late only after the last.
+        for (title, from, to) in [
+            ("Paint the shed", -1, 1),
+            ("Dig the beds", -4, -3),
+            ("Fell the tree", 1, 2),
+        ] {
+            let days =
+                json!({"title": title, "estimate": "3h", "do_on": on(from), "do_until": on(to)});
+            let made = tool(&app, "create_task", days).await;
+            assert_eq!(made["do_until"], on(to));
+        }
+        let out = tool(&app, "today", json!({})).await;
+        assert_eq!(titles(&out, "late"), ["Dig the beds", "Slipped"]);
+        assert!(titles(&out, "planned").contains(&"Paint the shed".into()));
+        assert_eq!(titles(&out, "planned")[0], "At three", "times first");
+        assert_eq!(out["minutes_planned"], 105 + 60 + 90);
+        let out = tool(&app, "today", json!({"day": "tomorrow"})).await;
+        assert_eq!(out["minutes_planned"], 45 + 60 + 90);
+        let of = async |day: i64| {
+            let found = tool(&app, "list_tasks", json!({"day": on(day)})).await;
+            titles(&found, "tasks")
+        };
+        assert!(of(0).await.contains(&"Paint the shed".into()));
+        assert_eq!(of(2).await, ["Fell the tree"]);
+
         let msg = tool_error(&app, "today", json!({"day": "friday"})).await;
         assert!(msg.contains("YYYY-MM-DD, today or tomorrow"), "{msg}");
     }

@@ -34,6 +34,18 @@ pub fn add(d: Date, days: i64) -> Date {
     d.checked_add(jiff::Span::new().days(days)).unwrap_or(d)
 }
 
+/// One day's even share of a task's minutes, from its first day to its last.
+/// All of them for a task of one day, as with no `until` or one that isn't
+/// after `on`. The web app shares them the same way (web/src/lib/plan.ts).
+pub fn share(minutes: i64, on: Option<&str>, until: Option<&str>) -> i64 {
+    let day = |d: Option<&str>| d.and_then(|d| d.parse::<Date>().ok());
+    let days = match (day(on), day(until)) {
+        (Some(on), Some(until)) if until > on => i64::from((until - on).get_days()) + 1,
+        _ => 1,
+    };
+    (minutes * 2 + days) / (days * 2)
+}
+
 fn weekday_index(d: Date) -> i64 {
     d.weekday().to_sunday_zero_offset().into()
 }
@@ -203,6 +215,18 @@ mod tests {
         assert_eq!(due("fr"), None);
         assert_eq!(due("notes"), None);
         assert_eq!(due("next week"), None);
+    }
+
+    #[test]
+    fn days_share_a_length() {
+        let over = |minutes, until| share(minutes, Some("2026-12-23"), until);
+        assert_eq!(over(360, Some("2026-12-25")), 120);
+        assert_eq!(over(100, Some("2026-12-25")), 33);
+        assert_eq!(over(45, Some("2026-12-24")), 23, "to the nearest minute");
+        for one in [None, Some("2026-12-23"), Some("2026-12-01")] {
+            assert_eq!(over(360, one), 360, "{one:?}");
+        }
+        assert_eq!(share(360, None, Some("2026-12-25")), 360);
     }
 
     #[test]
