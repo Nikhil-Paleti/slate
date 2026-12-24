@@ -7,6 +7,7 @@ import { Decoration, DecorationSet, type EditorView, type NodeView, type NodeVie
 import { drawDiagram } from '../draw-diagram';
 import { drawMath } from '../draw-math';
 import { noteKey, readInline } from '../markdown';
+import { Language } from './language.svelte';
 import { isSource, marks, nodes } from './schema';
 
 /** What draws a block of code that isn't shown as code. */
@@ -113,29 +114,60 @@ export const drawn = new Plugin<boolean>({
     },
     handleDOMEvents: {
       focus: (view) => (view.dispatch(view.state.tr.setMeta(writing, true)), false),
-      blur: (view) => (view.dispatch(view.state.tr.setMeta(writing, false)), false),
+      // In the language of a block he's still at it.
+      blur: (view, e) => (view.dom.contains(e.relatedTarget as globalThis.Node | null) || view.dispatch(view.state.tr.setMeta(writing, false)), false),
+      focusout: (view, e) => (e.target === view.dom || view.dom.contains(e.relatedTarget as globalThis.Node | null) || !writing.getState(view.state) || view.dispatch(view.state.tr.setMeta(writing, false)), false),
     },
   },
 });
 
-/** A block that's drawn, with its source in its place while he's in it. */
-class Block implements NodeView {
-  dom = document.createElement('div');
+/** Code, with its language over it. */
+class Code implements NodeView {
+  dom: HTMLElement = document.createElement('pre');
   contentDOM = document.createElement('code');
+  protected language: Language;
+
+  constructor(
+    protected node: Node,
+    protected view: EditorView,
+    protected at: () => number | undefined,
+  ) {
+    this.language = new Language(node, view, at);
+    this.contentDOM.spellcheck = false;
+    this.dom.append(this.language.dom, this.contentDOM);
+  }
+
+  update(node: Node, _decorations: readonly Decoration[]): boolean {
+    if (node.type !== this.node.type || drawOf(node) !== drawOf(this.node)) return false;
+    this.node = node;
+    this.language.show(node);
+    return true;
+  }
+
+  stopEvent(e: Event): boolean {
+    return this.language.dom.contains(e.target as globalThis.Node);
+  }
+
+  ignoreMutation(m: { target: globalThis.Node }): boolean {
+    return !this.contentDOM.contains(m.target);
+  }
+
+  destroy(): void {
+    this.language.destroy();
+  }
+}
+
+/** A block that's drawn, with its source in its place while he's in it. */
+class Block extends Code {
   private figure = document.createElement('div');
   private wrong = document.createElement('p');
   private shown: string | null = null;
 
-  constructor(
-    private node: Node,
-    private view: EditorView,
-    private at: () => number | undefined,
-    decorations: readonly Decoration[],
-  ) {
+  constructor(node: Node, view: EditorView, at: () => number | undefined, decorations: readonly Decoration[]) {
+    super(node, view, at);
+    const source = this.dom;
+    this.dom = document.createElement('div');
     this.dom.className = 'drawn-block';
-    const source = document.createElement('pre');
-    this.contentDOM.spellcheck = false;
-    source.append(this.contentDOM);
     this.figure.className = 'figure';
     this.wrong.className = 'error';
     for (const el of [this.figure, this.wrong]) el.contentEditable = 'false';
@@ -166,36 +198,14 @@ class Block implements NodeView {
     });
   }
 
-  update(node: Node, decorations: readonly Decoration[]): boolean {
-    if (node.type !== this.node.type || drawOf(node) !== drawOf(this.node)) return false;
-    this.node = node;
+  override update(node: Node, decorations: readonly Decoration[]): boolean {
+    if (!super.update(node, decorations)) return false;
     this.draw(decorations);
     return true;
   }
-
-  ignoreMutation(m: { target: globalThis.Node }): boolean {
-    return !this.contentDOM.contains(m.target);
-  }
 }
 
-/** Code as code. */
-class Code implements NodeView {
-  dom = document.createElement('pre');
-  contentDOM = document.createElement('code');
-
-  constructor(private node: Node) {
-    this.contentDOM.spellcheck = false;
-    this.dom.append(this.contentDOM);
-  }
-
-  update(node: Node): boolean {
-    if (node.type !== this.node.type || drawOf(node)) return false;
-    this.node = node;
-    return true;
-  }
-}
-
-export const codeBlock: NodeViewConstructor = (node, view, at, decorations) => (drawOf(node) ? new Block(node, view, at, decorations) : new Code(node));
+export const codeBlock: NodeViewConstructor = (node, view, at, decorations) => (drawOf(node) ? new Block(node, view, at, decorations) : new Code(node, view, at));
 
 /** An arrow toward a drawn block goes into its source, which the browser can't see to go to. */
 const into =
@@ -210,4 +220,12 @@ const into =
     return true;
   };
 
-export const drawnKeys: Record<string, Command> = { ArrowUp: into('up'), ArrowDown: into('down'), ArrowLeft: into('left'), ArrowRight: into('right') };
+/** From code to its language: in code, Tab only sets it in. */
+const toLanguage: Command = (state, dispatch, view) => {
+  const { $from } = state.selection;
+  if ($from.parent.type !== nodes.code_block) return false;
+  if (dispatch) (view?.nodeDOM($from.before()) as HTMLElement | null)?.querySelector<HTMLElement>('.language input')?.focus();
+  return true;
+};
+
+export const drawnKeys: Record<string, Command> = { 'Shift-Tab': toLanguage, ArrowUp: into('up'), ArrowDown: into('down'), ArrowLeft: into('left'), ArrowRight: into('right') };

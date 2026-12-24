@@ -313,6 +313,21 @@
     border-top-color: var(--mica-on-surface);
   }
 
+  /* A block of code says its language over the code, and keeps saying it as long lines scroll. */
+  .page-text :global(.language) {
+    position: sticky;
+    left: 0;
+    width: fit-content;
+    margin-bottom: var(--mica-space-1);
+    color: var(--mica-on-surface-variant);
+    font: var(--mica-type-label-medium);
+    letter-spacing: var(--mica-tracking-label-medium);
+    white-space: normal;
+  }
+  .page-text :global(.ProseMirror pre > code) {
+    display: block;
+  }
+
   /* Math is drawn, and shows its source while he's in it. */
   .page-text :global(.hidden),
   .page-text :global(.drawn-block:not(.open) > pre),
