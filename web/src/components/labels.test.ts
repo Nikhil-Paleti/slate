@@ -34,7 +34,7 @@ async function setup() {
   const screen = new Screen(session, new Ui(localStorage));
   const target = document.createElement('div');
   document.body.append(target);
-  const comp = mount(WithDialogs, { target, props: { page: Details, screen, task: session.replica.tasks.get('a')! } });
+  const comp = mount(WithDialogs, { target, props: { page: Details, screen, task: session.replica.tasks.get('a')!, marks: [] } });
   flushSync();
   const on = (id: string) => screen.labelsOf(session.replica.tasks.get(id)!).map((l) => l.name);
   return { session, screen, target, on, done: () => void unmount(comp) };
